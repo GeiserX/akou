@@ -2,7 +2,9 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
-## Unreleased
+## 1.8.0 — akou knows the voices you name, in later calls too
+
+When you name a speaker in a call, akou now keeps that voice and can name the same person by voice in later calls. The voiceprints stay in one local file, `voices.yaml`, and are never sent. A name found by voice shows as not confirmed until you confirm it, and a name you type always wins. You can list, rename and forget voices in Settings, the CLI, the API and MCP, and turn the feature off in Settings. An exported call log no longer carries voice embeddings. Dictation also got two fixes in the helper: it never reads back another window's text after a dictation, and on Windows it no longer loses what you had copied when another program holds the clipboard (#525).
 
 ### Dictation
 - **On a Mac, a dictation into a Chromium or Electron app goes straight in, not to the draft box.** These apps (Slack, a browser, T3) keep their accessibility tree asleep, so akou cannot tell what kind of field has the keyboard, and the focus guard sent every such dictation to the draft box. akou now pastes into such a field when the app and window are still the ones you started in. If the app never reads the pasted text within 8 s, the dictation still opens in the draft box, so nothing is lost. akou cannot be sure the text reached an editor there, so it never presses the send key after such a paste; press Enter yourself. A typed insert, and Windows, where akou cannot then rule out a password field, still go to the draft box.
