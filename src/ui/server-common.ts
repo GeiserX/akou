@@ -4,6 +4,7 @@
  */
 
 import { append, h } from "./dom.ts";
+import { bringsForward } from "./first-click.ts";
 
 export interface ServerScreen {
   readonly name: PageName;
@@ -32,10 +33,12 @@ export function twoStep(
   const b = h("button", { class: o.class, type: "button" }, live ? o.confirm : o.label);
   // `armed` marks the press that acts, so it does not read like the first.
   b.classList.toggle("armed", live);
-  b.addEventListener("click", () => {
+  b.addEventListener("click", (e) => {
     const at = o.armed.get(o.id);
     // clock: a confirm button stays armed for 5 s of real time.
     if (at !== undefined && Date.now() - at < 5000) {
+      // The click that only brought akou forward does not act (T4.48).
+      if (bringsForward(e)) return;
       o.armed.delete(o.id);
       b.classList.remove("armed");
       act();
