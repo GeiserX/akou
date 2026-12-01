@@ -18,13 +18,10 @@
  *   insert opens the box again with the user's text, without the keyboard. **Escape** writes
  *   `dictation.discarded` for a dictation that never reached the app; one already inserted keeps
  *   its state. Discard always closes the box, even for a draft already answered or one the page
- *   still shows after the main side let it go: a box nothing closes is the worst failure it has.
- *   **Copy** goes through the helper's clipboard-only insert. **Retry** decodes the kept audio
- *   again and shows the new reading in the box.
- * - **One draft at a time.** An automatic open, or a refused insert's reopen, that comes while
- *   another dictation's draft waits unanswered in the box never replaces it: it waits, with the
- *   user's text, and opens once the one in the box is answered or discarded. A deliberate open
- *   takes the box at once.
+ *   still shows after the main side let it go, and a refusal that comes back after the user
+ *   discarded its draft does not open it again. **Copy** goes through the helper's
+ *   clipboard-only insert. **Retry** decodes the kept audio again and shows the new reading in
+ *   the box.
  * - **The other engine's reading** (DC-S1): once two engines read the dictation (a Retry on another
  *   engine, or the error's Retry after the first one failed to insert), each word of the reading
  *   shown carries what the other heard where the two differ (`alternatives`), so a click on an
@@ -221,6 +218,8 @@ interface Open {
   target: Target | null;
   /** Enter, Escape or a refused insert answered it; the box waits to be hidden or reopened. */
   answered: boolean;
+  /** The user discarded it, maybe while its insert ran: a late refusal does not reopen it. */
+  dismissed: boolean;
   /** The per-app rule that opened it (DC-U9), or null. */
   rule: DraftRule | null;
   /** Another engine's reading of the dictation, whose words the ones shown are offered. */
@@ -241,11 +240,6 @@ export class DraftBox {
   private up = false;
   /** Whether the window has the keyboard, as its page says (DC-A4). */
   private focus = false;
-  /**
-   * Drafts that came while another dictation's draft waited unanswered in the box, oldest first:
-   * each shows once the box is free, and answers false when it can no longer open.
-   */
-  private waiting: { id: string; show: () => boolean }[] = [];
   readonly handlers: { [K in keyof Requests]: Handler<K> };
 
   constructor(private readonly o: DraftBoxOptions) {
@@ -305,7 +299,6 @@ export class DraftBox {
     if (!w) {
       this.cur = null;
       this.learner.clear();
-      for (const x of this.waiting.splice(0)) this.o.closeLearnWindow?.(x.id);
     }
   }
 
@@ -316,29 +309,6 @@ export class DraftBox {
   /** The dictation the box holds, or null. */
   holding(): string | null {
     return this.cur && !this.cur.answered ? this.cur.id : null;
-  }
-
-  /** Every dictation the box holds: the one in it and those waiting for it (T4.42). */
-  held(): string[] {
-    const h = this.holding();
-    return [...(h ? [h] : []), ...this.waiting.map((x) => x.id)];
-  }
-
-  /** Another dictation's draft waits unanswered in the box, so draft `id` must not replace it. */
-  private busyWith(id: string): boolean {
-    return this.cur !== null && !this.cur.answered && this.cur.id !== id;
-  }
-
-  /** Draft `id` waits for the box; a newer wait for the same dictation replaces the older. */
-  private wait(id: string, show: () => boolean): void {
-    this.waiting = this.waiting.filter((x) => x.id !== id);
-    this.waiting.push({ id, show });
-  }
-
-  /** Shows the oldest draft still waiting that can open; false when none did. */
-  private next(): boolean {
-    for (let x = this.waiting.shift(); x; x = this.waiting.shift()) if (x.show()) return true;
-    return false;
   }
 
   /**
@@ -362,11 +332,6 @@ export class DraftBox {
     const w = this.win;
     if (!w)
       return { ok: false, code: "no_draft_box", message: "the draft box needs the desktop window" };
-    // An automatic open never replaces another dictation's draft the user has not answered yet.
-    if (!o.focus && this.busyWith(id) && this.o.log.item(id)) {
-      this.wait(id, () => this.open(id, o).ok);
-      return { ok: true };
-    }
     const it = this.o.log.item(id);
     if (!it) return { ok: false, code: "not_found", message: `no dictation ${id}` };
     const r = o.reading;
@@ -454,6 +419,7 @@ export class DraftBox {
       forced,
       target: it.target,
       answered: false,
+      dismissed: false,
       rule: o.rule ?? null,
       other,
       added: o.added ?? [],
@@ -525,7 +491,9 @@ export class DraftBox {
     const sendKey = c.rule?.sendKey ?? this.o.sendKey();
     const r = await s.insertText(id, text, c.target, send ? sendKey : "none", c.rule?.insert);
     // A refused insert reopens at once: another dictation's draft may take the box during the check.
-    if (!r.ok) this.reopen(c, text, r.reason);
+    // One the user discarded meanwhile stays closed, and ends as a discard does.
+    if (!r.ok && c.dismissed) this.discarded(c);
+    if (!r.ok && !c.dismissed) this.reopen(c, text, r.reason);
     const chip = await learning;
     if (!r.ok) {
       if (chip) this.win?.chip(chip);
@@ -542,24 +510,12 @@ export class DraftBox {
     return true;
   }
 
-  /**
-   * A refused insert: the box again with the user's text, never taking the keyboard. Another
-   * dictation's draft that opened while the insert ran stays in the box, and this one waits.
-   */
+  /** A refused insert: the box again with the user's text, never taking the keyboard. */
   private reopen(c: Open, text: string, reason: string): void {
     this.o.onLog?.("warn", `dictation ${c.id}: the draft's insert was refused (${reason})`);
-    if (this.busyWith(c.id)) {
-      this.wait(c.id, () => this.showAgain(c, text));
-      return;
-    }
-    this.showAgain(c, text);
-  }
-
-  /** Draft `c` in the box again with `text`, without the keyboard; false when it cannot show. */
-  private showAgain(c: Open, text: string): boolean {
     const w = this.win;
     const it = this.o.log.item(c.id);
-    if (!w || !it) return false;
+    if (!w || !it) return;
     this.show(w, it, {
       focus: false,
       fix: c.fix,
@@ -573,28 +529,34 @@ export class DraftBox {
       other: c.other,
       added: c.added,
     });
-    return true;
   }
 
   /**
    * Discard: the draft in the box ends, and the box closes whatever it shows, a draft already
-   * answered (a chip after the insert) or a page the main side already let go of included. Only
-   * another dictation's draft, opened since and on its way to the page, stays.
+   * answered (a chip after the insert, an insert still running) or a page the main side already
+   * let go of included. Only another dictation's draft, opened since and on its way to the page,
+   * stays. Twice is the same as once.
    */
   private discard(id: string): boolean {
     const c = this.cur;
     if (c && c.id !== id && !c.answered) return false;
+    if (c?.id === id) c.dismissed = true;
     const live = c !== null && c.id === id && !c.answered;
     if (c && live) {
       c.answered = true;
-      // Only a dictation that never reached the app is discarded; an inserted one stays inserted.
-      if (this.o.log.item(id)?.state === "drafted") this.write({ type: "dictation.discarded", id });
-      this.endAdded(c, (x) => ({ type: "dictation.discarded", id: x }));
+      this.discarded(c);
       this.o.closeLearnWindow?.(id);
     }
     this.cur = null;
-    if (!this.next()) this.close();
+    this.close();
     return live;
+  }
+
+  /** Draft `c` ends discarded: only a dictation that never reached the app; an inserted one stays. */
+  private discarded(c: Open): void {
+    if (this.o.log.item(c.id)?.state === "drafted")
+      this.write({ type: "dictation.discarded", id: c.id });
+    this.endAdded(c, (x) => ({ type: "dictation.discarded", id: x }));
   }
 
   private async copy(id: string, text: string): Promise<boolean> {
@@ -698,11 +660,11 @@ export class DraftBox {
     this.settle();
   }
 
-  /** The box goes when no draft waits in it and no chip is up; a draft waiting for it opens. */
+  /** The box goes when no draft waits in it and no chip is up. */
   private settle(): void {
     if (this.learner.size > 0 || (this.cur !== null && !this.cur.answered)) return;
     this.cur = null;
-    if (!this.next()) this.hide();
+    this.hide();
   }
 
   /** Hides the window even when the box thinks it is already hidden. */

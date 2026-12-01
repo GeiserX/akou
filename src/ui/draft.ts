@@ -236,8 +236,16 @@ export function mountDraft(t: DraftTransport): DraftSink {
     marksEl.scrollTop = field.scrollTop;
   });
   document.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.key !== "Escape") return;
+    // An input method's own Escape (composing, key code 229), a held key's repeats and a key the
+    // page already used are not the user's discard.
+    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.repeat) return;
+    if (e.defaultPrevented) return;
     e.preventDefault();
+    // The other readings' menu closes first; the next Escape discards.
+    if (!alts.hidden) {
+      alts.hidden = true;
+      return;
+    }
     discard();
   });
   field.addEventListener("keydown", (e) => {

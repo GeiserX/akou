@@ -80,7 +80,9 @@ function restoreNoActivate(hwnd: Pointer | null): void {
  * `acceptsFirstMouse:` on WKWebView gets the implementation of `+[NSObject
  * accessInstanceVariablesDirectly]`, documented to answer YES and reading no argument. It is set
  * on the class, so it holds for every akou window; ElectroBun's KVO subclass of each web view
- * inherits it. Done once; false when the runtime has no WKWebView yet.
+ * inherits it. Done once; false when the runtime has no WKWebView yet. The pill's
+ * `NonactivatingPanel` style does not help: the SDK sets it on an `NSWindow`, where a click still
+ * activates akou, and even a real `NSPanel` takes the click to become key and drops it.
  */
 let firstMouse = false;
 function acceptFirstMouse(): boolean {

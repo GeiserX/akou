@@ -1044,6 +1044,42 @@ describe("DC-S1: the draft box", () => {
         // The box is cleared at once, before the main side hides the window.
         expect(await visible(p, "#draft")).toBe(false);
 
+        // Escape closes the other readings first; a held key's repeat, an input method's Escape
+        // and one the page already used discard nothing.
+        await r.send("open", draft({ id: "t0", focus: false }));
+        r.requests.length = 0;
+        const at = draft().text.indexOf("cooper") + 2;
+        await p.$eval(
+          "#draft-text",
+          (t, i) => (t as HTMLTextAreaElement).setSelectionRange(i, i),
+          at,
+        );
+        await p.dispatchEvent("#draft-text", "click");
+        expect(await visible(p, "#draft-alts")).toBe(true);
+        await p.keyboard.press("Escape");
+        expect(await visible(p, "#draft-alts")).toBe(false);
+        expect(await visible(p, "#draft")).toBe(true);
+        await p.evaluate(() => {
+          const esc = (o: KeyboardEventInit) =>
+            document.body.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+                ...o,
+              }),
+            );
+          esc({ repeat: true });
+          esc({ isComposing: true });
+          esc({ keyCode: 229 });
+          document.body.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+          esc({});
+        });
+        expect(r.requests).toEqual([]);
+        // Positive control: a plain Escape discards.
+        await p.keyboard.press("Escape");
+        expect(r.requests).toEqual([{ name: "discard", params: { id: "t0" } }]);
+
         // An insert that was not done and brought no open: the box answers again.
         await r.send("open", draft({ id: "t2", focus: false }));
         expect(await visible(p, "#draft")).toBe(true);
