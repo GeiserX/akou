@@ -10,9 +10,12 @@
 //!    `inserted {method: clipboard, reason: secure}`: nothing is ever typed or pasted into a
 //!    password field.
 //! 3. The focus guard (DC-N9): the app, pid or window under the cursor is not the one the session
-//!    captured (`focus-changed`), or the field is `not-editable` or `unknown`. Nothing is inserted;
-//!    `insert.failed` says why, and the app opens the draft box on the original target. After the
-//!    box, the app sends `focus {target}` and then the `insert` again.
+//!    captured (`focus-changed`), or the field is `not-editable`, or `unknown` for a typed insert.
+//!    Nothing is inserted; `insert.failed` says why, and the app opens the draft box on the
+//!    original target. After the box, the app sends `focus {target}` and then the `insert` again.
+//!    An `unknown` field (a Chromium or Electron app, whose accessibility tree stays dormant) is
+//!    pasted into: a paste the app never reads fails `field-unknown` when its time runs out, so the
+//!    text still reaches the draft box.
 //! 4. A Windows target running elevated drops a paste from a normal process (UIPI): clipboard
 //!    only, `reason: elevated`.
 //! 5. `method: type` (DC-N7): Unicode key events at most `TYPE_CHUNK` UTF-16 units at a time, each
@@ -321,6 +324,10 @@ struct Tx {
     first_read: Option<u64>,
     last_read: Option<u64>,
     failed: Option<String>,
+    /// The field kind was `unknown` (a Chromium or Electron app keeps its accessibility tree
+    /// dormant): the paste went ahead, and no read means it landed nowhere, so it fails
+    /// `field-unknown` and the app opens the draft box (DC-N9).
+    unknown: bool,
 }
 
 pub struct Inserter {
@@ -407,11 +414,14 @@ impl Inserter {
         if (t.app.as_str(), t.pid, t.window.as_str()) != (now.app.as_str(), now.pid, &now.window) {
             return Some(Outcome::Failed("focus-changed".into()));
         }
-        match now.field.as_str() {
-            "editable" => {}
+        // An `unknown` field is pasted into all the same: the receipt tells whether the app took
+        // the text. Typing has no receipt, so it stays refused there.
+        let unknown = match now.field.as_str() {
+            "editable" => false,
             "not-editable" => return Some(Outcome::Failed("not-editable".into())),
-            _ => return Some(Outcome::Failed("field-unknown".into())),
-        }
+            _ if req.method == "type" => return Some(Outcome::Failed("field-unknown".into())),
+            _ => true,
+        };
         if targets.elevated(&now) {
             return Some(self.clipboard_only(&req.text, Some("elevated")));
         }
@@ -433,7 +443,7 @@ impl Inserter {
                 Err(e) => Outcome::Failed(e),
             })
         } else {
-            self.paste(req, &now.app, t_ns)
+            self.paste(req, &now.app, t_ns, unknown)
         };
         for m in &held {
             let _ = self.sink.modifier(m, true);
@@ -470,7 +480,7 @@ impl Inserter {
         })
     }
 
-    fn paste(&mut self, req: &Request, app: &str, t_ns: u64) -> Option<Outcome> {
+    fn paste(&mut self, req: &Request, app: &str, t_ns: u64, unknown: bool) -> Option<Outcome> {
         // A clipboard that cannot be read now is not an empty one: publishing over it would lose
         // what the user copied, so nothing is touched and the insert fails.
         let snapshot = match req.restore.then(|| self.clip.snapshot()) {
@@ -498,6 +508,7 @@ impl Inserter {
             first_read: None,
             last_read: None,
             failed,
+            unknown,
         });
         None
     }
@@ -552,6 +563,7 @@ impl Inserter {
                 }
             }
             (None, None) if !owned => Outcome::Failed("clipboard-changed".into()),
+            (None, None) if tx.unknown => Outcome::Failed("field-unknown".into()),
             (None, None) => Outcome::Failed("no-receipt".into()),
         };
         if owned {
@@ -1026,6 +1038,56 @@ mod tests {
             assert!(f.posted().is_empty());
             assert_eq!(f.done, [("1".into(), Outcome::Failed(reason.into()))]);
         }
+    }
+
+    /// DC-N9: a Chromium or Electron app keeps its accessibility tree dormant, so its field reads
+    /// `unknown`. A paste goes in all the same and counts once the app reads it; a paste it never
+    /// reads fails `field-unknown` at 8 s, so the app opens the draft box and nothing is lost.
+    #[test]
+    fn dc_n9_an_unknown_field_is_pasted_into_and_drafted_when_nothing_reads() {
+        let unknown = || Captured {
+            target: Target {
+                field: "unknown".into(),
+                ..slack()
+            },
+            secure_input: false,
+        };
+
+        let mut r = Rig::new(Os::Mac);
+        r.w.borrow_mut().target.field = "unknown".into();
+        r.insert(&req("paste", "none"), &unknown());
+        assert_eq!(r.posted(), ["Command+Code(9)"], "the chord is posted");
+        r.read_at(40);
+        r.until(400);
+        assert_eq!(
+            r.done,
+            [(
+                "1".into(),
+                Outcome::Inserted {
+                    method: "paste",
+                    receipt_ms: 40,
+                    reason: None
+                }
+            )]
+        );
+
+        let mut q = Rig::new(Os::Mac);
+        q.w.borrow_mut().target.field = "unknown".into();
+        q.insert(&req("paste", "none"), &unknown());
+        q.until(7_990);
+        assert!(q.done.is_empty(), "{:?}", q.done);
+        q.until(8_000);
+        assert_eq!(q.board_text(), "old", "the clipboard comes back");
+        assert_eq!(
+            q.done,
+            [("1".into(), Outcome::Failed("field-unknown".into()))]
+        );
+
+        // An editable field that never reads still fails `no-receipt` (positive control).
+        let mut e = Rig::new(Os::Mac);
+        e.insert(&req("paste", "none"), &cap());
+        e.until(8_000);
+        assert_eq!(e.done, [("1".into(), Outcome::Failed("no-receipt".into()))]);
     }
 
     /// DC-N7: the typed path sends at most 20 units per event and one Return per newline; a

@@ -46,7 +46,8 @@
  * guard) still inserts with the rule's method and send key.
  *
  * The focus guard (DC-N9): when the helper refuses an insert because the keyboard moved
- * (`focus-changed`) or the field cannot take it (`not-editable`, `field-unknown`), the text goes to
+ * (`focus-changed`) or the field cannot take it (`not-editable`, or `field-unknown`: an unknown field
+ * that refused a typed insert or never read a paste), the text goes to
  * the draft box (`onDraft`) and the dictation is `drafted`, never lost. The draft box's own insert
  * (`insertText`) first asks the helper to bring the captured target forward, then inserts there.
  *
