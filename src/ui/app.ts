@@ -30,7 +30,6 @@ import {
   replace,
   toast,
 } from "./dom.ts";
-import { bringsForward } from "./first-click.ts";
 import { Follower } from "./follow.ts";
 import { type LineAction, LineMenu } from "./line-menu.ts";
 import { liveChip } from "./live-options.ts";
@@ -1504,9 +1503,7 @@ class App {
           type: "button",
           class: "go",
           on: {
-            click: (e) => {
-              // The click that only brought akou forward does not act (T4.48).
-              if (bringsForward(e)) return;
+            click: () => {
               close();
               run();
             },
@@ -2040,11 +2037,7 @@ class App {
                 class: "forget",
                 attrs: { "aria-label": `Forget ${learned.term}` },
                 on: {
-                  click: (e) => {
-                    // The click that only brought akou forward does not act (T4.48).
-                    if (!bringsForward(e))
-                      this.forget(call, learned, e.currentTarget as HTMLButtonElement);
-                  },
+                  click: (e) => this.forget(call, learned, e.currentTarget as HTMLButtonElement),
                 },
               },
               "Forget",
