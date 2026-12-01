@@ -179,6 +179,17 @@ export class Learner {
     this.done(id, 0);
   }
 
+  /**
+   * The chip of `id` goes unanswered (its draft discarded, or no box to show it in, T4.48): what it
+   * asked ends `ignored`, and words it already learned stay learned.
+   */
+  drop(id: string): void {
+    const p = this.chips.get(id);
+    if (!p) return;
+    if (p.learned.length === 0) for (const x of p.candidates) this.learnEvent(id, x, "ignored");
+    this.done(id, 0);
+  }
+
   private async accept(id: string, x: Candidate, p: PendingChip): Promise<void> {
     try {
       await this.o.learnEntry({ id, term: x.term, heard: x.heard });

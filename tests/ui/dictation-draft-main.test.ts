@@ -46,6 +46,8 @@ interface Rig {
   chips: { chip: Chip; terms: string[] }[];
   /** The page's requests the main side has answered, by name. */
   answered: string[];
+  /** How many `open` messages have reached the page. */
+  shown(): number;
   commands(): { type: string; text?: string; send_key?: string; target?: unknown }[];
   inserted(): { text: string; send_key?: string }[];
   /** The `scope: dictation` terms in the user's vocabulary file. */
@@ -114,8 +116,12 @@ async function draftRig(o: { press?: boolean; switches?: string[] } = {}): Promi
   });
   // Messages reach the page in order, as ElectroBun's `rpc.send` does.
   let queue: Promise<void> = Promise.resolve();
+  let shown = 0;
   const push = (name: string, payload: unknown) => {
-    queue = queue.then(() => view.send(name, payload));
+    queue = queue.then(async () => {
+      await view.send(name, payload);
+      if (name === "open") shown++;
+    });
   };
   const f = fakeUi();
   f.ui.openDraft = (w) => {
@@ -154,6 +160,7 @@ async function draftRig(o: { press?: boolean; switches?: string[] } = {}): Promi
     opens,
     chips,
     answered,
+    shown: () => shown,
     commands: () => lines(join(t.dir, "commands.jsonl")),
     inserted: () => lines(join(t.dir, "inserted.jsonl")),
     terms,
@@ -539,15 +546,18 @@ describe("[T4.48] the draft box closes after refused inserts, over the real main
     });
     log.append({ type: "dictation.drafted", id, reason: "field-unknown" });
     const page = g.view.page;
-    const opened = g.opens.length;
+    const shown = g.shown();
     expect(dictation(g).draft.open(id, { focus: false })).toEqual({ ok: true });
-    await until(() => g.opens.length > opened, 5000, "the box opened");
+    await until(() => g.shown() === shown + 1, 5000, "the box opened on the page");
     await page.waitForSelector("#draft:not([hidden])");
+    const inserts = () => g.answered.filter((n) => n === "insert").length;
     for (const n of [1, 2]) {
-      const before = g.opens.length;
+      const before = g.shown();
+      const replies = inserts();
       await page.click("#draft-insert");
-      await until(() => g.opens.length > before, 10_000, `refused insert ${n} reopened the box`);
-      await until(() => g.answered.at(-1) === "insert", 5000, `insert ${n} answered`);
+      // One reply per click, and its reopen on the page before the next click.
+      await until(() => inserts() === replies + 1, 10_000, `insert ${n} answered`);
+      await until(() => g.shown() === before + 1, 10_000, `refused insert ${n} reopened the box`);
       await page.waitForSelector("#draft:not([hidden])");
     }
     expect(g.opens.slice(-3).map((o) => [o.id, o.focus])).toEqual([

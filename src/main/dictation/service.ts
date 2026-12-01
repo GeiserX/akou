@@ -464,11 +464,12 @@ export class DictationService {
     let gone: string[] = [];
     try {
       if (days !== undefined) {
-        // The draft box's dictation still waits for the user: its Retry and a refused insert
-        // need it, so it goes at a sweep after the box answers (T4.42).
-        const held = this.draft.holding();
+        // The draft box's dictation still waits for the user, or its insert still runs: its Retry
+        // and a refused insert need it, so it goes at a sweep after the box answers (T4.42).
         gone = this.forget(
-          expiredDictations(this.log.items(), this.o.now(), days).filter((id) => id !== held),
+          expiredDictations(this.log.items(), this.o.now(), days).filter(
+            (id) => !this.draft.holds(id),
+          ),
         );
         if (gone.length > 0)
           this.o.onLog?.("info", `dictation: ${gone.length} past retention deleted`);

@@ -412,6 +412,142 @@ describe("[T4.48] DC-S1: the box always closes", () => {
   });
 });
 
+describe("[T4.48] a late result for a discarded draft or a gone window never touches the box", () => {
+  /** A session whose inserts wait until the test answers them. */
+  const heldSession = () => {
+    const answers: ((o: InsertOutcome) => void)[] = [];
+    const session = {
+      insertText: () => new Promise<InsertOutcome>((ok) => answers.push(ok)),
+      copyText: async () => ({ ok: true, method: "clipboard", receipt_ms: 0 }) as InsertOutcome,
+    };
+    return { session: () => session as never, answers };
+  };
+  /** An audio check that waits until the test answers it. */
+  const heldCheck = () => {
+    const answers: ((text: string) => void)[] = [];
+    return {
+      recheck: () => () => new Promise<string>((ok) => answers.push(ok)),
+      answers,
+    };
+  };
+  const refused: InsertOutcome = { ok: false, reason: "field-unknown" };
+  const inserted: InsertOutcome = { ok: true, method: "paste", receipt_ms: 5 };
+  const MORE = "and the notes";
+
+  test("Discard of a draft another took the box from: its late refusal keeps it closed, with what was appended", async () => {
+    const h = heldSession();
+    const f = box({ session: h.session });
+    const a = f.dictation();
+    const m = f.dictation(MORE);
+    f.b.open(a, { focus: true });
+    await f.b.handlers.focused({ on: true });
+    expect(f.b.append(m, MORE)).toBe(true);
+    const answered = f.b.handlers.insert({ id: a, text: `${HEARD} ${MORE}`, send: false });
+    await until(() => h.answers.length === 1, 2000, "the insert reaches the helper");
+    const b = f.dictation();
+    f.b.open(b, { focus: false });
+    f.calls.length = 0;
+    // The page's Discard for A comes after B took the box: B stays.
+    expect(await f.b.handlers.discard({ id: a })).toBe(false);
+    expect(f.calls).toEqual([]);
+    h.answers[0]?.(refused);
+    expect(await answered).toBe(false);
+    expect(f.opens.map((o) => o.id)).toEqual([a, b]);
+    expect(f.calls).toEqual([]);
+    expect(f.b.holding()).toBe(b);
+    expect(f.log.item(a)?.state).toBe("discarded");
+    expect(f.log.item(m)?.state).toBe("discarded");
+  });
+
+  test("a success after Discard shows no window and no chip, and the offer ends ignored", async () => {
+    const h = heldSession();
+    const f = box({ session: h.session });
+    const a = f.dictation();
+    f.b.open(a, { focus: false });
+    const answered = f.b.handlers.insert({ id: a, text: FIXED, send: false });
+    await until(() => h.answers.length === 1, 2000, "the insert reaches the helper");
+    expect(await f.b.handlers.discard({ id: a })).toBe(false);
+    f.calls.length = 0;
+    f.log.append({ type: "dictation.inserted", id: a, method: "paste", receipt_ms: 5 });
+    h.answers[0]?.(inserted);
+    expect(await answered).toBe(true);
+    expect(f.calls).toEqual([]);
+    expect(f.chips).toEqual([]);
+    expect(f.log.item(a)?.state).toBe("inserted");
+    expect(f.learnEvents()).toEqual(["proposed", "ignored"]);
+  });
+
+  test("the chip of a draft reopened, then discarded, does not go into the next draft", async () => {
+    const c = heldCheck();
+    const f = box({ outcome: refused, recheck: c.recheck });
+    const a = f.dictation();
+    f.b.open(a, { focus: true });
+    const answered = f.b.handlers.insert({ id: a, text: FIXED, send: false });
+    await until(() => f.opens.length === 2, 2000, "the box to reopen");
+    expect(await f.b.handlers.discard({ id: a })).toBe(true);
+    const b = f.dictation();
+    f.b.open(b, { focus: false });
+    await until(() => c.answers.length === 1, 2000, "the audio check");
+    c.answers[0]?.(FIXED);
+    expect(await answered).toBe(false);
+    expect(f.chips).toEqual([]);
+    expect(f.learnEvents()).toEqual(["proposed", "ignored"]);
+    expect(f.b.holding()).toBe(b);
+  });
+
+  test("positive control: the chip of a refused draft still in the box goes up", async () => {
+    const f = box({ outcome: refused });
+    const a = f.dictation();
+    f.b.open(a, { focus: true });
+    expect(await f.b.handlers.insert({ id: a, text: FIXED, send: false })).toBe(false);
+    expect(f.chips).toHaveLength(1);
+  });
+
+  test("a refusal under a window since closed and replaced opens nothing in the new one", async () => {
+    const h = heldSession();
+    const c = heldCheck();
+    const f = box({ session: h.session, recheck: c.recheck });
+    const a = f.dictation();
+    f.b.open(a, { focus: false });
+    const answered = f.b.handlers.insert({ id: a, text: FIXED, send: false });
+    await until(() => h.answers.length === 1, 2000, "the insert reaches the helper");
+    f.b.attach(null);
+    const seen: string[] = [];
+    f.b.attach({
+      open: (d) => seen.push(`open ${d.id}`),
+      chip: (x) => seen.push(`chip ${x.id}`),
+      append: () => seen.push("append"),
+      showInactive: () => seen.push("showInactive"),
+      hide: () => seen.push("hide"),
+    });
+    h.answers[0]?.(refused);
+    await until(() => c.answers.length === 1, 2000, "the audio check");
+    c.answers[0]?.(FIXED);
+    expect(await answered).toBe(false);
+    expect(seen).toEqual([]);
+    // It never reached the app and no box can show it: it ends failed, its offer ignored.
+    expect(f.log.item(a)?.state).toBe("failed");
+    expect(f.learnEvents()).toEqual(["proposed", "ignored"]);
+  });
+
+  test("a dictation whose insert runs is held, with what was appended to it, until it settles", async () => {
+    const h = heldSession();
+    const f = box({ session: h.session });
+    const a = f.dictation();
+    const m = f.dictation(MORE);
+    f.b.open(a, { focus: true });
+    await f.b.handlers.focused({ on: true });
+    expect(f.b.append(m, MORE)).toBe(true);
+    const answered = f.b.handlers.insert({ id: a, text: `${HEARD} ${MORE}`, send: false });
+    await until(() => h.answers.length === 1, 2000, "the insert reaches the helper");
+    expect(f.b.holding()).toBeNull();
+    expect([f.b.holds(a), f.b.holds(m)]).toEqual([true, true]);
+    h.answers[0]?.(inserted);
+    await answered;
+    expect([f.b.holds(a), f.b.holds(m)]).toEqual([false, false]);
+  });
+});
+
 describe("DC-A4: a dictation made while the box has the keyboard", () => {
   test("goes into the open draft only while the page says the box has the keyboard", async () => {
     const f = box();
