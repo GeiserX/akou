@@ -13,9 +13,11 @@
 //!    captured (`focus-changed`), or the field is `not-editable`, or `unknown` for a typed insert.
 //!    Nothing is inserted; `insert.failed` says why, and the app opens the draft box on the
 //!    original target. After the box, the app sends `focus {target}` and then the `insert` again.
-//!    An `unknown` field (a Chromium or Electron app, whose accessibility tree stays dormant) is
-//!    pasted into: a paste the app never reads fails `field-unknown` when its time runs out, so the
-//!    text still reaches the draft box.
+//!    On macOS an `unknown` field (a Chromium or Electron app, whose accessibility tree stays
+//!    dormant) in an unchanged target with a real pid and window is pasted into: a paste the app
+//!    never reads fails `field-unknown` when its time runs out (or when the session settles it
+//!    first), so the text still reaches the draft box, and the send key is never pressed after it.
+//!    Windows keeps refusing `unknown`: there it can mean the password probe failed.
 //! 4. A Windows target running elevated drops a paste from a normal process (UIPI): clipboard
 //!    only, `reason: elevated`.
 //! 5. `method: type` (DC-N7): Unicode key events at most `TYPE_CHUNK` UTF-16 units at a time, each
@@ -326,7 +328,9 @@ struct Tx {
     failed: Option<String>,
     /// The field kind was `unknown` (a Chromium or Electron app keeps its accessibility tree
     /// dormant): the paste went ahead, and no read means it landed nowhere, so it fails
-    /// `field-unknown` and the app opens the draft box (DC-N9).
+    /// `field-unknown` and the app opens the draft box (DC-N9). A read there does not prove an
+    /// editor took the text (a page's paste handler or a clipboard monitor reads it too), so the
+    /// send key (DC-S2) is never pressed after it.
     unknown: bool,
 }
 
@@ -414,12 +418,21 @@ impl Inserter {
         if (t.app.as_str(), t.pid, t.window.as_str()) != (now.app.as_str(), now.pid, &now.window) {
             return Some(Outcome::Failed("focus-changed".into()));
         }
-        // An `unknown` field is pasted into all the same: the receipt tells whether the app took
-        // the text. Typing has no receipt, so it stays refused there.
+        // On macOS an `unknown` field (a Chromium or Electron app's dormant tree) is pasted into
+        // all the same, when the target names a real pid and window: the receipt tells whether
+        // the app took the text, and Secure Input still guards password fields. Typing has no
+        // receipt, and on Windows `unknown` can mean the password probe itself failed, so both
+        // stay refused there.
         let unknown = match now.field.as_str() {
             "editable" => false,
             "not-editable" => return Some(Outcome::Failed("not-editable".into())),
-            _ if req.method == "type" => return Some(Outcome::Failed("field-unknown".into())),
+            _ if self.os != Os::Mac
+                || req.method == "type"
+                || now.pid <= 0
+                || now.window.is_empty() =>
+            {
+                return Some(Outcome::Failed("field-unknown".into()));
+            }
             _ => true,
         };
         if targets.elevated(&now) {
@@ -555,7 +568,9 @@ impl Inserter {
         let outcome = match (tx.first_read, tx.failed) {
             (_, Some(e)) => Outcome::Failed(e),
             (Some(first), None) => {
-                self.send(&tx.send_key);
+                if !tx.unknown {
+                    self.send(&tx.send_key);
+                }
                 Outcome::Inserted {
                     method: "paste",
                     receipt_ms: (first - tx.chord_ns) / MS,
@@ -1021,9 +1036,10 @@ mod tests {
         r.insert(&req("paste", "none"), &cap());
         assert_eq!(r.posted(), ["Command+Code(9)"]);
 
-        for (field, reason) in [
-            ("not-editable", "not-editable"),
-            ("unknown", "field-unknown"),
+        for (field, reason, method) in [
+            ("not-editable", "not-editable", "paste"),
+            ("not-editable", "not-editable", "type"),
+            ("unknown", "field-unknown", "type"),
         ] {
             let mut f = Rig::new(Os::Mac);
             f.w.borrow_mut().target.field = field.into();
@@ -1034,7 +1050,7 @@ mod tests {
                 },
                 secure_input: false,
             };
-            f.insert(&req("type", "none"), &c);
+            f.insert(&req(method, "none"), &c);
             assert!(f.posted().is_empty());
             assert_eq!(f.done, [("1".into(), Outcome::Failed(reason.into()))]);
         }
@@ -1055,10 +1071,12 @@ mod tests {
 
         let mut r = Rig::new(Os::Mac);
         r.w.borrow_mut().target.field = "unknown".into();
-        r.insert(&req("paste", "none"), &unknown());
+        r.insert(&req("paste", "Enter"), &unknown());
         assert_eq!(r.posted(), ["Command+Code(9)"], "the chord is posted");
         r.read_at(40);
         r.until(400);
+        // A read is no proof an editor took the text: the send key is never pressed after it.
+        assert_eq!(r.posted(), ["Command+Code(9)"], "no send key");
         assert_eq!(
             r.done,
             [(
@@ -1088,6 +1106,40 @@ mod tests {
         e.insert(&req("paste", "none"), &cap());
         e.until(8_000);
         assert_eq!(e.done, [("1".into(), Outcome::Failed("no-receipt".into()))]);
+
+        // Refused at once, nothing posted: on Windows (`unknown` can mean the password probe
+        // failed), with no window or pid to compare, and a typed insert (no receipt).
+        let no_window = Target {
+            field: "unknown".into(),
+            window: String::new(),
+            ..slack()
+        };
+        let no_pid = Target {
+            field: "unknown".into(),
+            pid: 0,
+            ..slack()
+        };
+        for (os, target, method) in [
+            (Os::Windows, unknown().target, "paste"),
+            (Os::Mac, no_window, "paste"),
+            (Os::Mac, no_pid, "paste"),
+            (Os::Mac, unknown().target, "type"),
+        ] {
+            let mut x = Rig::new(os);
+            x.w.borrow_mut().target = target.clone();
+            let c = Captured {
+                target,
+                secure_input: false,
+            };
+            x.insert(&req(method, "none"), &c);
+            assert!(x.posted().is_empty(), "{os:?} {method}: {:?}", x.posted());
+            assert_eq!(x.board_text(), "old", "{os:?} {method}");
+            assert_eq!(
+                x.done,
+                [("1".into(), Outcome::Failed("field-unknown".into()))],
+                "{os:?} {method}"
+            );
+        }
     }
 
     /// DC-N7: the typed path sends at most 20 units per event and one Return per newline; a
