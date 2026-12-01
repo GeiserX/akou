@@ -17,15 +17,11 @@
  *   grant, DC-N3), pressing `dictation.sendKey` after the receipt for Ctrl/Cmd+Enter (DC-S2). A refused
  *   insert opens the box again with the user's text, without the keyboard. **Escape** writes
  *   `dictation.discarded` for a dictation that never reached the app; one already inserted keeps
- *   its state. **Copy** goes through the helper's clipboard-only insert. **Retry** decodes the
- *   kept audio again and shows the new reading in the box.
- * - **Discard always wins** (T4.48). It closes the box when the draft is the one shown, or when the
- *   page shows one the main side already let go of, and marks the dictation dismissed whatever the
- *   box shows by then. A result that comes back later for a dismissed dictation, or for work begun
- *   under a window since closed or replaced, never touches the window: a refusal ends it
- *   `discarded` (or `failed`, when it was not dismissed but its window went), a success ends it
- *   `inserted`, and its chip is dropped, the offer `ignored`. A chip goes up only for the draft in
- *   the box. A dictation whose insert runs is held from retention, with those appended to it.
+ *   its state. Discard always closes the box, even for a draft already answered or one the page
+ *   still shows after the main side let it go, and a refusal that comes back after the user
+ *   discarded its draft does not open it again. **Copy** goes through the helper's
+ *   clipboard-only insert. **Retry** decodes the kept audio again and shows the new reading in
+ *   the box.
  * - **The other engine's reading** (DC-S1): once two engines read the dictation (a Retry on another
  *   engine, or the error's Retry after the first one failed to insert), each word of the reading
  *   shown carries what the other heard where the two differ (`alternatives`), so a click on an
@@ -222,6 +218,8 @@ interface Open {
   target: Target | null;
   /** Enter, Escape or a refused insert answered it; the box waits to be hidden or reopened. */
   answered: boolean;
+  /** The user discarded it, maybe while its insert ran: a late refusal does not reopen it. */
+  dismissed: boolean;
   /** The per-app rule that opened it (DC-U9), or null. */
   rule: DraftRule | null;
   /** Another engine's reading of the dictation, whose words the ones shown are offered. */
@@ -242,12 +240,6 @@ export class DraftBox {
   private up = false;
   /** Whether the window has the keyboard, as its page says (DC-A4). */
   private focus = false;
-  /** Dictations the user discarded: a late result for one never touches the window (T4.48). */
-  private readonly dismissed = new Set<string>();
-  /** Dictations whose insert runs, with those appended to them: held from retention. */
-  private readonly inserting = new Set<string>();
-  /** Counts attaches: work begun under an earlier window never shows anything. */
-  private epoch = 0;
   readonly handlers: { [K in keyof Requests]: Handler<K> };
 
   constructor(private readonly o: DraftBoxOptions) {
@@ -301,7 +293,6 @@ export class DraftBox {
 
   /** The shell's window, or null when it closes. */
   attach(w: DraftWindow | null): void {
-    this.epoch++;
     this.win = w;
     this.up = false;
     this.focus = false;
@@ -318,11 +309,6 @@ export class DraftBox {
   /** The dictation the box holds, or null. */
   holding(): string | null {
     return this.cur && !this.cur.answered ? this.cur.id : null;
-  }
-
-  /** Whether the box still needs dictation `id`: in it unanswered, or its insert running (T4.42). */
-  holds(id: string): boolean {
-    return this.holding() === id || this.inserting.has(id);
   }
 
   /**
@@ -359,8 +345,6 @@ export class DraftBox {
         message: `dictation ${id} was a clip sent to the API and went to no app: fix it instead`,
       };
     }
-    // Opened again on purpose: its later results count again.
-    this.dismissed.delete(id);
     this.show(w, it, {
       focus: o.focus,
       ...(o.fix ? { fix: true } : {}),
@@ -435,6 +419,7 @@ export class DraftBox {
       forced,
       target: it.target,
       answered: false,
+      dismissed: false,
       rule: o.rule ?? null,
       other,
       added: o.added ?? [],
@@ -488,37 +473,30 @@ export class DraftBox {
     const c = this.cur;
     if (!c || c.id !== id || c.answered) return false;
     c.answered = true;
-    const epoch = this.epoch;
     // The audio check can take a decode's time: the insert does not wait for it.
     const learning = this.learnFrom(c, text);
     if (c.fix) {
-      this.afterAnswer(c, await learning, epoch);
+      this.afterAnswer(c, await learning);
       return true;
     }
     const s = this.o.session();
     if (!s || !c.target) {
       this.reopen(c, text, "dictation is off");
-      this.chipFor(c.id, await learning, epoch);
+      const chip = await learning;
+      if (chip) this.win?.chip(chip);
       return false;
     }
     // The keyboard goes back to the target, so the box steps aside first.
     this.hide();
     const sendKey = c.rule?.sendKey ?? this.o.sendKey();
-    const running = [c.id, ...c.added.map((a) => a.id)];
-    for (const x of running) this.inserting.add(x);
-    let r: Awaited<ReturnType<DictationSession["insertText"]>>;
-    try {
-      r = await s.insertText(id, text, c.target, send ? sendKey : "none", c.rule?.insert);
-    } finally {
-      for (const x of running) this.inserting.delete(x);
-    }
+    const r = await s.insertText(id, text, c.target, send ? sendKey : "none", c.rule?.insert);
+    // A refused insert reopens at once: another dictation's draft may take the box during the check.
+    // One the user discarded meanwhile stays closed, and ends as a discard does.
+    if (!r.ok && c.dismissed) this.discarded(c);
+    if (!r.ok && !c.dismissed) this.reopen(c, text, r.reason);
+    const chip = await learning;
     if (!r.ok) {
-      // A refused insert reopens at once: another dictation's draft may take the box during the
-      // check. One the user discarded meanwhile, or whose window went, never shows again.
-      if (this.dismissed.has(c.id)) this.discarded(c.id, c);
-      else if (epoch !== this.epoch) this.failed(c, r.reason);
-      else this.reopen(c, text, r.reason);
-      this.chipFor(c.id, await learning, epoch);
+      if (chip) this.win?.chip(chip);
       return false;
     }
     // The appended dictations went in with it.
@@ -528,7 +506,7 @@ export class DraftBox {
       method: r.method,
       receipt_ms: r.receipt_ms,
     }));
-    this.afterAnswer(c, await learning, epoch);
+    this.afterAnswer(c, chip);
     return true;
   }
 
@@ -560,63 +538,35 @@ export class DraftBox {
    * stays. Twice is the same as once.
    */
   private discard(id: string): boolean {
-    this.dismissed.add(id);
-    this.learner.drop(id);
-    const c = this.cur?.id === id ? this.cur : null;
-    // A running insert decides how it ends: `inserted`, or `discarded` once refused.
-    if (!this.inserting.has(id)) this.discarded(id, c);
-    // Another dictation's draft took the box since: it stays.
-    if (this.cur && !c) return false;
-    const live = c !== null && !c.answered;
-    if (c) c.answered = true;
-    if (live) this.o.closeLearnWindow?.(id);
+    const c = this.cur;
+    if (c && c.id !== id && !c.answered) return false;
+    if (c?.id === id) c.dismissed = true;
+    const live = c !== null && c.id === id && !c.answered;
+    if (c && live) {
+      c.answered = true;
+      this.discarded(c);
+      this.o.closeLearnWindow?.(id);
+    }
     this.cur = null;
     this.close();
     return live;
   }
 
-  /** Dictation `id` ends discarded, with what was appended to draft `c`; an inserted one stays. */
-  private discarded(id: string, c: Open | null): void {
-    if (this.o.log.item(id)?.state === "drafted") this.write({ type: "dictation.discarded", id });
-    if (c) this.endAdded(c, (x) => ({ type: "dictation.discarded", id: x }));
-  }
-
-  /** Draft `c` was refused after its window went: it ends failed, its text kept in history. */
-  private failed(c: Open, reason: string): void {
-    const error = `the draft's insert was refused (${reason}) after the draft box closed`;
-    for (const id of [c.id, ...c.added.splice(0).map((a) => a.id)])
-      if (this.o.log.item(id)?.state === "drafted")
-        this.write({ type: "dictation.failed", id, error });
-  }
-
-  /**
-   * Shows `chip` only for the draft in the box, up, in the window the work began under, and not
-   * discarded; any other is dropped and its offer ends `ignored`. True when it went up.
-   */
-  private chipFor(id: string, chip: Chip | null, epoch: number): boolean {
-    if (!chip) return false;
-    if (
-      epoch === this.epoch &&
-      this.win &&
-      this.up &&
-      this.cur?.id === id &&
-      !this.dismissed.has(id)
-    ) {
-      this.win.chip(chip);
-      return true;
-    }
-    this.learner.drop(chip.id);
-    return false;
+  /** Draft `c` ends discarded: only a dictation that never reached the app; an inserted one stays. */
+  private discarded(c: Open): void {
+    if (this.o.log.item(c.id)?.state === "drafted")
+      this.write({ type: "dictation.discarded", id: c.id });
+    this.endAdded(c, (x) => ({ type: "dictation.discarded", id: x }));
   }
 
   private async copy(id: string, text: string): Promise<boolean> {
     const c = this.cur;
     if (!c || c.id !== id) return false;
-    const epoch = this.epoch;
     const learning = this.learnFrom(c, text);
     const s = this.o.session();
     const r = s ? await s.copyText(text, c.target ?? NO_TARGET) : null;
-    this.chipFor(id, await learning, epoch);
+    const chip = await learning;
+    if (chip) this.win?.chip(chip);
     if (!r) return false;
     if (!r.ok) this.o.onLog?.("warn", `dictation ${id}: copy refused (${r.reason})`);
     return r.ok;
@@ -697,11 +647,8 @@ export class DraftBox {
    * Draft `c` was answered: the box goes, or stays without the keyboard for the chip. The audio
    * check may have let another dictation's draft into the box meanwhile; that one stays open.
    */
-  private afterAnswer(c: Open, chip: Chip | null, epoch: number): void {
-    // Its own chip only, while it is still the box's draft: never after a Discard, another draft
-    // or another window.
-    const mine = epoch === this.epoch && this.cur === c && !this.dismissed.has(c.id);
-    if (chip && mine && this.win) {
+  private afterAnswer(c: Open, chip: Chip | null): void {
+    if (chip && this.win) {
       if (!this.up) this.win.showInactive();
       this.up = true;
       this.win.chip(chip);
@@ -709,9 +656,8 @@ export class DraftBox {
       this.learner.shown(chip);
       return;
     }
-    if (chip) this.learner.drop(chip.id);
     this.o.closeLearnWindow?.(c.id);
-    if (epoch === this.epoch) this.settle();
+    this.settle();
   }
 
   /** The box goes when no draft waits in it and no chip is up. */

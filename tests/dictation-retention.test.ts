@@ -6,9 +6,8 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import type { DraftBoxOptions } from "../src/main/dictation/draft.ts";
 import { DictationService } from "../src/main/dictation/service.ts";
-import type { DictationEngine, InsertOutcome } from "../src/main/dictation/session.ts";
+import type { DictationEngine } from "../src/main/dictation/session.ts";
 import { tempDir } from "./helpers.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -127,31 +126,6 @@ describe("DC-H2 with the draft box", () => {
     // The box still holds A: its Retry and a refused insert still find it.
     expect(svc.log.items().map((i) => i.id)).toEqual([b.id, "dA"]);
     expect(svc.log.item("dA")?.text).toBe("held words");
-    svc.draft.attach(null);
-    const c = await svc.transcribeClip(clip(), { by: "user" });
-    await settle();
-    expect(svc.log.items().map((i) => i.id)).toEqual([c.id]);
-  });
-
-  test("[T4.48] 0 never deletes a dictation whose draft insert still runs; it goes once it settles", async () => {
-    const { svc } = service(() => 0);
-    svc.draft.attach(window);
-    const answers: ((o: InsertOutcome) => void)[] = [];
-    const session = {
-      insertText: () => new Promise<InsertOutcome>((ok) => answers.push(ok)),
-    };
-    // The helper's insert, held by the test: the box reads its session through this getter.
-    (svc.draft as unknown as { o: DraftBoxOptions }).o.session = () => session as never;
-    drafted(svc, "dA");
-    expect(svc.draft.open("dA", { focus: false })).toEqual({ ok: true });
-    const answered = svc.draft.handlers.insert({ id: "dA", text: "held words", send: false });
-    await settle();
-    expect(answers).toHaveLength(1);
-    const b = await svc.transcribeClip(clip(), { by: "user" });
-    await settle();
-    expect(svc.log.items().map((i) => i.id)).toEqual([b.id, "dA"]);
-    answers[0]?.({ ok: false, reason: "field-unknown" });
-    expect(await answered).toBe(false);
     svc.draft.attach(null);
     const c = await svc.transcribeClip(clip(), { by: "user" });
     await settle();
