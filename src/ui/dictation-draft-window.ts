@@ -25,7 +25,7 @@ new Electroview({ rpc });
 
 const quiet = (p: Promise<unknown>) => void p.catch(() => {});
 sink = mountDraft({
-  insert: (p) => quiet(rpc.request.insert(p)),
+  insert: (p) => rpc.request.insert(p),
   discard: (p) => quiet(rpc.request.discard(p)),
   copy: (p) => quiet(rpc.request.copy(p)),
   retry: (p) => quiet(rpc.request.retry(p)),
