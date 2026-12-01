@@ -1028,6 +1028,56 @@ describe("DC-S1: the draft box", () => {
   );
 
   test(
+    "[T4.48] the box always closes: Escape without the field's focus, Discard after an answer, and the box clears at once",
+    async () => {
+      // A refused insert answers false and opens the draft again later, or never.
+      const r = await viewPage("draft", {
+        answer: (name) => (name === "insert" ? false : undefined),
+      });
+      try {
+        const p = r.page;
+        // An automatic open leaves the keyboard alone, so the field does not have it.
+        await r.send("open", draft({ id: "t1", focus: false }));
+        expect(await active(p)).not.toBe("draft-text");
+        await p.keyboard.press("Escape");
+        expect(r.requests).toEqual([{ name: "discard", params: { id: "t1" } }]);
+        // The box is cleared at once, before the main side hides the window.
+        expect(await visible(p, "#draft")).toBe(false);
+
+        // An insert that was not done and brought no open: the box answers again.
+        await r.send("open", draft({ id: "t2", focus: false }));
+        expect(await visible(p, "#draft")).toBe(true);
+        r.requests.length = 0;
+        // The answer comes back over the page's RPC: click again until the second insert goes,
+        // or give up; with the box left answered it never does.
+        for (let i = 0; i < 20 && r.requests.length < 2; i++) {
+          await p.click("#draft-insert");
+          await p.evaluate(() => new Promise((ok) => setTimeout(ok, 25)));
+        }
+        expect(r.requests.map((x) => x.name)).toEqual(["insert", "insert"]);
+        await p.click("#draft-close");
+        expect(r.requests.at(-1)).toEqual({ name: "discard", params: { id: "t2" } });
+        expect(await visible(p, "#draft")).toBe(false);
+      } finally {
+        await r.close();
+      }
+      // An insert that went in leaves the box answered; Discard still closes it (a chip up).
+      const p = v.page;
+      await v.send("open", draft({ id: "t3" }));
+      v.requests.length = 0;
+      await p.click("#draft-insert");
+      await p.click("#draft-insert");
+      await p.click("#draft-close");
+      expect(v.requests).toEqual([
+        { name: "insert", params: { id: "t3", text: draft().text, send: false } },
+        { name: "discard", params: { id: "t3" } },
+      ]);
+      expect(await visible(p, "#draft")).toBe(false);
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "akou-5v8: the switchable chip looks clickable, and its hover is a fill, never the chosen ring",
     async () => {
       const p = v.page;

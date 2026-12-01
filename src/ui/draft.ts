@@ -4,6 +4,10 @@
  * Ctrl+Enter (Cmd+Enter on macOS) inserts and presses the send key (and so does Enter in a box a
  * per-app rule opened with `draft-send`), Shift+Enter is a newline, and
  * Escape discards. Discard, Retry with another engine, Copy, Insert and Send sit below as buttons.
+ * Escape works wherever the keyboard is in the box, not only in the field: an automatic open leaves
+ * the field without it, and a click on the box gives the keyboard to the page, not to the field.
+ * Discard always works and always clears the box at once, even after Insert or Send answered it,
+ * so the box never stays on screen with nothing that closes it.
  * It is drawn as a sheet dropped from the island at the top (docs/ux/design-explorations/README.md):
  * the island says `Draft` and the audio's length, the sheet holds the field, where the text goes,
  * and the engine, where it ran, how long it took, the audio's length and the language. With two or
@@ -30,7 +34,8 @@ type Requests = DraftRpc["bun"]["requests"];
 type Params<K extends keyof Requests> = Requests[K]["params"];
 
 export interface DraftTransport {
-  insert(p: Params<"insert">): void;
+  /** False, or a failed request, when the draft was not inserted: the box answers again. */
+  insert(p: Params<"insert">): Promise<boolean>;
   discard(p: Params<"discard">): void;
   copy(p: Params<"copy">): void;
   retry(p: Params<"retry">): void;
@@ -199,8 +204,27 @@ export function mountDraft(t: DraftTransport): DraftSink {
   };
 
   const insert = (send: boolean) =>
-    answer(() => t.insert({ id: (d as DraftOpen).id, text: field.value, send }));
-  const discard = () => answer(() => t.discard({ id: (d as DraftOpen).id }));
+    answer(() => {
+      const sent = d as DraftOpen;
+      // Not inserted and no new open for it: the box takes keys and clicks again. A refused insert
+      // opens the draft again, and that open does the same.
+      const again = () => {
+        if (d === sent) done = false;
+      };
+      void t.insert({ id: sent.id, text: field.value, send }).then((ok) => {
+        if (!ok) again();
+      }, again);
+    });
+  // Never refused, even once answered: the main side closes the window whatever state it is in,
+  // and the page is cleared at once, so a lost request still leaves nothing on screen.
+  const discard = () => {
+    if (!d) return;
+    done = true;
+    chip.dismiss();
+    alts.hidden = true;
+    el("draft").hidden = true;
+    t.discard({ id: d.id });
+  };
 
   field.addEventListener("input", () => {
     marks = shiftMarks(marks, text, field.value);
@@ -211,13 +235,13 @@ export function mountDraft(t: DraftTransport): DraftSink {
   field.addEventListener("scroll", () => {
     marksEl.scrollTop = field.scrollTop;
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.key !== "Escape") return;
+    e.preventDefault();
+    discard();
+  });
   field.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      discard();
-      return;
-    }
     if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
     const mod = mac() ? e.metaKey : e.ctrlKey;
     const other = mac() ? e.ctrlKey : e.metaKey;

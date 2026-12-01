@@ -179,7 +179,7 @@ describe("DC-U6: the box shows what was heard beside the AI tidy's text", () => 
     expect(f.opens.at(-1)).toMatchObject({ text: "Three apples.", heard: "um three apples" });
     // The control: fillers and spoken punctuation change the text too, with no tidy.
     drafted(f, "t2", "three apples", false);
-    f.b.open("t2", { focus: false });
+    f.b.open("t2", { focus: true });
     expect(f.opens.at(-1)?.text).toBe("three apples");
     expect(f.opens.at(-1)?.heard).toBeUndefined();
   });
@@ -316,7 +316,7 @@ describe("DC-S1: the draft box's keys", () => {
     f.b.open(a, { focus: true });
     expect(closed).toEqual([]);
     const b = f.dictation();
-    f.b.open(b, { focus: false });
+    f.b.open(b, { focus: true });
     expect(closed).toEqual([a]);
   });
 
@@ -332,6 +332,97 @@ describe("DC-S1: the draft box's keys", () => {
     f.b.attach(null);
     const a = f.dictation();
     expect(f.b.open(a, { focus: true })).toMatchObject({ ok: false, code: "no_draft_box" });
+  });
+});
+
+describe("[T4.48] DC-S1: the box always closes, and one draft never replaces another", () => {
+  /** A session whose inserts wait until the test answers them. */
+  const heldSession = () => {
+    const answers: ((o: InsertOutcome) => void)[] = [];
+    const session = {
+      insertText: () => new Promise<InsertOutcome>((ok) => answers.push(ok)),
+      copyText: async () => ({ ok: true, method: "clipboard", receipt_ms: 0 }) as InsertOutcome,
+    };
+    return { session: () => session as never, answers };
+  };
+  const refused: InsertOutcome = { ok: false, reason: "field-unknown" };
+
+  test("two refused inserts, then Discard: the draft is discarded and the box hides", async () => {
+    const f = box({ outcome: refused });
+    const a = f.dictation();
+    f.b.open(a, { focus: false });
+    expect(await f.b.handlers.insert({ id: a, text: HEARD, send: false })).toBe(false);
+    expect(await f.b.handlers.insert({ id: a, text: HEARD, send: false })).toBe(false);
+    expect(await f.b.handlers.discard({ id: a })).toBe(true);
+    expect(f.log.item(a)?.state).toBe("discarded");
+    expect(f.calls.at(-1)).toBe("hide");
+  });
+
+  test("Discard hides the box even when its draft was answered already or the box let it go", async () => {
+    const f = box();
+    const a = f.dictation();
+    f.b.open(a, { focus: false });
+    // Inserted with a fix: the box stays up for the chip, and the page is answered.
+    expect(await f.b.handlers.insert({ id: a, text: FIXED, send: false })).toBe(true);
+    expect(f.chips).toHaveLength(1);
+    expect(f.calls).toEqual(["showInactive", "hide", "showInactive"]);
+    expect(await f.b.handlers.discard({ id: a })).toBe(false);
+    expect(f.calls.at(-1)).toBe("hide");
+    expect(f.log.item(a)?.state).toBe("inserted");
+    // A page still showing a draft the main side let go of: Discard still hides the window.
+    f.calls.length = 0;
+    expect(await f.b.handlers.discard({ id: a })).toBe(false);
+    expect(f.calls).toEqual(["hide"]);
+  });
+
+  test("a refused insert that comes back while another draft is in the box waits for it, with the user's text", async () => {
+    const h = heldSession();
+    const f = box({ session: h.session });
+    const a = f.dictation();
+    f.b.open(a, { focus: false });
+    const answered = f.b.handlers.insert({ id: a, text: "my own words", send: false });
+    await until(() => h.answers.length === 1, 2000, "the insert reaches the helper");
+    // While the helper checks A's target, B goes to the box.
+    const b = f.dictation();
+    f.b.open(b, { focus: false });
+    expect(f.opens.at(-1)?.id).toBe(b);
+    h.answers[0]?.(refused);
+    expect(await answered).toBe(false);
+    // B stays, untouched; A waits, and is held from retention meanwhile.
+    expect(f.opens.at(-1)).toMatchObject({ id: b, text: HEARD });
+    expect(f.b.held()).toEqual([b, a]);
+    expect(await f.b.handlers.discard({ id: b })).toBe(true);
+    expect(f.opens.at(-1)).toMatchObject({ id: a, text: "my own words", focus: false });
+    expect(f.b.held()).toEqual([a]);
+    expect(f.calls.at(-1)).toBe("showInactive");
+  });
+
+  test("an automatic open waits for the draft in the box; a deliberate one replaces it", async () => {
+    const f = box();
+    const a = f.dictation();
+    const b = f.dictation();
+    const c = f.dictation();
+    f.b.open(a, { focus: false });
+    expect(f.b.open(b, { focus: false })).toEqual({ ok: true });
+    expect(f.opens.map((d) => d.id)).toEqual([a]);
+    // A goes in; B opens in its place, without the keyboard.
+    expect(await f.b.handlers.insert({ id: a, text: HEARD, send: false })).toBe(true);
+    expect(f.opens.at(-1)).toMatchObject({ id: b, focus: false });
+    // Positive control: a deliberate open (the API, history) takes the box at once.
+    f.b.open(c, { focus: true });
+    expect(f.opens.at(-1)).toMatchObject({ id: c, focus: true });
+  });
+
+  test("drafts waiting when the window closes are let go", () => {
+    const closed: string[] = [];
+    const f = box({ closeLearnWindow: (id) => closed.push(id) });
+    const a = f.dictation();
+    const b = f.dictation();
+    f.b.open(a, { focus: false });
+    f.b.open(b, { focus: false });
+    f.b.attach(null);
+    expect(f.b.held()).toEqual([]);
+    expect(closed).toEqual([b]);
   });
 });
 
@@ -738,13 +829,15 @@ describe("DC-L4: the chip asks once", () => {
     expect(c).toMatchObject({ mode: "learned", candidates: [{ term: "Kubernetes" }] });
     expect(f.learnEvents()).toEqual(["proposed", "accepted"]);
 
-    // A new draft while the Undo line is up leaves the line its own time, then the box goes.
+    // A new draft while the Undo line is up: Discard closes the box at once all the same (T4.48),
+    // and the line's end later shows nothing again.
     const b = f.dictation();
     f.b.open(b, { focus: true });
     await f.b.handlers.discard({ id: b });
-    expect(f.calls.at(-1)).not.toBe("hide");
-    f.timers.run(LEARNED_MS);
     expect(f.calls.at(-1)).toBe("hide");
+    const n = f.calls.length;
+    f.timers.run(LEARNED_MS);
+    expect(f.calls).toHaveLength(n);
   });
 
   test("the ask rule: first, third, never after a no", () => {

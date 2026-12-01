@@ -70,6 +70,60 @@ function restoreNoActivate(hwnd: Pointer | null): void {
   }
 }
 
+/**
+ * Makes a click on an akou page that is not in the key window act at once (DC-S1, macOS), as it
+ * does in a Chromium app. WKWebView answers `acceptsFirstMouse:` with NO, so the first click on a
+ * window shown without the keyboard (`showInactive`, the draft box after the focus guard or a
+ * refused insert) only activates akou and never reaches the page: the draft box's Discard and
+ * Insert each needed two clicks after every reopen (TRAPS "A draft box nothing closes"). The SDK
+ * has no option for it and a page cannot change it, so through the Objective-C runtime:
+ * `acceptsFirstMouse:` on WKWebView gets the implementation of `+[NSObject
+ * accessInstanceVariablesDirectly]`, documented to answer YES and reading no argument. It is set
+ * on the class, so it holds for every akou window; ElectroBun's KVO subclass of each web view
+ * inherits it. Done once; false when the runtime has no WKWebView yet.
+ */
+let firstMouse = false;
+function acceptFirstMouse(): boolean {
+  if (firstMouse) return true;
+  try {
+    firstMouse = replaceFirstMouse();
+  } catch {
+    firstMouse = false;
+  }
+  return firstMouse;
+}
+
+function replaceFirstMouse(): boolean {
+  const objc = dlopen("/usr/lib/libobjc.A.dylib", {
+    objc_getClass: { args: [FFIType.ptr], returns: FFIType.ptr },
+    sel_registerName: { args: [FFIType.ptr], returns: FFIType.ptr },
+    class_getClassMethod: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
+    method_getImplementation: { args: [FFIType.ptr], returns: FFIType.ptr },
+    class_replaceMethod: {
+      args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+      returns: FFIType.ptr,
+    },
+  });
+  try {
+    const c = (s: string) => Buffer.from(`${s}\0`);
+    const f = objc.symbols;
+    const web = f.objc_getClass(c("WKWebView"));
+    const object = f.objc_getClass(c("NSObject"));
+    if (!web || !object) return false;
+    const yes = f.class_getClassMethod(
+      object,
+      f.sel_registerName(c("accessInstanceVariablesDirectly")),
+    );
+    if (!yes) return false;
+    const imp = f.method_getImplementation(yes);
+    if (!imp) return false;
+    f.class_replaceMethod(web, f.sel_registerName(c("acceptsFirstMouse:")), imp, c("c@:@"));
+    return true;
+  } finally {
+    objc.close();
+  }
+}
+
 export function electrobunUi(): NativeUi {
   return {
     openWindow({ hidden, title, url, rpc, frame, titleBarStyle }) {
@@ -239,6 +293,10 @@ export function electrobunUi(): NativeUi {
         activate: false,
       });
       win.setAlwaysOnTop(true);
+      // A box that takes two clicks to close looks dead; one that cannot take the first click
+      // still works on the second, so a runtime that refuses this leaves the box as it was.
+      if (process.platform === "darwin" && !acceptFirstMouse())
+        console.warn("akou: the draft box takes a click only once akou is active");
       return {
         window: {
           show: () => {
