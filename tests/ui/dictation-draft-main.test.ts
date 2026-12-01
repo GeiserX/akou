@@ -506,6 +506,85 @@ describe("DC-S1, akou-w51.81: the other engine's word under an unsure one, over 
   );
 });
 
+describe("[T4.48] the draft box closes after refused inserts, over the real main side", () => {
+  // The helper's guard refuses every paste into this field (`field-unknown`, DC-N9).
+  const field = tempDir("akou-ui-draft-ax-");
+  const ax = join(field.dir, "ax.txt");
+  writeFileSync(ax, `0 ${JSON.stringify({ ...TARGET, field: "unknown" })}\n`);
+  let g: Rig;
+  beforeAll(async () => {
+    g = await draftRig({ switches: ["--ax", ax] });
+  }, UI_TIMEOUT);
+  afterAll(async () => {
+    await g?.close();
+    field.cleanup();
+  });
+
+  /** A dictation the focus guard kept, open in the box without the keyboard; refused twice. */
+  async function refusedTwice(id: string): Promise<void> {
+    const log = dictation(g).log;
+    const target = { ...TARGET, field: "unknown" } as const;
+    log.append({ type: "dictation.started", id, target, engine: "fast", by: "user" });
+    log.append({ type: "dictation.ended", id, reason: "released", seconds: 2 });
+    log.append({
+      type: "dictation.text",
+      id,
+      raw: "ping the team",
+      text: "ping the team",
+      language: "en",
+      words: [],
+      engine: "fast",
+      model: "parakeet",
+      ms: 90,
+    });
+    log.append({ type: "dictation.drafted", id, reason: "field-unknown" });
+    const page = g.view.page;
+    const opened = g.opens.length;
+    expect(dictation(g).draft.open(id, { focus: false })).toEqual({ ok: true });
+    await until(() => g.opens.length > opened, 5000, "the box opened");
+    await page.waitForSelector("#draft:not([hidden])");
+    for (const n of [1, 2]) {
+      const before = g.opens.length;
+      await page.click("#draft-insert");
+      await until(() => g.opens.length > before, 10_000, `refused insert ${n} reopened the box`);
+      await until(() => g.answered.at(-1) === "insert", 5000, `insert ${n} answered`);
+      await page.waitForSelector("#draft:not([hidden])");
+    }
+    expect(g.opens.slice(-3).map((o) => [o.id, o.focus])).toEqual([
+      [id, false],
+      [id, false],
+      [id, false],
+    ]);
+    expect(await focused(g)).not.toBe("draft-text");
+  }
+
+  test(
+    "two refused inserts, then one click on Discard: discarded and hidden",
+    async () => {
+      await refusedTwice("d-twice-click");
+      await g.view.page.click("#draft-close");
+      await until(() => g.answered.at(-1) === "discard", 5000, "the discard");
+      expect(dictation(g).log.item("d-twice-click")?.state).toBe("discarded");
+      expect(g.calls.at(-1)).toBe("hide");
+      expect(await g.view.page.isVisible("#draft")).toBe(false);
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "two refused inserts, then one Escape with the field never focused: discarded and hidden",
+    async () => {
+      await refusedTwice("d-twice-esc");
+      await g.view.page.keyboard.press("Escape");
+      await until(() => g.answered.at(-1) === "discard", 5000, "the discard");
+      expect(dictation(g).log.item("d-twice-esc")?.state).toBe("discarded");
+      expect(g.calls.at(-1)).toBe("hide");
+      expect(await g.view.page.isVisible("#draft")).toBe(false);
+    },
+    UI_TIMEOUT,
+  );
+});
+
 describe("DC-L4: the chip asks once, from the draft box's page", () => {
   let g: Rig;
   let n = 0;

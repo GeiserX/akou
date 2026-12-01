@@ -179,7 +179,7 @@ describe("DC-U6: the box shows what was heard beside the AI tidy's text", () => 
     expect(f.opens.at(-1)).toMatchObject({ text: "Three apples.", heard: "um three apples" });
     // The control: fillers and spoken punctuation change the text too, with no tidy.
     drafted(f, "t2", "three apples", false);
-    f.b.open("t2", { focus: true });
+    f.b.open("t2", { focus: false });
     expect(f.opens.at(-1)?.text).toBe("three apples");
     expect(f.opens.at(-1)?.heard).toBeUndefined();
   });
@@ -316,7 +316,7 @@ describe("DC-S1: the draft box's keys", () => {
     f.b.open(a, { focus: true });
     expect(closed).toEqual([]);
     const b = f.dictation();
-    f.b.open(b, { focus: true });
+    f.b.open(b, { focus: false });
     expect(closed).toEqual([a]);
   });
 
@@ -335,7 +335,7 @@ describe("DC-S1: the draft box's keys", () => {
   });
 });
 
-describe("[T4.48] DC-S1: the box always closes, and one draft never replaces another", () => {
+describe("[T4.48] DC-S1: the box always closes", () => {
   /** A session whose inserts wait until the test answers them. */
   const heldSession = () => {
     const answers: ((o: InsertOutcome) => void)[] = [];
@@ -375,54 +375,40 @@ describe("[T4.48] DC-S1: the box always closes, and one draft never replaces ano
     expect(f.calls).toEqual(["hide"]);
   });
 
-  test("a refused insert that comes back while another draft is in the box waits for it, with the user's text", async () => {
+  test("a refusal that comes back after the user discarded the draft does not reopen it", async () => {
     const h = heldSession();
     const f = box({ session: h.session });
     const a = f.dictation();
     f.b.open(a, { focus: false });
     const answered = f.b.handlers.insert({ id: a, text: "my own words", send: false });
     await until(() => h.answers.length === 1, 2000, "the insert reaches the helper");
-    // While the helper checks A's target, B goes to the box.
-    const b = f.dictation();
-    f.b.open(b, { focus: false });
-    expect(f.opens.at(-1)?.id).toBe(b);
+    // Discard while the helper checks the target: the box closes, and the draft is answered.
+    expect(await f.b.handlers.discard({ id: a })).toBe(false);
+    expect(f.calls.at(-1)).toBe("hide");
     h.answers[0]?.(refused);
     expect(await answered).toBe(false);
-    // B stays, untouched; A waits, and is held from retention meanwhile.
-    expect(f.opens.at(-1)).toMatchObject({ id: b, text: HEARD });
-    expect(f.b.held()).toEqual([b, a]);
-    expect(await f.b.handlers.discard({ id: b })).toBe(true);
-    expect(f.opens.at(-1)).toMatchObject({ id: a, text: "my own words", focus: false });
-    expect(f.b.held()).toEqual([a]);
-    expect(f.calls.at(-1)).toBe("showInactive");
+    expect(f.opens).toHaveLength(1);
+    expect(f.calls.at(-1)).toBe("hide");
+    // It never reached the app, so it ends discarded, as an answered Discard would.
+    expect(f.log.item(a)?.state).toBe("discarded");
+    // Positive control: the same refusal with no Discard opens the draft again.
+    const b = f.dictation();
+    f.b.open(b, { focus: false });
+    const again = f.b.handlers.insert({ id: b, text: "more words", send: false });
+    await until(() => h.answers.length === 2, 2000, "the second insert reaches the helper");
+    h.answers[1]?.(refused);
+    expect(await again).toBe(false);
+    expect(f.opens.at(-1)).toMatchObject({ id: b, text: "more words", focus: false });
   });
 
-  test("an automatic open waits for the draft in the box; a deliberate one replaces it", async () => {
+  test("Discard twice is the same as once", async () => {
     const f = box();
     const a = f.dictation();
-    const b = f.dictation();
-    const c = f.dictation();
     f.b.open(a, { focus: false });
-    expect(f.b.open(b, { focus: false })).toEqual({ ok: true });
-    expect(f.opens.map((d) => d.id)).toEqual([a]);
-    // A goes in; B opens in its place, without the keyboard.
-    expect(await f.b.handlers.insert({ id: a, text: HEARD, send: false })).toBe(true);
-    expect(f.opens.at(-1)).toMatchObject({ id: b, focus: false });
-    // Positive control: a deliberate open (the API, history) takes the box at once.
-    f.b.open(c, { focus: true });
-    expect(f.opens.at(-1)).toMatchObject({ id: c, focus: true });
-  });
-
-  test("drafts waiting when the window closes are let go", () => {
-    const closed: string[] = [];
-    const f = box({ closeLearnWindow: (id) => closed.push(id) });
-    const a = f.dictation();
-    const b = f.dictation();
-    f.b.open(a, { focus: false });
-    f.b.open(b, { focus: false });
-    f.b.attach(null);
-    expect(f.b.held()).toEqual([]);
-    expect(closed).toEqual([b]);
+    expect(await f.b.handlers.discard({ id: a })).toBe(true);
+    expect(await f.b.handlers.discard({ id: a })).toBe(false);
+    expect(f.log.events().filter((e) => e.type === "dictation.discarded")).toHaveLength(1);
+    expect(f.calls.at(-1)).toBe("hide");
   });
 });
 
