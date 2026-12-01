@@ -16,6 +16,7 @@
 import { formatWall } from "../core/log/clock.ts";
 import type { CallView, NoteView } from "../core/log/fold.ts";
 import { autosize, byId, h, replace, toast } from "./dom.ts";
+import { bringsForward } from "./first-click.ts";
 import { noteKind } from "./model.ts";
 import type { Transport } from "./protocol.ts";
 
@@ -231,7 +232,8 @@ export class NotepadPane {
     if (!li || !call) return;
     const id = li.dataset.id as string;
     if (t.closest(".gutter")) this.d.jumpTo(Number(li.dataset.w));
-    else if (t.closest(".del")) {
+    // The click that only brought akou forward deletes nothing (T4.48).
+    else if (t.closest(".del") && !bringsForward(e)) {
       void this.d.t.request("DELETE", `/calls/${call}/notes/${id}`, {}).then((r) => {
         if (r.status >= 400) toast(message(r.body, "the note was not deleted"));
       });

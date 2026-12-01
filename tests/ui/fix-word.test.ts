@@ -358,6 +358,39 @@ describe("a word a fix learned", () => {
   );
 
   test(
+    "[T4.48] Forget ignores the click that only brought akou forward",
+    async () => {
+      let id = "";
+      await withRig({ seed: (home) => (id = seedCall(home, saved).id) }, async (rig) => {
+        const page = await rig.open(id);
+        await page.waitForSelector(row("l000003"));
+        await learnVercel(page);
+        await doubleClick(page, "l000002", "Vercel");
+        await page.waitForSelector("#popover .fix-learned");
+        const forgets: string[] = [];
+        page.on("request", (q) => {
+          if (q.method() === "POST" && q.url().includes("/fix/forget")) forgets.push(q.url());
+        });
+        // The window did not have the focus when the pointer went down: the click only activates.
+        await page.evaluate(() => {
+          document.hasFocus = () => false;
+        });
+        await page.click("#popover .fix-learned button");
+        await page.waitForTimeout(300);
+        expect(forgets).toEqual([]);
+        expect(await page.locator("#popover .fix-learned").count()).toBe(1);
+        // Positive control: the same click on a focused window forgets.
+        await page.evaluate(() => {
+          document.hasFocus = () => true;
+        });
+        await page.click("#popover .fix-learned button");
+        await until(async () => forgets.length === 1, 5000, "the forget request");
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "Forget takes it out of the call and the file, with the toast long gone",
     async () => {
       let id = "";

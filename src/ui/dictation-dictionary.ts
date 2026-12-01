@@ -34,6 +34,7 @@ import {
   readDictationReview,
 } from "./dictation-review.ts";
 import { h, replace, toast } from "./dom.ts";
+import { bringsForward } from "./first-click.ts";
 import { message } from "./notepad.ts";
 import type { Transport } from "./protocol.ts";
 import { ICONS, icon, linkRow, row, toggle } from "./rows.ts";
@@ -495,7 +496,12 @@ export class DictationDictionary {
           {
             class: "remove pg-textlink",
             type: "button",
-            on: { click: () => void this.remove(e.term) },
+            // The click that only brought akou forward removes nothing (T4.48).
+            on: {
+              click: (c) => {
+                if (!bringsForward(c)) void this.remove(e.term);
+              },
+            },
           },
           isReplacement(e) ? "Remove this replacement" : "Remove this word",
         ),

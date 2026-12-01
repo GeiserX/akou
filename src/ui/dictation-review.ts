@@ -15,6 +15,7 @@
  */
 
 import { h } from "./dom.ts";
+import { bringsForward } from "./first-click.ts";
 import { dayLabel, localZone } from "./model.ts";
 import { message } from "./notepad.ts";
 import type { Transport } from "./protocol.ts";
@@ -187,7 +188,12 @@ export function dictationReviewSection(
         type: "button",
         class: ghost ? "pg-btn ghost" : "pg-btn",
         attrs: { "data-action": action },
-        on: { click: () => void decide(term, action, b, forget) },
+        // The click that only brought akou forward forgets nothing (T4.48).
+        on: {
+          click: (e) => {
+            if (!(forget && bringsForward(e))) void decide(term, action, b, forget);
+          },
+        },
       },
       label,
     );
