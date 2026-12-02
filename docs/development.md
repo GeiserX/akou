@@ -5,7 +5,7 @@ akou is one package: a Bun and TypeScript app with a Rust capture helper. The co
 ## The stack
 
 - [Bun](https://bun.sh) 1.4.2, pinned in `.bun-version`, and TypeScript in strict mode. [Biome](https://biomejs.dev) lints and formats.
-- [ElectroBun](https://github.com/blackboardsh/electrobun) 2.0.1 for the macOS app and its window.
+- [ElectroBun](https://github.com/blackboardsh/electrobun) 2.0.8 for the macOS app and its window.
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for the speech models.
 - Rust helpers under [`native/`](https://github.com/GeiserX/akou/tree/main/native): `akou-capture` records the microphone and the call audio, `akou-diarize` labels the speakers.
 

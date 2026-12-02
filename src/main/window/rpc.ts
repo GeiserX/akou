@@ -49,7 +49,6 @@ export interface WindowRpc {
     answerQuit(p: { id: number; go: boolean }): Promise<boolean>;
     recordDictationKeys(p: { on: boolean }): Promise<boolean>;
     watchDictationMic(p: { on: boolean }): Promise<boolean>;
-    zoomWindow(p: Record<string, never>): Promise<boolean>;
     viewport(p: { width: number; height: number; dpr: number }): Promise<boolean>;
   };
   /** Stops every stream (the window closed). */
@@ -64,8 +63,6 @@ export function windowRpc(
   booted: () => void = () => {},
   /** The page answered the quit question `id` (DK-M3). */
   answerQuit: (id: number, go: boolean) => void = () => {},
-  /** The page's title bar strip was double-clicked (DK-M7). */
-  zoom: () => void = () => {},
   /** The page's viewport, for the re-fit (TRAPS "A webview left at its old size"). */
   viewport: (v: { width: number; height: number; dpr: number }) => void = () => {},
 ): WindowRpc {
@@ -171,11 +168,6 @@ export function windowRpc(
 
       answerQuit: async ({ id, go }) => {
         answerQuit(id, go === true);
-        return true;
-      },
-
-      zoomWindow: async () => {
-        zoom();
         return true;
       },
 

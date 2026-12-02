@@ -553,14 +553,14 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
               expect(s.drag.sort()).toEqual(["ask-row", "brand", "composer", "pg-bar"]);
               expect(s.controls).toBeGreaterThan(5);
               expect(s.loose).toEqual([]);
-              await until(() => zooms() === 1, 5000, "the zoom");
             } else {
               expect(`${platform}: ${s.inset} ${s.drag}`).toBe(`${platform}: false `);
               expect(Math.max(s.tops.wordmark, s.tops.record, s.tops.ask)).toBeLessThan(28);
             }
-            // The title field's double-click selects its word; only the strip zooms.
+            // ElectroBun 2.0.8 runs the title bar double-click natively: a page that also asked for a
+            // zoom would undo it, so the page asks for none, on the strip or in a field.
             await new Promise((r) => setTimeout(r, 200));
-            expect(`${platform}: ${zooms()}`).toBe(`${platform}: ${platform === "darwin" ? 1 : 0}`);
+            expect(`${platform}: ${zooms()}`).toBe(`${platform}: 0`);
             // A page's header, on the page and on a page under it, starts under the strip too.
             await page.click("#settings-open");
             await page.waitForSelector("#page-settings .pg-top h1");
@@ -576,7 +576,7 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
               pages?.scrollTo({ top: 0, behavior: "instant" });
               return seen;
             });
-            // A double-click on the header's empty middle zooms; one on its search box does not.
+            // A double-click on the header's empty middle and on its search box: no zoom asked either.
             const gap = await page.evaluate(() => {
               const h1 = document
                 .querySelector("#page-settings .pg-head h1")
@@ -605,7 +605,6 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
                 expect(p.controls).toBeGreaterThan(0);
                 expect(p.loose).toEqual([]);
               }
-              expect(zooms()).toBe(2);
               expect(stuck).toStartWith("300 0 pg-bar");
               onMac.push(home.title, sub.title);
             } else {
@@ -613,8 +612,8 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
                 expect(`${platform}: ${p.bar} ${p.drag}`).toBe(`${platform}: 0 `);
               // The same header, without the strip above it.
               expect([home.title, sub.title]).toEqual(onMac.map((top) => top - 28));
-              expect(`${platform}: ${zooms()}`).toBe(`${platform}: 0`);
             }
+            expect(`${platform}: ${zooms()}`).toBe(`${platform}: 0`);
             // The Models page and its All models page start under the same strip, with the same drag.
             await page.click("#models-open");
             await page.waitForSelector("#page-models .pg-top h1");

@@ -98,8 +98,6 @@ export interface PillPlace {
 export interface NativeWindow {
   show(): void;
   close(): void;
-  /** Zooms the window, or back, as a double-click on a title bar does (DK-M7). */
-  zoom(): void;
   onClose(fn: () => void): void;
   /** The window gained (true) or lost (false) the focus. */
   onFocus(fn: (focused: boolean) => void): void;
@@ -204,7 +202,7 @@ export type RaiseStep =
 
 /**
  * How each OS puts the main window in front without taking the keyboard (DK-M9), from the
- * ElectroBun 2.0.1 native code:
+ * ElectroBun 2.0.8 native code (as in 2.0.1):
  * - macOS: `showInactive` is `orderFrontRegardless`, no app activation. Joining every Space for
  *   that moment brings the window to the Space the user is on. A minimized window is restored
  *   first with `deminiaturize:`.
@@ -430,7 +428,8 @@ const MEASURE_SETTLE_MS = 250;
 
 /**
  * The webview re-fit for a window (TRAPS "A webview left at its old size"): on macOS only, where
- * ElectroBun leaves the webview behind and the window's frame is its content (`hiddenInset`).
+ * ElectroBun can leave the webview behind and the window's frame is its content (`hiddenInset`).
+ * 2.0.8 fits it after a screen or scale change; this is the guard for any path it still misses.
  */
 export function refitFor(
   platform: string,
@@ -1122,7 +1121,6 @@ export class Shell implements WindowShell {
         (pane) => this.app.openSettingsPane(pane),
         () => this.onPageReady(),
         (id, go) => this.answerQuit(id, go),
-        () => this.window?.zoom(),
         // A report while a move or resize is still settling is stale against a window that has moved
         // on (a drag, a full-screen animation); the settled `measure` decides.
         (v) => {

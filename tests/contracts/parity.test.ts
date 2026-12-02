@@ -65,7 +65,7 @@ describe("[TS-13] door parity", () => {
     expect(d.cli.size).toBeGreaterThan(30);
     expect(d.api.size).toBeGreaterThan(50);
     expect(d.mcp.has("akou_ask")).toBe(true);
-    expect([...d.rpc]).toEqual(expect.arrayContaining(["api", "follow", "status", "zoomWindow"]));
+    expect([...d.rpc]).toEqual(expect.arrayContaining(["api", "follow", "status", "viewport"]));
     expect(parityProblems(PARITY, d)).toEqual([]);
   });
 
@@ -122,16 +122,16 @@ describe("[TS-13] door parity", () => {
     const d = doors();
     // A method added to AkouRpc, as the window would gain one, read from the edited source.
     const added = PROTOCOL.replace(
-      "      zoomWindow: {",
-      "      renameCall: { params: { call: string; title: string }; response: boolean };\n      zoomWindow: {",
+      "      viewport: {",
+      "      renameCall: { params: { call: string; title: string }; response: boolean };\n      viewport: {",
     );
     expect(added).not.toBe(PROTOCOL);
     const rpc = new Set(rpcMethods(added));
     expect(parityProblems(PARITY, { ...d, rpc })).toEqual([
       "the window's RPC has renameCall, which neither names a route nor says why none",
     ]);
-    expect(parityProblems(PARITY, d, { ...WINDOW_RPC, zoomWindow: { none: "" } })).toEqual([
-      "the window's RPC zoomWindow has no route and gives no reason",
+    expect(parityProblems(PARITY, d, { ...WINDOW_RPC, viewport: { none: "" } })).toEqual([
+      "the window's RPC viewport has no route and gives no reason",
     ]);
     const api = new Set([...d.api].filter((r) => r !== "POST /quit"));
     expect(parityProblems(PARITY, { ...d, api })).toEqual([

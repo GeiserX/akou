@@ -405,7 +405,7 @@ describe("[DK-M3] quitting during a recording asks first", () => {
   });
 
   test("[TRAPS: a synchronous SDK dialog] the main process never calls a blocking SDK dialog", () => {
-    // ElectroBun 2.0.1's Utils.showMessageBox and openFileDialog are synchronous FFI calls behind
+    // ElectroBun 2.0.8's Utils.showMessageBox and openFileDialog are synchronous FFI calls behind
     // an async name: the Bun thread, and the capture it pumps, waits until someone clicks.
     const BLOCKING = /\b(showMessageBox|openFileDialog)\s*\(/;
     const root = join(import.meta.dir, "..", "src");
@@ -564,19 +564,6 @@ describe("[DK-M7] the macOS main window draws no title bar", () => {
     );
     const styles = [...src.matchAll(/titleBarStyle(?::\s*"(\w+)")?,/g)].map((m) => m[1] ?? "shell");
     expect(styles).toEqual(["shell", "hidden", "hidden", "hidden"]);
-  });
-
-  test("a double-click on the page's title bar strip zooms the window", async () => {
-    const f = fakeUi();
-    const shell = new Shell(fakeApp().app, bridgeStub, f.ui, {
-      platform: "darwin",
-      setLoginItem: async () => {},
-    });
-    await shell.start();
-    shell.show();
-    expect(await f.zoom()).toBe(true);
-    expect(f.log.filter((l) => l === "zoom")).toEqual(["zoom"]);
-    await shell.close();
   });
 });
 

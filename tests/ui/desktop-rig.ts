@@ -181,7 +181,6 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
           focusFn(true);
         },
         close: () => void p.ready.then((page) => page.close()),
-        zoom: () => {},
         onClose: () => {},
         onFocus: (fn) => {
           focusFn = fn;

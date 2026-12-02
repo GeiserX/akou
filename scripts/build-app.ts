@@ -48,11 +48,11 @@ import { drift, sourceVersion } from "./stamp-version.ts";
 /** The toolchain the release is built with (DESIGN 9, ROADMAP M0). */
 export const PINS = {
   /** The `electrobun` npm package, which pins the runtime and pairs the Hutch release. */
-  electrobun: "2.0.1",
-  /** The Hutch release ElectroBun 2.0.1's npm bootstrap pairs with it (`PAIRED_HUTCH_VERSION`). */
-  hutch: "0.24.3",
-  /** The Bun ElectroBun 2.0.1 bundles as the app's runtime (`Resources/build.json`). */
-  appBun: "1.4.0",
+  electrobun: "2.0.8",
+  /** The Hutch release ElectroBun 2.0.8's npm bootstrap pairs with it (`PAIRED_HUTCH_VERSION`). */
+  hutch: "0.31.0",
+  /** The Bun ElectroBun 2.0.8 bundles as the app's runtime (`Resources/build.json`). */
+  appBun: "1.4.4",
 } as const;
 
 /**
