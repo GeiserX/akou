@@ -37,6 +37,7 @@ import {
 import { windowRpc } from "../src/main/window/rpc.ts";
 import {
   appForShell,
+  FLOATING_MASK,
   fitIndicator,
   hotkeyFor,
   INDICATOR_MAX_WIDTH,
@@ -564,6 +565,27 @@ describe("[DK-M7] the macOS main window draws no title bar", () => {
     );
     const styles = [...src.matchAll(/titleBarStyle(?::\s*"(\w+)")?,/g)].map((m) => m[1] ?? "shell");
     expect(styles).toEqual(["shell", "hidden", "hidden", "hidden"]);
+  });
+
+  test("on macOS a double-click on a small window's drag region can neither zoom nor minimize it (the source only)", () => {
+    // ElectroBun 2.0.8 runs the system's title-bar double-click on any window's drag region, and
+    // gates Zoom and Fill on Resizable, Minimize on Miniaturizable; the SDK sets both by default.
+    expect(FLOATING_MASK).toEqual({ Resizable: false, Miniaturizable: false });
+    const src = readFileSync(
+      join(import.meta.dir, "..", "src", "main", "window", "native.ts"),
+      "utf8",
+    );
+    const windows = src
+      .split("new BrowserWindow({")
+      .slice(1)
+      .map((w) => w.split("});")[0] ?? "");
+    expect(windows).toHaveLength(4);
+    const masked = (w: string) =>
+      /styleMask: FLOATING_MASK \}/.test(w) ||
+      // The pill's own bits first, so the mask has the last word.
+      /styleMask: \{ \.\.\.style\.styleMask, \.\.\.FLOATING_MASK \}/.test(w);
+    // The main window keeps the system's double-click (DK-M7): the positive control.
+    expect(windows.map(masked)).toEqual([false, true, true, true]);
   });
 });
 

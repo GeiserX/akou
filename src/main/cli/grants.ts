@@ -3,9 +3,10 @@
  * (docs/ux/CLI.md CLI-38, REQUIREMENTS F0.26).
  *
  * - macOS: the microphone and system-audio grants belong to the akou app, which macOS asks the
- *   first time it records; the Accessibility grant is the global hotkey's (DK-K1). A command line
- *   is another process and cannot read another app's grants, so each reads `unknown` here, and
- *   asking opens its pane in System Settings. `doctor` fills the microphone and Accessibility from
+ *   first time it records; the Accessibility grant is dictation's, for its key and its paste (the
+ *   global hotkey needs none since ElectroBun 2.0.8, DK-K2). A command line is another process and
+ *   cannot read another app's grants, so each reads `unknown` here, and asking opens its pane in
+ *   System Settings. `doctor` fills the microphone and Accessibility from
  *   the running app's dictation helper when one answers (T4.36).
  * - Windows: three registry switches can turn the microphone off: the device-wide one (HKLM), the
  *   user's, and the user's desktop apps (HKCU); asking opens its Settings page. System audio
@@ -91,7 +92,8 @@ export const systemGrants: GrantChecker = {
         {
           name: "accessibility",
           state: "unknown",
-          detail: "the global hotkey needs it (System Settings, Privacy & Security, Accessibility)",
+          detail:
+            "dictation needs it for its key and its paste (System Settings, Privacy & Security, Accessibility)",
         },
       ];
     }

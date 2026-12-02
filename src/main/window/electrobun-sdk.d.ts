@@ -91,7 +91,7 @@ declare module "electrobun/main" {
        * macOS window style bits over the SDK's defaults; `NonactivatingPanel` makes it an
        * `NSPanel` that a click never activates (the dictation pill, DC-O1).
        */
-      styleMask?: { NonactivatingPanel?: boolean; Resizable?: boolean };
+      styleMask?: { NonactivatingPanel?: boolean; Resizable?: boolean; Miniaturizable?: boolean };
     });
     readonly id: number;
     /** The native window: `NSWindow*` on macOS, the `HWND` on Windows; null once closed. */

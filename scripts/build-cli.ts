@@ -32,7 +32,7 @@ export const MIN_BUN = "1.4.2";
  */
 export const CLI_ENTITLEMENTS = join(ROOT, "scripts", "cli-entitlements.plist");
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 /** The Developer ID in `ELECTROBUN_DEVELOPER_ID`, or null when the build is ad-hoc signed (`-`). */
 export function developerId(env: Env = process.env): string | null {
@@ -131,8 +131,9 @@ export function compileCli(exe: string, target: string, version: string): string
 
 /**
  * Apple's notary service accepts the Developer ID signed binary, or the build fails. A bare binary
- * cannot be stapled, so it goes up in a zip and Gatekeeper finds the ticket online. The password
- * never reaches the log. `what` names the binary in the messages.
+ * cannot be stapled, so it goes up in a zip and Gatekeeper finds the ticket online; a DMG goes up
+ * as it is, and the caller staples it. The password never reaches the log. `what` names the file
+ * in the messages.
  */
 export function notarizeCli(exe: string, env: Env = process.env, what = "the CLI"): void {
   const appleId = env.ELECTROBUN_APPLEID ?? "";
@@ -143,9 +144,12 @@ export function notarizeCli(exe: string, env: Env = process.env, what = "the CLI
       `a Developer ID signed binary (${what}) must be notarized: set ELECTROBUN_APPLEID, ELECTROBUN_APPLEIDPASS and ELECTROBUN_TEAMID`,
     );
   }
-  const zip = `${exe}.zip`;
-  rmSync(zip, { force: true });
-  run(["/usr/bin/ditto", "-c", "-k", "--keepParent", exe, zip]);
+  const dmg = exe.endsWith(".dmg");
+  const zip = dmg ? exe : `${exe}.zip`;
+  if (!dmg) {
+    rmSync(zip, { force: true });
+    run(["/usr/bin/ditto", "-c", "-k", "--keepParent", exe, zip]);
+  }
   const auth = ["--apple-id", appleId, "--password", password, "--team-id", team];
   console.log(`build-cli: $ xcrun notarytool submit ${zip} --wait (Apple ID credentials)`);
   const r = spawnSync(
@@ -153,7 +157,7 @@ export function notarizeCli(exe: string, env: Env = process.env, what = "the CLI
     ["notarytool", "submit", zip, ...auth, "--wait", "--output-format", "json"],
     { encoding: "utf8" },
   );
-  rmSync(zip, { force: true });
+  if (!dmg) rmSync(zip, { force: true });
   let said: { id?: string; status?: string } = {};
   try {
     said = JSON.parse(r.stdout);

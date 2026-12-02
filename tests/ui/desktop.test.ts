@@ -538,7 +538,11 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
             // The status has been applied once the state word replaced its placeholder.
             await page.waitForFunction(() => document.getElementById("state")?.textContent !== "…");
             const s = await titleBarState(page);
-            const zooms = () => w.requests.filter((r) => r.name === "zoomWindow").length;
+            // ElectroBun 2.0.8 runs the title bar double-click natively: a page that also asked the
+            // main side for anything on a double-click (a zoom, a maximize, under any name) would
+            // undo it or fight it, so a double-click sends nothing, on the strip or in a field.
+            const sent = () => w.requests.map((r) => r.name);
+            let before = sent().length;
             // A double-click on the row's empty top-left corner, then on a field in it.
             const box = await page.locator("#composer").boundingBox();
             if (!box) throw new Error("no composer");
@@ -557,10 +561,8 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
               expect(`${platform}: ${s.inset} ${s.drag}`).toBe(`${platform}: false `);
               expect(Math.max(s.tops.wordmark, s.tops.record, s.tops.ask)).toBeLessThan(28);
             }
-            // ElectroBun 2.0.8 runs the title bar double-click natively: a page that also asked for a
-            // zoom would undo it, so the page asks for none, on the strip or in a field.
             await new Promise((r) => setTimeout(r, 200));
-            expect(`${platform}: ${zooms()}`).toBe(`${platform}: 0`);
+            expect(`${platform}: ${sent().slice(before)}`).toBe(`${platform}: `);
             // A page's header, on the page and on a page under it, starts under the strip too.
             await page.click("#settings-open");
             await page.waitForSelector("#page-settings .pg-top h1");
@@ -576,7 +578,7 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
               pages?.scrollTo({ top: 0, behavior: "instant" });
               return seen;
             });
-            // A double-click on the header's empty middle and on its search box: no zoom asked either.
+            // A double-click on the header's empty middle and on its search box sends nothing either.
             const gap = await page.evaluate(() => {
               const h1 = document
                 .querySelector("#page-settings .pg-head h1")
@@ -589,8 +591,11 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
                 : null;
             });
             if (!gap) throw new Error("no page header");
+            before = sent().length;
             await page.mouse.dblclick(gap.x, gap.y);
             await page.dblclick("#page-settings .pg-find .ico");
+            await new Promise((r) => setTimeout(r, 200));
+            expect(`${platform}: ${sent().slice(before)}`).toBe(`${platform}: `);
             await page.click("#page-settings button.pg-link[id^='settings-go-']");
             await page.waitForSelector("#page-settings .pg-back");
             // The click scrolled the link into view; the page under it opens at its top, smoothly.
@@ -613,7 +618,6 @@ describe("[DK-M7] the macOS window's title bar strip", () => {
               // The same header, without the strip above it.
               expect([home.title, sub.title]).toEqual(onMac.map((top) => top - 28));
             }
-            expect(`${platform}: ${zooms()}`).toBe(`${platform}: 0`);
             // The Models page and its All models page start under the same strip, with the same drag.
             await page.click("#models-open");
             await page.waitForSelector("#page-models .pg-top h1");

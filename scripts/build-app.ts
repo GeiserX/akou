@@ -17,8 +17,10 @@
  *    fetch behind a proxy"). The `postBuild` and `postWrap` hooks patch both `Info.plist` files;
  *    Hutch then signs both bundles with `ELECTROBUN_DEVELOPER_ID`, which is `-` (ad-hoc) unless a
  *    Developer ID is given, and notarizes only with a real one and Apple credentials.
- * 5. The DMG Hutch makes (the app and an Applications link) and a zip of the same app are copied
- *    to `dist/release/akou-<version>-macos-arm64.{dmg,zip}`, the update feed Hutch makes
+ * 5. A DMG of the app and an Applications link, made here as Hutch made it up to 0.24.3 but with
+ *    its size given (`dmgSteps`, TRAPS "A DMG too small for the app"), signed like Hutch signed it
+ *    and notarized and stapled with a Developer ID, and a zip of the same app are written to
+ *    `dist/release/akou-<version>-macos-arm64.{dmg,zip}`, the update feed Hutch makes
  *    (`stable-macos-arm64-update.json` and the bundle it names) beside them, under its own names,
  *    and the diarization helper alone to `dist/release/akou-diarize-<version>-darwin-arm64.tar.gz`,
  *    for a source checkout, signed like the CLI and notarized with a Developer ID (`diarizeSteps`).
@@ -30,18 +32,27 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { BUILT, cliBuildPath } from "../electrobun.config.ts";
 import pkg from "../package.json" with { type: "json" };
 import { writeUi } from "../src/main/window/bundle.ts";
-import { compileCli, developerId, helperSignArgs, hostTarget, notarizeCli } from "./build-cli.ts";
+import {
+  compileCli,
+  developerId,
+  type Env,
+  helperSignArgs,
+  hostTarget,
+  notarizeCli,
+} from "./build-cli.ts";
 import { bundleName, checkDir, MANIFEST } from "./check-feed.ts";
 import { drift, sourceVersion } from "./stamp-version.ts";
 
@@ -97,7 +108,6 @@ export const BUILD_DIR = join(
 export const APP_DIR = join(BUILD_DIR, "akou");
 export const ARTIFACTS_DIR = join(ROOT, "artifacts");
 export const WRAPPER_APP = join(BUILD_DIR, "akou.app");
-export const HUTCH_DMG = join(ROOT, "artifacts", `${PLATFORM}-akou.dmg`);
 export const RELEASE_DIR = join(ROOT, "dist", "release");
 
 /**
@@ -137,6 +147,69 @@ export function diarizeSteps(
     ],
     pack: ["tar", "-czf", tgz, "-C", dirname(bin), basename(bin)],
   };
+}
+
+/** The DMG's volume name: the app's, as Hutch named it. */
+export const DMG_VOLUME = "akou";
+
+/** The DMG's size in MiB for an app of `bytes`: a fifth more, and 32 MiB for the file system. */
+export function dmgSizeMb(bytes: number): number {
+  return Math.ceil((bytes * 1.2) / 2 ** 20) + 32;
+}
+
+/**
+ * The commands that make the DMG from `staging` (the app and an Applications link) and sign it.
+ * Hutch 0.31.0's `hdiutil create -srcfolder` lets hdiutil size the image, and for akou's wrapper
+ * the image came out too small ("No space left on device" copying the packed app), so the size is
+ * given here and the file system is HFS+, whose room for a given size is known. The compressed
+ * image does not grow with the free room. Signed as Hutch signed it: the Developer ID with a
+ * timestamp, ad-hoc without one; no hardened runtime, which is for code.
+ */
+export function dmgSteps(
+  staging: string,
+  dmg: string,
+  bytes: number,
+  env: Env = process.env,
+): { create: string[]; sign: string[][] } {
+  const id = developerId(env);
+  return {
+    create: [
+      "hdiutil",
+      "create",
+      "-volname",
+      DMG_VOLUME,
+      "-srcfolder",
+      staging,
+      "-fs",
+      "HFS+",
+      "-size",
+      `${dmgSizeMb(bytes)}m`,
+      "-ov",
+      "-format",
+      "ULFO",
+      dmg,
+    ],
+    sign: [
+      [
+        "/usr/bin/codesign",
+        "--force",
+        ...(id === null ? ["-s", "-"] : ["--timestamp", "-s", id]),
+        dmg,
+      ],
+      ["/usr/bin/codesign", "--verify", "--verbose=2", dmg],
+    ],
+  };
+}
+
+/** The bytes of every file under `dir`, links counted as links and never followed. */
+export function treeBytes(dir: string): number {
+  let total = 0;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    const st = lstatSync(p);
+    total += st.isDirectory() ? treeBytes(p) : st.size;
+  }
+  return total;
 }
 
 /** `PAIRED_HUTCH_VERSION` in the installed `electrobun` npm bootstrap, or null. */
@@ -310,12 +383,26 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (!existsSync(WRAPPER_APP)) fail(`no app at ${WRAPPER_APP}`);
-  if (!existsSync(HUTCH_DMG)) fail(`no DMG at ${HUTCH_DMG}`);
 
-  // 5. The release files.
+  // 5. The release files. The DMG first: the app and an Applications link, as Hutch laid it out.
   mkdirSync(RELEASE_DIR, { recursive: true });
   const name = releaseName(version);
-  copyFileSync(HUTCH_DMG, join(RELEASE_DIR, `${name}.dmg`));
+  const stagingDir = join(BUILD_DIR, ".dmg-staging");
+  rmSync(stagingDir, { recursive: true, force: true });
+  mkdirSync(stagingDir, { recursive: true });
+  run(["/usr/bin/ditto", WRAPPER_APP, join(stagingDir, basename(WRAPPER_APP))]);
+  symlinkSync("/Applications", join(stagingDir, "Applications"));
+  const dmg = join(RELEASE_DIR, `${name}.dmg`);
+  rmSync(dmg, { force: true });
+  const dmgCmds = dmgSteps(stagingDir, dmg, treeBytes(stagingDir));
+  run(dmgCmds.create);
+  rmSync(stagingDir, { recursive: true, force: true });
+  for (const cmd of dmgCmds.sign) run(cmd);
+  if (developerId() !== null) {
+    notarizeCli(dmg, process.env, "the DMG");
+    run(["xcrun", "stapler", "staple", dmg]);
+    run(["xcrun", "stapler", "validate", dmg]);
+  }
   rmSync(join(RELEASE_DIR, `${name}.zip`), { force: true });
   run([
     "/usr/bin/ditto",
