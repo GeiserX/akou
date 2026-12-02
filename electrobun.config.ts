@@ -234,6 +234,9 @@ export default {
       // turns the iconset into AppIcon.icns with iconutil.
       icons: "assets/brand/akou.iconset",
       entitlements: { "com.apple.security.device.audio-input": true },
+      // `build-app.ts` makes the DMG: Hutch 0.31.0's sizes its image too small for the wrapper and
+      // fails with "No space left on device" (TRAPS "A DMG too small for the app").
+      createDmg: false,
     },
     win: { bundleCEF: false, defaultRenderer: "native" },
     linux: { bundleCEF: false, defaultRenderer: "native" },

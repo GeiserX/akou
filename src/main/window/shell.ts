@@ -177,6 +177,16 @@ export interface PillStyle {
   noActivate?: true;
 }
 
+/**
+ * The macOS style bits the small windows (the indicator, the pill, the draft box) turn off. Since
+ * ElectroBun 2.0.8 a double-click on a drag region runs the system's title-bar action on any
+ * window: Zoom and Fill on a resizable one, Minimize on a miniaturizable one, and the SDK makes
+ * every window both. On a borderless floating window that beeps, fills the screen with an
+ * always-on-top card, or sends the card to the Dock. `setFrame` sizes the windows without either
+ * bit.
+ */
+export const FLOATING_MASK = { Resizable: false, Miniaturizable: false } as const;
+
 export function pillStyle(platform: string): PillStyle {
   if (platform === "darwin") return { styleMask: { NonactivatingPanel: true } };
   if (platform === "win32") return { noActivate: true };

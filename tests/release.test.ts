@@ -19,7 +19,10 @@ import config, {
 import pkg from "../package.json" with { type: "json" };
 import {
   DESKTOP_PLATFORMS,
+  DMG_VOLUME,
   diarizeSteps,
+  dmgSizeMb,
+  dmgSteps,
   hutchEnv,
   PINS,
   pairedHutch,
@@ -475,6 +478,50 @@ describe("[#448] the akou-diarize archive's signature", () => {
       "-",
       "-f",
       bin,
+    ]);
+  });
+});
+
+describe("[#566] a DMG too small for the app", () => {
+  test("Hutch makes no DMG; build-app gives hdiutil the size, HFS+, and signs it as Hutch did", () => {
+    expect(config.build.mac.createDmg).toBe(false);
+    const app = 82 * 2 ** 20;
+    const steps = dmgSteps("/b/.dmg-staging", "/r/akou-1.0.0-macos-arm64.dmg", app, {});
+    const c = steps.create;
+    expect(c.slice(0, 2)).toEqual(["hdiutil", "create"]);
+    expect(c[c.indexOf("-volname") + 1]).toBe(DMG_VOLUME);
+    expect(c[c.indexOf("-srcfolder") + 1]).toBe("/b/.dmg-staging");
+    expect(c[c.indexOf("-fs") + 1]).toBe("HFS+");
+    expect(c[c.indexOf("-format") + 1]).toBe("ULFO");
+    expect(c.at(-1)).toBe("/r/akou-1.0.0-macos-arm64.dmg");
+    // The size is given, a fifth and 32 MiB over the app: hdiutil's own, about the app's, left
+    // too little room.
+    expect(c[c.indexOf("-size") + 1]).toBe(`${dmgSizeMb(app)}m`);
+    expect(dmgSizeMb(app)).toBe(Math.ceil(82 * 1.2) + 32);
+    // Ad-hoc without a Developer ID, the Developer ID with a timestamp with one; never a runtime flag.
+    expect(steps.sign[0]).toEqual([
+      "/usr/bin/codesign",
+      "--force",
+      "-s",
+      "-",
+      "/r/akou-1.0.0-macos-arm64.dmg",
+    ]);
+    expect(
+      dmgSteps("/s", "/d.dmg", app, { ELECTROBUN_DEVELOPER_ID: "Developer ID Application: X" })
+        .sign[0],
+    ).toEqual([
+      "/usr/bin/codesign",
+      "--force",
+      "--timestamp",
+      "-s",
+      "Developer ID Application: X",
+      "/d.dmg",
+    ]);
+    expect(steps.sign[1]).toEqual([
+      "/usr/bin/codesign",
+      "--verify",
+      "--verbose=2",
+      "/r/akou-1.0.0-macos-arm64.dmg",
     ]);
   });
 });
