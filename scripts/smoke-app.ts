@@ -12,7 +12,7 @@
  * - on macOS, both `Info.plist` files carry both usage strings, the bundle id, the version (as
  *   `CFBundleVersion` and `CFBundleShortVersionString`) and the macOS 14.4 floor, and both
  *   bundles pass `codesign --verify --deep --strict` (ad-hoc when unsigned);
- * - the inner app runs ElectroBun 2.0.1 with its bundled Bun 1.4.0 and says the version;
+ * - the inner app runs ElectroBun 2.0.8 with its bundled Bun 1.4.4 and says the version;
  * - every file the app loads by path is beside its main process: the Workers, the browser pages,
  *   the templates, the ask presets, the word lists, the tray icon, sherpa-onnx-node with its
  *   `.node` file and both libraries, the capture helper;

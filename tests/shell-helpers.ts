@@ -55,8 +55,6 @@ export interface FakeUi {
   frames: (Rect | undefined)[];
   /** Every main window's title bar style, in order (DK-M7). */
   titleBars: string[];
-  /** The page's title bar strip is double-clicked (DK-M7). */
-  zoom: () => Promise<unknown>;
   /** The OS moved or resized the window. */
   moveWindow: (r: Rect) => void;
   /** The main window's size in points, as the native window reports it. */
@@ -146,7 +144,6 @@ export function fakeUi(opts: { focusOnShow?: boolean; platform?: string } = {}):
             return minimized;
           },
           close: () => log.push("close"),
-          zoom: () => log.push("zoom"),
           size: () => ({ ...f.windowSize }),
           setSize: (width, height) => log.push(`size ${width}x${height}`),
           onClose: (fn) => {
@@ -286,10 +283,6 @@ export function fakeUi(opts: { focusOnShow?: boolean; platform?: string } = {}):
     onQuit: () => {},
     frames: [],
     titleBars: [],
-    zoom: async () => {
-      if (!rpc) throw new Error("no window is open");
-      return rpc.handlers.zoomWindow({});
-    },
     moveWindow: (r) => {
       frameFn(r);
     },

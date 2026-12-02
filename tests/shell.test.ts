@@ -872,9 +872,9 @@ describe("the login item", () => {
 });
 
 describe("the ElectroBun build", () => {
-  test("ElectroBun 2.0.1 pinned, with the real Bun main process and the window's view", () => {
+  test("ElectroBun 2.0.8 pinned, with the real Bun main process and the window's view", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-    expect(pkg.devDependencies.electrobun).toBe("2.0.1");
+    expect(pkg.devDependencies.electrobun).toBe("2.0.8");
     expect(config.build?.mainProcess).toBe("bun");
     expect(config.app.identifier).toBe(BUNDLE_ID);
     expect(config.app.version).toBe(pkg.version);

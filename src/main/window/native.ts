@@ -1,5 +1,5 @@
 /**
- * ElectroBun 2.0.1 behind `NativeUi` (`shell.ts`): the one module that imports the SDK's main
+ * ElectroBun 2.0.8 behind `NativeUi` (`shell.ts`): the one module that imports the SDK's main
  * process API. It is loaded only by the app's ElectroBun entry (`main.ts`), never by a test and
  * never by the headless app, because the SDK exists only inside a Hutch build.
  */
@@ -159,7 +159,6 @@ export function electrobunUi(): NativeUi {
         },
         isMinimized: () => win.isMinimized(),
         close: () => win.close(),
-        zoom: () => (win.isMaximized() ? win.unmaximize() : win.maximize()),
         size: () => {
           const f = win.getFrame();
           return { width: f.width, height: f.height };
@@ -366,7 +365,10 @@ export function electrobunUi(): NativeUi {
       });
     },
 
-    showNotification: ({ title, body }) => Utils.showNotification({ title, body }),
+    // As in 2.0.1: no banner while akou is in front, where the window already shows the news.
+    showNotification: ({ title, body }) => {
+      Utils.showNotification({ title, body, showWhenFocused: false });
+    },
 
     registerShortcut: (accelerator, fn) => GlobalShortcut.register(accelerator, fn),
     unregisterShortcut: (accelerator) => GlobalShortcut.unregister(accelerator),

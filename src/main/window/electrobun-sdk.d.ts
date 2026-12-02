@@ -1,8 +1,8 @@
 /**
- * The part of the ElectroBun 2.0.1 SDK akou uses, declared here so `tsc` checks the shell without
+ * The part of the ElectroBun 2.0.8 SDK akou uses, declared here so `tsc` checks the shell without
  * the Hutch devkit. ElectroBun 2 does not ship its SDK through npm: Hutch projects it into
  * `.hutch/devkit` when the app is built (`electrobun build`), and the npm `electrobun` package only
- * throws. These declarations follow the 2.0.1 API reference (BrowserWindow, BrowserView.defineRPC,
+ * throws. These declarations follow the 2.0.8 API reference (BrowserWindow, BrowserView.defineRPC,
  * Electroview.defineRPC, Tray, ApplicationMenu, GlobalShortcut, Screen, Utils, the `before-quit`
  * and `reopen` events, ElectrobunConfig); the M0 build is what proves them against the real SDK.
  */
@@ -105,10 +105,6 @@ declare module "electrobun/main" {
     /** Minimize state; the SDK sends no event when it changes. */
     isMinimized(): boolean;
     unminimize(): void;
-    /** Fills the screen, and back: a title bar double-click (DK-M7). */
-    maximize(): void;
-    unmaximize(): void;
-    isMaximized(): boolean;
     setAlwaysOnTop(on: boolean): void;
     setVisibleOnAllWorkspaces(on: boolean): void;
     getFrame(): { x: number; y: number; width: number; height: number };
@@ -175,7 +171,11 @@ declare module "electrobun/main" {
   export const Utils: {
     quit(exitCode?: number): void;
     openExternal(url: string): boolean;
-    showNotification(o: { title: string; body?: string }): void;
+    /**
+     * Since 2.0.8 macOS shows the banner while the app is in front unless `showWhenFocused` is
+     * false; it returns the notification's id and throws on a title that is not a string.
+     */
+    showNotification(o: { title: string; body?: string; showWhenFocused?: boolean }): string;
     showMessageBox(o: {
       type?: "info" | "warning" | "error" | "question";
       title?: string;

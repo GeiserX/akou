@@ -1,6 +1,6 @@
 /**
- * The desktop build (docs/DESIGN.md sections 1.2 and 9): ElectroBun 2.0.1, pinned by the
- * `electrobun` dev dependency, which pairs it with Hutch 0.24.3, with the real Bun main process
+ * The desktop build (docs/DESIGN.md sections 1.2 and 9): ElectroBun 2.0.8, pinned by the
+ * `electrobun` dev dependency, which pairs it with Hutch 0.31.0, with the real Bun main process
  * (`build.mainProcess: "bun"`), because sherpa-onnx-node and the capture addon were measured to load
  * there and not in Cottontail's Workers. `scripts/build-app.ts` is the one way to build it.
  *

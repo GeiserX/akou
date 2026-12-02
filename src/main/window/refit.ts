@@ -1,10 +1,13 @@
 /**
  * Re-fits the window's webview when it no longer fills the window (TRAPS "A webview left at its
- * old size", DK-M7). ElectroBun 2.0.1 on macOS makes the main WKWebView with a fixed autoresizing
- * mask and fits it to the window only in `windowDidResize`, so a display or scale change that skips
- * that path leaves the page at its old size inside a bigger window, the rest showing the window's
- * grey. The page reports its viewport; when it differs from the window's content by more than a
- * pixel, the window is made a point wider and back, which runs `windowDidResize` twice and fits the
+ * old size", DK-M7). ElectroBun on macOS makes the main WKWebView with a fixed autoresizing mask.
+ * Up to 2.0.1 it fitted the webview to the window only in `windowDidResize`, so a display or scale
+ * change left the page at its old size inside a bigger window, the rest showing the window's grey.
+ * 2.0.8 also fits it on a screen change and a backing-scale change (electrobun#575). The mask is
+ * still fixed, and we never saw which event skipped the resize, so this stays as the guard for any
+ * other path. On 2.0.8 it should not fire: its `window re-fit:` log line says it still has a job.
+ * The page reports its viewport; when it differs from the window's content by more than a pixel,
+ * the window is made a point wider and back, which runs `windowDidResize` twice and fits the
  * webview again.
  *
  * Only on macOS, where the window has a full-size content view (`hiddenInset`), so its frame is

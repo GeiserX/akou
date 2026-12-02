@@ -357,7 +357,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning]
         with:
           path: ~/.hutch
-          key: hutch-${{ runner.os }}-x64-electrobun-2.0.1-hutch-0.24.3
+          key: hutch-${{ runner.os }}-x64-electrobun-2.0.8-hutch-0.31.0
       - name: build the app (helpers, pages, Workers, ElectroBun through Hutch)
         run: bun scripts/build-app.ts
       - name: check the built app without opening it
