@@ -232,7 +232,8 @@ describe.skipIf(!!SKIP)("Nemotron 3 Diarization, for real (needs the model, help
     );
     const errors = out.filter((o) => o.type === "log" && o.level === "error");
     expect(errors).toEqual([]);
-    // A flush that timed out forces c?: fail on it by name rather than on the labels.
+    // Any live speaker labels warning (a flush that timed out, a stream 30 s behind) forces c?:
+    // fail on it by name rather than on the labels.
     const late = out.filter((o) => o.type === "log" && /^live speaker labels:/.test(o.msg));
     expect(late).toEqual([]);
     expect(segs.length).toBeGreaterThanOrEqual(4);
