@@ -32,9 +32,18 @@ const FRAME_SAMPLES = 1 << 20;
 const EXIT_GRACE_MS = 2000;
 
 /**
- * How long the final pass waits for the helper's turns: a quarter of the audio's length, and never
- * under 30 s. CI measures under 3 s for 25 s of audio, model load included. It stays within half
- * the pass's own budget (`finalBudgetMs`), so a helper that hangs still leaves time to decode.
+ * How long the final pass waits for the helper to load its model and say ready. On a busy machine
+ * the load is the slow part: a Mac mini with 30 busy processes added took up to 25.6 s to say
+ * ready, then at most 3.2 s for 11 s of audio. 300 s, as llama-server's start gets.
+ */
+export const DIARIZE_LOAD_MS = 300_000;
+
+/**
+ * How long the final pass waits for the helper's turns once it has said ready: a quarter of the
+ * audio's length, and never under 30 s. It counts from ready, so a slow model load does not use it
+ * up (TRAPS). It is never over half the pass's own budget (`finalBudgetMs`), and a call's final
+ * pass caps the whole wait, load included, at that half, so a helper that hangs still leaves time
+ * to decode.
  */
 export function diarizeDeadlineMs(samples: number): number {
   return Math.max(30_000, Math.round((samples / ASR_RATE) * 250));
@@ -240,11 +249,14 @@ export class NemotronDiarizer implements Diarizer {
   constructor(
     private readonly spec: Omit<DiarizeHelperSpec, "mode">,
     private readonly onLoad: () => void = () => {},
-    /** The deadline for the helper's answer; `diarizeDeadlineMs` of the audio by default. */
+    /** The answer's deadline, from ready; `diarizeDeadlineMs` of the audio by default. */
     private readonly deadlineMs?: number,
+    /** The deadline for the helper's ready line; `DIARIZE_LOAD_MS` by default. */
+    private readonly loadMs: number = DIARIZE_LOAD_MS,
   ) {}
 
-  process(samples: Float32Array): Promise<DiarizedSpan[]> {
+  /** `withinMs` caps the whole wait, model load included (a call's final pass: half its budget). */
+  process(samples: Float32Array, withinMs = Number.POSITIVE_INFINITY): Promise<DiarizedSpan[]> {
     return new Promise<DiarizedSpan[]>((resolve, reject) => {
       const turns: DiarizedSpan[] = [];
       let settled = false;
@@ -256,18 +268,31 @@ export class NemotronDiarizer implements Diarizer {
         if (err) reject(err);
         else resolve(smoothTurns(turns));
       };
+      const t0 = performance.now();
+      let ready = false;
+      // Two deadlines: from the start to the ready line (the model load), then from ready to the
+      // answer. Neither outlasts `withinMs`, counted from the start.
+      const arm = (ms: number, why: string) => {
+        const left = Math.max(0, Math.min(ms, withinMs - (performance.now() - t0)));
+        const cut = left < ms ? `${Math.round(withinMs)} ms` : `${ms} ms`;
+        // clock: a deadline on a real helper process.
+        return setTimeout(() => h.kill(`${why} within ${cut}`), left);
+      };
       const h = new DiarizeHelper(
         { ...this.spec, mode: "final" },
         (m) => {
-          if (m.type === "turn") turns.push(toSeconds(m));
+          if (m.type === "ready" && !ready) {
+            ready = true;
+            clearTimeout(timer);
+            const ms = this.deadlineMs ?? diarizeDeadlineMs(samples.length);
+            timer = arm(ms, "akou-diarize gave no answer");
+          } else if (m.type === "turn") turns.push(toSeconds(m));
           else if (m.type === "flushed") settle(null);
           else if (m.type === "error") settle(new Error(`akou-diarize: ${m.message}`));
         },
         (why) => settle(new Error(why)),
       );
-      const ms = this.deadlineMs ?? diarizeDeadlineMs(samples.length);
-      // clock: a deadline on a real helper process's answer.
-      const timer = setTimeout(() => h.kill(`akou-diarize gave no answer within ${ms} ms`), ms);
+      let timer = arm(this.loadMs, "akou-diarize did not load its model");
       this.onLoad();
       void (async () => {
         try {
@@ -275,8 +300,8 @@ export class NemotronDiarizer implements Diarizer {
             await h.sendAll(frame("a", samples.subarray(at, at + FRAME_SAMPLES)));
           await h.sendAll(frame("f"));
         } catch {
-          // The helper is gone or going: its exit, read to the end, says why, and the deadline
-          // stops one that stays up. Settling here would put the broken pipe in its place.
+          // The helper is gone or going: its exit, read to the end, says why, and the deadlines
+          // stop one that stays up. Settling here would put the broken pipe in its place.
         }
       })();
     });
