@@ -2,7 +2,9 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
-## Unreleased
+## 1.8.1 — a busy server keeps the speaker labels
+
+A file job on a busy server now keeps its speaker labels. On a loaded machine the speaker helper could spend most of its 30 s just loading its model, so the job came back with the text and no labels. The 30 s now start once the model is loaded. We also checked the live speaker labels in a call: they work as before, and only a local test was out of date; its fix ships no code, so it is not in this release. This release also records a new reading of the Anthropic and OpenAI terms, in which nothing changed ([docs/providers.md](docs/providers.md#the-reading-of-2026-12-03)). The 8-hour soak did not run for this release: it exercises the call-recording helper, and nothing in this release touches it.
 
 ### Server
 - **A file job on a busy server keeps its speaker labels.** akou gave the speaker helper 30 s from its start, and on a busy machine loading the model alone could take most of that. On a Mac mini under load the helper took up to 25.6 s to load and then under 4 s to answer, so jobs came back with the text and no labels: "akou-diarize gave no answer within 30000 ms". The 30 s now count from when the model is loaded, and the load has its own limit of 300 s, so a helper that hangs while loading still fails. A call's final pass still gives the helper at most half its budget, load included ([TRAPS](docs/TRAPS.md)).
