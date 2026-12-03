@@ -12,6 +12,7 @@ function clean(): SoakResult {
     speed: 10,
     wallSeconds: 3600,
     audioSeconds: 36_000,
+    firstAudioAt: 1,
     holes: 0,
     fileSeconds: 36_000.02,
     opusSeconds: null,
@@ -123,9 +124,18 @@ describe("the soak's hole counter", () => {
 });
 
 describe("a short soak through the call manager and the fake helper", () => {
-  test("three seconds at 20x: about a minute of audio, no hole, every check passes", async () => {
+  // What this proves is that audio flows through the call manager faster than real time with no
+  // hole, and that the helper's file length matches what arrived (judge). How much audio a 3 s
+  // window holds is the runner's business: the helper's start-up sits inside the window and
+  // carries no audio, and its loop waits one timer tick per 20 ms packet, so 20x tops out near 15x
+  // on an idle Mac and fell to about 4x with three busy processes per core. A loaded macos-latest
+  // runner got 29.62 s against the old "more than 30 s". So the rate is measured from the first
+  // packet, and the bound is twice real time: a helper that ignores --speed runs at 1x.
+  test("three seconds at 20x: faster than real time from the first packet, no hole, every check passes", async () => {
     const r = await soak({ speed: 20, seconds: 3 });
-    expect(r.audioSeconds).toBeGreaterThan(30);
+    const flowed = r.wallSeconds - (r.firstAudioAt ?? r.wallSeconds);
+    expect(flowed).toBeGreaterThan(0);
+    expect(r.audioSeconds).toBeGreaterThan(2 * flowed);
     expect(r.events["part.started"]).toBe(1);
     expect(r.events["call.ended"]).toBe(1);
     expect(judge(r).filter((v) => !v.ok)).toEqual([]);

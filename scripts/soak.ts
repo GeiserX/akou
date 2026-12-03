@@ -67,6 +67,11 @@ export interface SoakResult {
   wallSeconds: number;
   /** Audio the app received, seconds: the end of the last mic packet. */
   audioSeconds: number;
+  /**
+   * Wall seconds from the start to the first mic packet, null if none came. The helper's start-up
+   * sits inside `wallSeconds` and carries no audio: on a loaded runner it took over a second.
+   */
+  firstAudioAt: number | null;
   /** Packets of either channel that did not start where the previous one ended. */
   holes: number;
   /** The helper's file length from `part.ended`, summed over parts; null if no part ended. */
@@ -191,6 +196,7 @@ export async function soak(o: SoakOptions): Promise<SoakResult> {
   const say = o.log ?? (() => {});
   const events: Record<string, number> = {};
   const audio = continuity();
+  const first: { audio: number | null } = { audio: null };
   let engine: AkouCaptureEngine;
   if (o.helper) {
     const wav = join(root, "source.wav");
@@ -212,7 +218,10 @@ export async function soak(o: SoakOptions): Promise<SoakResult> {
     onEvent: (_, e: LogEvent) => {
       events[e.type] = (events[e.type] ?? 0) + 1;
     },
-    onPacket: (_, __, p) => audio.add(p),
+    onPacket: (_, __, p) => {
+      if (first.audio === null && p.ch === "mic") first.audio = performance.now();
+      audio.add(p);
+    },
   });
   let maxLateMs = 0;
   let worstLate: SoakResult["worstLate"] = null;
@@ -272,6 +281,7 @@ export async function soak(o: SoakOptions): Promise<SoakResult> {
       speed: o.speed,
       wallSeconds,
       audioSeconds: audio.audioSeconds,
+      firstAudioAt: first.audio === null ? null : (first.audio - t0) / 1000,
       holes: audio.holes,
       fileSeconds: ended.length > 0 ? ended.reduce((a, e) => a + e.fileSeconds, 0) : null,
       opusSeconds,
