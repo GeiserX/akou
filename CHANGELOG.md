@@ -2,6 +2,11 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Behind the scenes
+- The real-model speaker test for live calls passes again. Since 2026-10-09 a live call line is written as `c?` and its speaker follows as a separate label, but the test read the speaker from the line alone, so it failed on every run; CI does not run it, so nobody saw. It now applies each label to its line, feeds the audio in real time as a call does, and fails by name if the helper's last decisions do not come ([TRAPS](docs/TRAPS.md) DZ-2). The app was not affected.
+
 ## 1.8.1 — a busy server keeps the speaker labels
 
 A file job on a busy server now keeps its speaker labels. On a loaded machine the speaker helper could spend most of its 30 s just loading its model, so the job came back with the text and no labels. The 30 s now start once the model is loaded. We also checked the live speaker labels in a call: they work as before, and only a local test was out of date; its fix ships no code, so it is not in this release. This release also records a new reading of the Anthropic and OpenAI terms, in which nothing changed ([docs/providers.md](docs/providers.md#the-reading-of-2026-12-03)). The 8-hour soak did not run for this release: it exercises the call-recording helper, and nothing in this release touches it.
@@ -12,7 +17,6 @@ A file job on a busy server now keeps its speaker labels. On a loaded machine th
 ### Behind the scenes
 - **`ci-ok`, the one required check, now fails unless every leg passed or was skipped on purpose.** It used to fail only on a failed or cancelled leg. On 2026-12-02 the macOS check never got a runner and reported `abandoned`, and `ci-ok` still passed, so a tag could have shipped without that check. Any result other than success or skipped now turns it red, a new one included.
 - The short soak test no longer fails on a slow runner. It asked for more than 30 s of audio from a 3 s window, but the helper's start-up sits inside that window and a loaded macOS runner got 29.62 s. It now checks that audio arrived faster than real time from the first packet.
-- The real-model speaker test for live calls passes again. Since 2026-10-09 a live call line is written as `c?` and its speaker follows as a separate label, but the test read the speaker from the line alone, so it failed on every run; CI does not run it, so nobody saw. It now applies each label to its line, feeds the audio in real time as a call does, and fails by name if the helper's last decisions do not come ([TRAPS](docs/TRAPS.md) DZ-2). The app was not affected.
 
 ## 1.8.0 — akou knows the voices you name, in later calls too
 
