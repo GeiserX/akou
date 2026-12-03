@@ -4,6 +4,9 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
+### Server
+- **A file job on a busy server keeps its speaker labels.** akou gave the speaker helper 30 s from its start, and on a busy machine loading the model alone could take most of that. On a Mac mini under load the helper took up to 25.6 s to load and then under 4 s to answer, so jobs came back with the text and no labels: "akou-diarize gave no answer within 30000 ms". The 30 s now count from when the model is loaded, and the load has its own limit of 300 s, so a helper that hangs while loading still fails. A call's final pass still gives the helper at most half its budget, load included ([TRAPS](docs/TRAPS.md)).
+
 ### Behind the scenes
 - **`ci-ok`, the one required check, now fails unless every leg passed or was skipped on purpose.** It used to fail only on a failed or cancelled leg. On 2026-12-02 the macOS check never got a runner and reported `abandoned`, and `ci-ok` still passed, so a tag could have shipped without that check. Any result other than success or skipped now turns it red, a new one included.
 - The short soak test no longer fails on a slow runner. It asked for more than 30 s of audio from a 3 s window, but the helper's start-up sits inside that window and a loaded macOS runner got 29.62 s. It now checks that audio arrived faster than real time from the first packet.
