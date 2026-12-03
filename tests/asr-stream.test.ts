@@ -77,7 +77,7 @@ describe("labels from the stream", () => {
     expect(models.streams[0]?.resets).toBe(0);
   });
 
-  test("[G6] a call line lands as c? when it closes; its speaker follows as a label, in order", async () => {
+  test("[G6, DZ-2] a call line lands as c? when it closes; its speaker follows as a label, in order", async () => {
     // A slow step (4 s): the second line closes long before the model reaches its end.
     const { p, out, segs } = pipeline({ ...NEMO, streamStep: 4, streamLookahead: 0.5 });
     feed(p, 1, "call", concat(silence(0.3), says(1), says(5)));
