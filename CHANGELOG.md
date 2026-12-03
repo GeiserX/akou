@@ -10,6 +10,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 ### Behind the scenes
 - **`ci-ok`, the one required check, now fails unless every leg passed or was skipped on purpose.** It used to fail only on a failed or cancelled leg. On 2026-12-02 the macOS check never got a runner and reported `abandoned`, and `ci-ok` still passed, so a tag could have shipped without that check. Any result other than success or skipped now turns it red, a new one included.
 - The short soak test no longer fails on a slow runner. It asked for more than 30 s of audio from a 3 s window, but the helper's start-up sits inside that window and a loaded macOS runner got 29.62 s. It now checks that audio arrived faster than real time from the first packet.
+- The real-model speaker test for live calls passes again. Since 2026-10-09 a live call line is written as `c?` and its speaker follows as a separate label, but the test read the speaker from the line alone, so it failed on every run; CI does not run it, so nobody saw. It now applies each label to its line, feeds the audio in real time as a call does, and fails by name if the helper's last decisions do not come ([TRAPS](docs/TRAPS.md) DZ-2). The app was not affected.
 
 ## 1.8.0 — akou knows the voices you name, in later calls too
 
