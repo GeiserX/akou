@@ -185,6 +185,10 @@ describe("the final pass's diarizer", () => {
     const t0 = performance.now();
     await expect(d.process(tone(1, 0.1))).rejects.toThrow(/did not load its model within 300 ms/);
     expect(performance.now() - t0).toBeLessThan(5000);
+    // Once ready, the load deadline is gone: a helper that then hangs is cut at the answer's
+    // deadline (2500 ms), not killed at the load's (1000 ms) while it works on the answer.
+    const hang = new NemotronDiarizer(spec(["--hang"]), () => {}, 2500, 1000);
+    await expect(hang.process(tone(1, 0.1))).rejects.toThrow(/gave no answer within 2500 ms/);
   }, 10_000);
 
   test("[DZ-1] withinMs caps the whole wait, model load included: a call's pass keeps time to decode", async () => {
@@ -194,9 +198,10 @@ describe("the final pass's diarizer", () => {
       /did not load its model within 400 ms/,
     );
     expect(performance.now() - t0).toBeLessThan(5000);
-    // After ready, the cap still holds over the answer's own deadline.
+    // After ready, the cap still holds over the answer's own deadline. The cap leaves the fake
+    // 1.8 s to start and say ready, so a loaded runner does not hit the load deadline instead.
     const hang = new NemotronDiarizer(spec(["--hang", "--ready-delay", "200"]));
-    await expect(hang.process(tone(1, 0.1), 600)).rejects.toThrow(/gave no answer within 600 ms/);
+    await expect(hang.process(tone(1, 0.1), 2000)).rejects.toThrow(/gave no answer within 2000 ms/);
     // Positive control: a cap the helper fits in changes nothing.
     const ok = new NemotronDiarizer(spec(["--ready-delay", "200"]));
     expect((await ok.process(tone(1, 0.1), 5000)).map((t) => t.speaker)).toEqual([0]);
