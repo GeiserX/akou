@@ -10,7 +10,9 @@
  * find two speakers, the same one for both sentences of a voice. The positive control is one voice
  * saying all four sentences: one speaker. Then the live pipeline itself (live-worker.ts) labels
  * the call lines through the real helper; its recognizer is a stand-in, since only the labels are
- * under test here (tests/integration/asr.local.test.ts runs the real recognizer).
+ * under test here (tests/integration/asr.local.test.ts runs the real recognizer). Under Nemotron a
+ * call line lands as `c?` and its speaker follows as a `label` (docs/TRAPS.md DZ-2), so the case
+ * reads each line through `labelled`, and it feeds the audio in real time, as a call does.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -26,7 +28,7 @@ import {
   NemotronDiarizer,
   NemotronStream,
 } from "../../src/main/asr/nemotron.ts";
-import { FakeModels } from "../fixtures/asr-fake.ts";
+import { FakeModels, labelled } from "../fixtures/asr-fake.ts";
 
 const RATE = 16000;
 const MODELS = process.env.AKOU_MODELS_DIR;
@@ -188,7 +190,7 @@ describe.skipIf(!!SKIP)("Nemotron 3 Diarization, for real (needs the model, help
     expect(who[0]).not.toBe(who[1] as number);
   }, 120_000);
 
-  test("the live pipeline labels each call line through the real helper, across two parts", async () => {
+  test("[DZ-2] the live pipeline labels each call line through the real helper, across two parts", async () => {
     const { audio, at } = conversation(["Samantha", "Daniel"]);
     // The fakes' VAD and embedder, a recognizer that hears a word in anything, the real Nemotron.
     const models = new FakeModels({ diarizer: "nemotron" }) as FakeModels & ModelSet;
@@ -211,18 +213,29 @@ describe.skipIf(!!SKIP)("Nemotron 3 Diarization, for real (needs the model, help
     ];
     try {
       for (const [part, x] of parts) {
-        for (let o = 0; o < x.length; o += 1600) p.audio(part, "call", o, x.subarray(o, o + 1600));
+        // 0.1 s every 0.1 s, as a call arrives: the part end's flush window (STREAM_FLUSH_MS)
+        // counts from the flush, so audio pushed in one burst leaves the helper's model load
+        // inside it, and a loaded machine then ends the part with every line c?.
+        for (let o = 0; o < x.length; o += 1600) {
+          p.audio(part, "call", o, x.subarray(o, o + 1600));
+          await Bun.sleep(100);
+        }
         await p.endPart(part);
       }
     } finally {
       p.stop();
     }
-    const segs = out.filter((o): o is Extract<LiveOut, { type: "seg" }> => o.type === "seg");
+    // Each line with the speaker its label decided: the seg itself always carries c?.
+    const segs = labelled(out);
     console.log(
       `diarize.local: pipeline, ${segs.length} call lines: ${segs.map((x) => `p${x.part} ${x.a0.toFixed(1)}-${x.a1.toFixed(1)} ${x.spk}`).join(", ")}`,
     );
     const errors = out.filter((o) => o.type === "log" && o.level === "error");
     expect(errors).toEqual([]);
+    // Any live speaker labels warning (a flush that timed out, a stream 30 s behind) forces c?:
+    // fail on it by name rather than on the labels.
+    const late = out.filter((o) => o.type === "log" && /^live speaker labels:/.test(o.msg));
+    expect(late).toEqual([]);
     expect(segs.length).toBeGreaterThanOrEqual(4);
     const labels = [...new Set(segs.map((x) => x.spk))].sort();
     expect(labels).toEqual(["c1", "c2"]);
