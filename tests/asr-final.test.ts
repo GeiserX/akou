@@ -261,9 +261,11 @@ describe("speakers across the call", () => {
     const t1 = 0.3 + (call.length / RATE - 0.3 - 0.8 - 0.5) / 2;
     const models = new FakeModels();
     let asked = 0;
+    let within: number | undefined;
     models.diarizer = () => ({
-      process: async () => {
+      process: async (_samples: Float32Array, withinMs?: number) => {
         asked++;
+        within = withinMs;
         await Bun.sleep(5);
         // The two turns overlap inside the pause between the voices.
         return [
@@ -284,6 +286,8 @@ describe("speakers across the call", () => {
     );
     expect(res.ok).toBe(true);
     expect(asked).toBe(1);
+    // The diarizer may take half the pass's budget at most, model load included.
+    expect(within).toBe(finalBudgetMs(callLog([1])) / 2);
     const segs = out.filter((d) => d.type === "seg") as Omit<Seg, "seq" | "t">[];
     expect(segs.map((x) => [x.spk, x.text])).toEqual([
       ["s0", "hello world we"],

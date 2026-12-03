@@ -173,6 +173,35 @@ describe("the final pass's diarizer", () => {
     expect(performance.now() - t0).toBeLessThan(5000);
   }, 10_000);
 
+  test("[DZ-1] a model that loads slowly costs nothing: the answer's deadline counts from ready, not from the start", async () => {
+    // akou2 on 2026-12-02: the helper took longer than the whole deadline to load its model on a
+    // busy machine, then would have answered in under a second, and the labels were dropped.
+    const d = new NemotronDiarizer(spec(["--ready-delay", "1500"]), () => {}, 1000);
+    expect((await d.process(tone(1, 0.1))).map((t) => t.speaker)).toEqual([0]);
+  }, 10_000);
+
+  test("[DZ-1] a helper that never says ready is killed at its load deadline, with a message that says so", async () => {
+    const d = new NemotronDiarizer(spec(["--ready-delay", "60000"]), () => {}, 60_000, 300);
+    const t0 = performance.now();
+    await expect(d.process(tone(1, 0.1))).rejects.toThrow(/did not load its model within 300 ms/);
+    expect(performance.now() - t0).toBeLessThan(5000);
+  }, 10_000);
+
+  test("[DZ-1] withinMs caps the whole wait, model load included: a call's pass keeps time to decode", async () => {
+    const slow = new NemotronDiarizer(spec(["--ready-delay", "60000"]));
+    const t0 = performance.now();
+    await expect(slow.process(tone(1, 0.1), 400)).rejects.toThrow(
+      /did not load its model within 400 ms/,
+    );
+    expect(performance.now() - t0).toBeLessThan(5000);
+    // After ready, the cap still holds over the answer's own deadline.
+    const hang = new NemotronDiarizer(spec(["--hang", "--ready-delay", "200"]));
+    await expect(hang.process(tone(1, 0.1), 600)).rejects.toThrow(/gave no answer within 600 ms/);
+    // Positive control: a cap the helper fits in changes nothing.
+    const ok = new NemotronDiarizer(spec(["--ready-delay", "200"]));
+    expect((await ok.process(tone(1, 0.1), 5000)).map((t) => t.speaker)).toEqual([0]);
+  }, 10_000);
+
   test("the deadline leaves the final pass time to decode: under half its budget, however long the call", () => {
     for (const seconds of [1, 60, 119, 600, 3 * 3600]) {
       const budget = finalBudgetMs([{ type: "part.ended", fileSeconds: seconds } as LogEvent]);

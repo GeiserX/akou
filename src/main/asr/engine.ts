@@ -172,7 +172,11 @@ export interface DiarizedSpan {
 
 /** Who speaks when over a whole stream (the final pass). */
 export interface Diarizer {
-  process(samples: Float32Array): DiarizedSpan[] | Promise<DiarizedSpan[]>;
+  /**
+   * `withinMs`: the most the whole answer may take, model load included, when the caller has a
+   * budget to keep (a call's final pass). A file job passes none.
+   */
+  process(samples: Float32Array, withinMs?: number): DiarizedSpan[] | Promise<DiarizedSpan[]>;
 }
 
 /** Which speaker-label engine a model set runs (`asr.diarizer`). */

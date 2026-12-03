@@ -644,9 +644,10 @@ export async function runFinalPass(
         off += lens[i] as number;
       }
       // A diarizer that crashes, hangs past its deadline or errors costs the labels, not the pass.
+      // It gets half the pass's budget at most, model load included, so decoding keeps the rest.
       let spans: DiarizedSpan[] = [];
       try {
-        spans = await models.diarizer().process(all);
+        spans = await models.diarizer().process(all, finalBudgetMs(input.events) / 2);
       } catch (err) {
         log(
           "error",
