@@ -2,6 +2,12 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Behind the scenes
+- **`ci-ok`, the one required check, now fails unless every leg passed or was skipped on purpose.** It used to fail only on a failed or cancelled leg. On 2026-12-02 the macOS check never got a runner and reported `abandoned`, and `ci-ok` still passed, so a tag could have shipped without that check. Any result other than success or skipped now turns it red, a new one included.
+- The short soak test no longer fails on a slow runner. It asked for more than 30 s of audio from a 3 s window, but the helper's start-up sits inside that window and a loaded macOS runner got 29.62 s. It now checks that audio arrived faster than real time from the first packet.
+
 ## 1.8.0 — akou knows the voices you name, in later calls too
 
 When you name a speaker in a call, akou now keeps that voice and can name the same person by voice in later calls. The voiceprints stay in one local file, `voices.yaml`, and are never sent. A name found by voice shows as not confirmed until you confirm it, and a name you type always wins. You can list, rename and forget voices in Settings, the CLI, the API and MCP, and turn the feature off in Settings. An exported call log no longer carries voice embeddings. Dictation on a Mac now pastes straight into Chromium and Electron apps, such as Slack or a browser, instead of sending each dictation to the draft box, and the draft box always closes. The helper also never reads back another window's text after a dictation, and on Windows it no longer loses what you had copied when another program holds the clipboard (#525). akou moves to ElectroBun 2.0.8: the window fills again after a move between displays, a double-click on the Mac title bar does what System Settings says, and the Mac hotkey needs no Accessibility grant.
