@@ -38,12 +38,16 @@ afterEach(async () => {
 });
 
 /** A call log with the given parts, 10 minutes apart. */
-function callLog(parts: number[], extra: (b: LogBuilder) => void = () => {}): LogEvent[] {
+function callLog(
+  parts: number[],
+  extra: (b: LogBuilder) => void = () => {},
+  fileSeconds = 60,
+): LogEvent[] {
   const b = new LogBuilder();
   b.created();
   for (const p of parts) {
     b.partStarted(p, T0 + (p - 1) * 600_000);
-    b.partEnded(p, p === parts.at(-1) ? "stop" : "restart");
+    b.partEnded(p, p === parts.at(-1) ? "stop" : "restart", fileSeconds);
   }
   extra(b);
   b.add({ type: "call.ended", reason: "stop" });
@@ -275,9 +279,11 @@ describe("speakers across the call", () => {
       },
     });
     const out: EventDraft[] = [];
+    // A 600 s part, so the budget is above its one-minute floor and the cap must scale with it.
+    const events = callLog([1], () => {}, 600);
     const res = await runFinalPass(
       {
-        events: callLog([1]),
+        events,
         audio: new MemoryAudio({ 1: { mic: silence(call.length / RATE), call } }),
         decode: null,
       },
@@ -287,7 +293,8 @@ describe("speakers across the call", () => {
     expect(res.ok).toBe(true);
     expect(asked).toBe(1);
     // The diarizer may take half the pass's budget at most, model load included.
-    expect(within).toBe(finalBudgetMs(callLog([1])) / 2);
+    expect(finalBudgetMs(events)).toBe(300_000);
+    expect(within).toBe(150_000);
     const segs = out.filter((d) => d.type === "seg") as Omit<Seg, "seq" | "t">[];
     expect(segs.map((x) => [x.spk, x.text])).toEqual([
       ["s0", "hello world we"],
