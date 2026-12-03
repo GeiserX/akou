@@ -358,6 +358,81 @@ describe("[CI-2] one workflow, one required check", () => {
     );
     expect(outsideAggregate(extra)).toEqual(["stray"]);
   });
+
+  /** ci-ok's step, run as Actions runs it (`bash -e`), with `needs` as RESULTS: its exit code. */
+  function ciOkExit(run: string, results: Record<string, string | null> | string): number {
+    const json =
+      typeof results === "string"
+        ? results
+        : JSON.stringify(
+            Object.fromEntries(Object.entries(results).map(([k, r]) => [k, { result: r }])),
+          );
+    const r = Bun.spawnSync(["bash", "-e", "-c", run], {
+      env: { PATH: process.env.PATH ?? "", RESULTS: json },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return r.exitCode;
+  }
+  const ciOkRun = () => {
+    const steps = (Bun.YAML.parse(ciYaml()) as Wf).jobs["ci-ok"]?.steps ?? [];
+    const run = steps.find((s) => s.run?.includes("RESULTS"))?.run;
+    if (!run) throw new Error("ci-ok has no step that reads RESULTS");
+    return run;
+  };
+  /** Every leg ci-ok needs passed, then `leg` set to `result`. */
+  const legs = (leg?: string, result?: string | null) => {
+    const needs = [(Bun.YAML.parse(ciYaml()) as Wf).jobs["ci-ok"]?.needs ?? []].flat();
+    const out: Record<string, string | null> = Object.fromEntries(needs.map((n) => [n, "success"]));
+    if (leg !== undefined) out[leg] = result ?? null;
+    return out;
+  };
+
+  // The step is a bash script calling jq, which the Windows check runs neither of.
+  test.skipIf(process.platform === "win32")(
+    "ci-ok passes when every leg passed or was skipped on purpose (skipped on Windows: no bash)",
+    () => {
+      const run = ciOkRun();
+      expect(ciOkExit(run, legs())).toBe(0);
+      // A docs-only change: `changes` and the one-OS check run, every other leg is skipped.
+      const docsOnly = Object.fromEntries(
+        Object.keys(legs()).map((n) => [
+          n,
+          ["changes", "check", "workflows"].includes(n) ? "success" : "skipped",
+        ]),
+      );
+      expect(ciOkExit(run, docsOnly)).toBe(0);
+    },
+  );
+
+  // The run of 2026-12-02 (46950788213, attempt 3): the macOS check never got a runner, `needs`
+  // said "abandoned", and the old step passed, so a tag could have shipped without that check.
+  test.skipIf(process.platform === "win32")(
+    "ci-ok fails on any other result, a new or empty one included, and on unreadable input (skipped on Windows: no bash)",
+    () => {
+      const run = ciOkRun();
+      const red = ["failure", "cancelled", "abandoned", "", "neutral", null].filter(
+        (r) => ciOkExit(run, legs("check", r)) === 0,
+      );
+      expect(red).toEqual([]);
+      expect(ciOkExit(run, "not json")).not.toBe(0);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "positive control: the step before the fix passed an abandoned leg (skipped on Windows: no bash)",
+    () => {
+      const before = [
+        `echo "$RESULTS" | jq -r 'to_entries[] | "\\(.key): \\(.value.result)"'`,
+        `if echo "$RESULTS" | jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' > /dev/null; then`,
+        "  exit 1",
+        "fi",
+      ].join("\n");
+      expect(ciOkExit(before, legs("check", "failure"))).toBe(1);
+      expect(ciOkExit(before, legs("check", "abandoned"))).toBe(0);
+      expect(ciOkExit(ciOkRun(), legs("check", "abandoned"))).toBe(1);
+    },
+  );
 });
 
 describe("[TS-20] the two-voice diarization smoke guards main from ci.yml", () => {

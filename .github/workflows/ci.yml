@@ -1989,8 +1989,11 @@ jobs:
       - name: zizmor, every action pinned by its commit
         run: zizmor --offline --min-severity medium --config .github/zizmor.yml .
 
-  # The one required check. `if: always()` so it reports even when a leg failed; it fails when any
-  # leg failed or was cancelled, and passes when legs were skipped for a docs-only change.
+  # The one required check. `if: always()` so it reports even when a leg failed. It passes only when
+  # every leg passed or was skipped (the `changes` filter skips legs on a docs-only change), and
+  # fails on any other result: failure, cancelled, or a value such as "abandoned", which a leg that
+  # never got a runner reported on 2026-12-02 while the old check, which named failure and cancelled
+  # only, passed. tests/ci-gates.test.ts runs this step against each result.
   ci-ok:
     if: always()
     needs: [changes, check, ui, helper, capture-linux, capture-windows, server, server-macos, diarize, gpu-image, executor, traps, workflows]
@@ -2002,7 +2005,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if echo "$RESULTS" | jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' > /dev/null; then
-            echo "a leg failed or was cancelled"
+          if ! echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null; then
+            echo "a leg did not pass: only success, or skipped on purpose, counts"
             exit 1
           fi
