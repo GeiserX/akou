@@ -46,7 +46,7 @@ changes ─┬─ lint ───────────────────
 - `changes` decides which legs a PR needs from the paths it touches. A docs-only PR runs `lint` only.
 - `lint` runs Biome, both `tsc`, `cargo fmt --check`, `cargo clippy -D warnings`, the generated-reference drift checks ([TESTING §4.3](TESTING.md#43-contracts-the-three-doors-stay-equal): settings, MCP, the CLI reference of CLI-31, the OpenAPI file of PG-A2, the parity table), `scripts/trap-coverage.ts`, `scripts/ci/clock-lint.ts`, and actionlint and zizmor on `.github/` (today a job of its own, `workflows`, CI-16).
 - `unit` runs `bun test` with the JUnit reporter and the floor check, and `cargo test`. Coverage with its threshold runs on the Linux x64 leg only. The Linux arm64 leg covers the arm64 CLI DESIGN §9 ships, on a runner that is free on public repositories.
-- `ci-ok` has `needs:` on every job and `if: always()`, and fails when any needed job failed or was cancelled. Skipped is fine; that is the point of `changes`.
+- `ci-ok` has `needs:` on every job and `if: always()`, and passes only when every needed job passed or was skipped. Skipped is fine; that is the point of `changes`. Any other result fails it: failure, cancelled, or a value GitHub adds later, such as the `abandoned` of a leg that never got a runner. `tests/ci-gates.test.ts` runs the step against each one.
 
 `models.yml` stays separate. It downloads gigabytes, so it keeps its path filter and is not required.
 
