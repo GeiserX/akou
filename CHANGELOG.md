@@ -2,7 +2,9 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
-## Unreleased
+## 1.8.2 — a server on its GPU says so after a slow start
+
+A server that runs Qwen on its GPU now reports it as verified even when its first start is slow. At start akou asks the llama-server build which devices it can open, and it stopped that check after 15 s. A Mac mini run by launchd took 21 s for the first Metal start, so `GET /v1/server` said `verified: false` after every restart, although Qwen ran on Metal. The check now gets 30 s a try and a second try, and runs behind the API, so a server still starts at once. This release also records a new reading of the Anthropic and OpenAI terms, in which nothing changed ([docs/providers.md](docs/providers.md#the-reading-of-2026-12-04)). The 8-hour soak did not run for this release: it exercises the call-recording helper, and nothing in this release touches it.
 
 ### Server
 - **A server that runs on its GPU now says so after a slow start.** At start akou asks the llama-server build which devices it can open, and stopped the check after 15 s. On a Mac mini run by launchd, the first Metal start in a new job took 21 s, while the same check from a shell took 0.1 s. So `GET /v1/server` said `verified: false` after every restart, although Qwen ran on Metal. The check now gets 30 s a try, and a second try when the first gives no answer or fails. It runs behind the API, so a server still starts at once ([TRAPS](docs/TRAPS.md) GPU-1).
