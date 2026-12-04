@@ -53,7 +53,7 @@ wasapi = "0.27"
 # the hook can decide per event what DC-A4 swallows and every posted event carries akou's mark.
 # Media_Control (with Foundation and Foundation_Collections) is the system media transport
 # controls' session list, which dictation's media pause reads and drives (DC-U8).
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Foundation",
   "Foundation_Collections",
   "Media_Control",
