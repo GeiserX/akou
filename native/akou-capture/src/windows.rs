@@ -70,7 +70,8 @@ const LOOPBACK_RATE: u32 = 48_000;
 const LOOPBACK_CHANNELS: usize = 2;
 
 fn err(what: &str, e: WasapiError) -> OpenError {
-    let denied = matches!(&e, WasapiError::Windows(w) if w.code() == E_ACCESSDENIED);
+    // wasapi uses its own version of the Windows bindings. Compare the raw HRESULT values.
+    let denied = matches!(&e, WasapiError::Windows(w) if w.code().0 == E_ACCESSDENIED.0);
     if denied {
         return OpenError::permission(format!(
             "{what}: access denied; turn on Settings > Privacy & security > Microphone > Let desktop apps access your microphone"

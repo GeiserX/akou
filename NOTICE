@@ -120,14 +120,25 @@ its source package at the repository given.
   wasapi v0.27.0                 MIT                                https://github.com/HEnquist/wasapi-rs
   windowfunctions v0.1.1         MIT                                https://github.com/HEnquist/windowfunctions-rs
   windows v0.62.2                MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows v0.101.0               MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-collections v0.3.2     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-collections v0.101.0   MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-core v0.62.2           MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-core v0.101.0          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-future v0.3.2          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-future v0.101.0        MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-link v0.2.1            MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-link v0.101.0          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-numerics v0.3.1        MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-numerics v0.101.0      MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-reference v0.101.0     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-result v0.4.1          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-result v0.101.0        MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-strings v0.5.1         MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-strings v0.101.0       MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   windows-threading v0.2.1       MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-threading v0.101.0     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-time v0.101.0          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
   winnow v1.0.4                  MIT                                https://github.com/winnow-rs/winnow
   zbus v5.19.0                   MIT                                https://github.com/z-galaxy/zbus
   zbus_names v4.3.4              MIT                                https://github.com/z-galaxy/zbus

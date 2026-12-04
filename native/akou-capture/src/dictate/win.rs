@@ -611,11 +611,11 @@ fn read(el: &IUIAutomationElement) -> Option<(String, Option<usize>)> {
             .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
             .ok()
             .and_then(|v| v.CurrentValue().ok())
-            .map(|b| b.to_string());
+            .map(|b| b.display().to_string());
         let doc = text.as_ref().and_then(|t| t.DocumentRange().ok());
         let value = match (value, &doc) {
             (Some(v), _) if !v.is_empty() || doc.is_none() => v,
-            (_, Some(d)) => d.GetText(-1).ok()?.to_string(),
+            (_, Some(d)) => d.GetText(-1).ok()?.display().to_string(),
             (None, None) => return None,
             (Some(v), None) => v,
         };
