@@ -800,6 +800,76 @@ describe("the notepad (DESIGN 5.1)", () => {
   );
 
   test(
+    "[W6.28] a note left untouched for over a minute is timed at the keystroke or Enter after the pause; typing with short pauses keeps its first keystroke",
+    async () => {
+      let id = "";
+      await withRig(
+        { seed: (home) => (id = seedCall(home, (b) => standardCall(b)).id) },
+        async (rig) => {
+          const page = await rig.open(id);
+          await page.waitForSelector("#lines .row >> nth=3");
+          // The page runs half an hour behind on Playwright's clock, so moving it forward never
+          // times a note after the app's own now, which the API refuses.
+          await page.clock.install({ time: Date.now() - 30 * 60_000 });
+          const pageNow = () => page.evaluate(() => Date.now());
+          const mine = async () =>
+            (await events(rig, id))
+              .filter((e) => e.type === "note" && (e as { by: string }).by === "user")
+              .map((e) => e as LogEvent & { text: string; w: number; afterSeq: number });
+          const sent = async (n: number) => {
+            await until(async () => (await mine()).length === n, 5000, `note ${n}`);
+            return (await mine())[n - 1];
+          };
+          await page.click("#note-input");
+
+          // Typing with pauses under a minute: the note keeps its first keystroke.
+          const first = await pageNow();
+          await page.keyboard.type("a long note");
+          await page.clock.fastForward(40_000);
+          await page.keyboard.type(" typed with pauses");
+          await page.clock.fastForward(40_000);
+          await page.keyboard.press("Enter");
+          const kept = await sent(1);
+          expect(kept?.text).toBe("a long note typed with pauses");
+          expect((kept?.w ?? 0) - first).toBeGreaterThanOrEqual(0);
+          expect((kept?.w ?? 0) - first).toBeLessThan(2500);
+
+          // Begun, left for 90 s while the call moved on, then sent: timed at the Enter, with the
+          // log position the page had then.
+          const begun = await pageNow();
+          await page.keyboard.type("left alone");
+          const aside = await rig.api("POST", `/calls/${id}/notes`, { text: "an aside" }, AGENT);
+          expect(aside.status).toBe(201);
+          await page.waitForSelector("#notes li.note.agent");
+          const asideSeq = (await events(rig, id)).at(-1)?.seq ?? 0;
+          await page.clock.fastForward(90_000);
+          const enter = await pageNow();
+          await page.keyboard.press("Enter");
+          const idle = await sent(2);
+          expect(idle?.text).toBe("left alone");
+          expect((idle?.w ?? 0) - begun).toBeGreaterThanOrEqual(90_000);
+          expect((idle?.w ?? 0) - enter).toBeGreaterThanOrEqual(0);
+          expect((idle?.w ?? 0) - enter).toBeLessThan(2500);
+          expect(idle?.afterSeq).toBeGreaterThanOrEqual(asideSeq);
+
+          // Begun, left for 90 s, then typed on: timed at the keystroke that resumed it.
+          await page.keyboard.type("begun");
+          await page.clock.fastForward(90_000);
+          const resumed = await pageNow();
+          await page.keyboard.type(" and finished");
+          await page.clock.fastForward(20_000);
+          await page.keyboard.press("Enter");
+          const later = await sent(3);
+          expect(later?.text).toBe("begun and finished");
+          expect((later?.w ?? 0) - resumed).toBeGreaterThanOrEqual(0);
+          expect((later?.w ?? 0) - resumed).toBeLessThan(2500);
+        },
+      );
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "[W6.2] Shift+Enter is a line break in a note being edited, and Enter saves the edit with it",
     async () => {
       let id = "";

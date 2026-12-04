@@ -158,8 +158,8 @@ export function notesRoutes(r: Router<ApiApp>): void {
     async (c) => {
       const b = await c.body<{ text: string; w?: number; afterSeq?: number }>();
       const now = c.app.now();
-      // The window sends the time of the first keystroke and the last line visible then: never in
-      // the future, never before the call.
+      // The window sends the time the note was begun (its first keystroke, or the first after an
+      // idle pause) and the last line visible then: never in the future, never before the call.
       if (b.w !== undefined && (b.w > now + 1000 || b.w < now - 24 * 3_600_000)) {
         throw new HttpError(400, "bad_field", "w must be the time the line was begun, before now");
       }

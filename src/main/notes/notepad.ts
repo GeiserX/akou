@@ -1,8 +1,9 @@
 /**
  * The notepad (docs/DESIGN.md section 5.1): one line per `note` event, timestamped against the log.
  *
- * - `w` is the wall time of the first keystroke and `afterSeq` the last log entry visible then, so
- *   a line such as "build -> new box?" can be tied to what was being said at that moment.
+ * - `w` is the wall time of the first keystroke (the window times a note left idle over a minute
+ *   again) and `afterSeq` the last log entry visible then, so a line such as "build -> new box?"
+ *   can be tied to what was being said at that moment.
  * - The author is `user` or `agent:<client>`; the window renders the two differently, and
  *   enhancement keeps only the user's own lines word for word (TRAPS "Agent-authored notes
  *   indistinguishable from the user's").
@@ -55,8 +56,8 @@ export function nextNoteId(view: CallView): string {
 }
 
 /**
- * A new line. `w` defaults to now and `afterSeq` to the log's end; the window passes the time of
- * the first keystroke and what was visible then.
+ * A new line. `w` defaults to now and `afterSeq` to the log's end; the window passes the time the
+ * note was begun and what was visible then.
  */
 export function noteDraft(
   view: CallView,
