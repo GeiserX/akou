@@ -863,6 +863,14 @@ describe("the notepad (DESIGN 5.1)", () => {
 
           // Begun, left for 90 s, then typed on: timed at the keystroke that resumed it.
           await page.keyboard.type("begun");
+          const second = await rig.api("POST", `/calls/${id}/notes`, { text: "another" }, AGENT);
+          expect(second.status).toBe(201);
+          await until(
+            async () => (await page.locator("#notes li.note.agent").count()) === 2,
+            5000,
+            "the second aside",
+          );
+          const secondSeq = (await events(rig, id)).at(-1)?.seq ?? 0;
           await page.clock.fastForward(90_000);
           const resumed = await pageNow();
           await page.keyboard.type(" and finished");
@@ -872,7 +880,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           expect(later?.text).toBe("begun and finished");
           expect((later?.w ?? 0) - resumed).toBeGreaterThanOrEqual(0);
           expect((later?.w ?? 0) - resumed).toBeLessThan(2500);
-          expect(bodies[2]?.afterSeq).toBeGreaterThanOrEqual(asideSeq);
+          expect(bodies[2]?.afterSeq).toBeGreaterThanOrEqual(secondSeq);
           expect(bodies.length).toBe(3);
 
           // A save that fails puts the note back with its time, and the failure counts as a
