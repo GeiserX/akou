@@ -546,6 +546,22 @@ describe("detect, then verify with the real binary", () => {
     expect(DEVICE_CHECK_MS * DEVICE_CHECK_TRIES).toBe(60_000);
   });
 
+  test("[GPU-1] a child of the probe that keeps its stdout open does not hold the answer past the deadline", async () => {
+    const dir = join(t.dir, "orphan");
+    mkdirSync(dir, { recursive: true });
+    const bin = join(dir, "llama-server.ts");
+    // The probe starts a child on its own stdout and stderr, then hangs: killing the probe leaves
+    // the child holding both pipes open.
+    writeFileSync(
+      bin,
+      `Bun.spawn([process.execPath, "-e", "await Bun.sleep(5_000)"], { stdout: "inherit", stderr: "inherit" });\nawait Bun.sleep(60_000);\n`,
+    );
+    const start = performance.now();
+    const r = await listDevices([process.execPath, bin], 500);
+    expect(r).toEqual({ error: "llama-server --list-devices gave no answer within 500 ms" });
+    expect(performance.now() - start).toBeLessThan(4_000);
+  }, 10_000);
+
   test("no binary: the state stays as detected", async () => {
     const s = detectAccelerator("auto", machine("darwin-arm64"));
     expect(await verifyAccelerator(s, null)).toEqual(s);
@@ -920,41 +936,34 @@ describe("GET /v1/server reports the accelerator", () => {
   });
 
   /**
-   * A Mac whose llama-server hangs on its first `hangs` runs and then lists its Metal GPU, asked
-   * through the real `listDevices` with a short deadline: a cold Metal start under launchd.
+   * A Mac whose llama-server hangs on its first `hangs` runs and then lists its Metal GPU: a cold
+   * Metal start under launchd. The test picks which fake runs each time, so a slow runner cannot
+   * turn an answer into a hang; a hang is cut by the real `listDevices` deadline.
    */
   async function coldMetal(hangs: number): Promise<{ r: AppRig; asked: () => number }> {
     mkdirSync(t.dir, { recursive: true });
     const n = rigs.length;
-    const count = join(t.dir, `cold-${n}.count`);
-    const bin = join(t.dir, `llama-cold-${n}.ts`);
-    writeFileSync(
-      bin,
-      `import { existsSync, readFileSync, writeFileSync } from "node:fs";
-const f = ${JSON.stringify(count)};
-const runs = existsSync(f) ? Number(readFileSync(f, "utf8")) : 0;
-writeFileSync(f, String(runs + 1));
-if (runs < ${hangs}) await Bun.sleep(60_000);
-process.stdout.write(${JSON.stringify(LIST_METAL)});
-`,
-    );
+    const hang = join(t.dir, `llama-hang-${n}.ts`);
+    writeFileSync(hang, "await Bun.sleep(60_000);\n");
+    const answer = join(t.dir, `llama-answer-${n}.ts`);
+    writeFileSync(answer, `process.stdout.write(${JSON.stringify(LIST_METAL)});\n`);
     let asked = 0;
     const r = await appRig({
       accelerator: {
-        probe: machine("darwin-arm64", { env: { AKOU_LLAMA_SERVER: bin } }),
-        run: (b) => {
-          asked++;
-          return listDevices([process.execPath, b], 1_500);
-        },
+        probe: machine("darwin-arm64", { env: { AKOU_LLAMA_SERVER: answer } }),
+        run: (b) =>
+          asked++ < hangs
+            ? listDevices([process.execPath, hang], 1_000)
+            : listDevices([process.execPath, b], 20_000),
       },
     });
     rigs.push(r);
     return { r, asked: () => asked };
   }
 
-  /** `/v1/server` once the check has written its answer to the log, polled for up to 15 s. */
+  /** `/v1/server` once the check has written its answer to the log, polled for up to 30 s. */
   async function settled(r: AppRig) {
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 600; i++) {
       if (r.logs.some((l) => l.msg.startsWith("accelerator metal"))) break;
       await Bun.sleep(50);
     }
@@ -974,11 +983,11 @@ process.stdout.write(${JSON.stringify(LIST_METAL)});
     expect(
       r.logs.some((l) =>
         l.msg.includes(
-          "accelerator check again: llama-server --list-devices gave no answer within 1500 ms",
+          "accelerator check again: llama-server --list-devices gave no answer within 1000 ms",
         ),
       ),
     ).toBe(true);
-  }, 20_000);
+  }, 40_000);
 
   test("[GPU-1] a check that fails once, not by its deadline, is made again too", async () => {
     let asked = 0;
@@ -1002,19 +1011,53 @@ process.stdout.write(${JSON.stringify(LIST_METAL)});
     const b = await settled(r);
     expect(b.accelerator).toMatchObject({ active: "metal", device: null, verified: false });
     expect(b.accelerator.reason).toContain(
-      "not verified: llama-server --list-devices gave no answer within 1500 ms",
+      "not verified: llama-server --list-devices gave no answer within 1000 ms",
     );
     expect(asked()).toBe(2);
     await Bun.sleep(200);
     expect(asked()).toBe(2);
-  }, 20_000);
+  }, 40_000);
 
   test("[GPU-1] a check that answers at once is made once", async () => {
     const { r, asked } = await coldMetal(0);
     const b = await settled(r);
     expect(b.accelerator).toMatchObject({ active: "metal", verified: true });
     expect(asked()).toBe(1);
-  }, 20_000);
+  }, 40_000);
+
+  test("[GPU-1] a check whose setting changed while it ran is not made again", async () => {
+    let asked = 0;
+    let fail: (a: { error: string }) => void = () => {};
+    const r = await appRig({
+      accelerator: {
+        probe: machine("darwin-arm64", { env: { AKOU_LLAMA_SERVER: "/opt/llama/llama-server" } }),
+        run: () => {
+          asked++;
+          // The first Metal check hangs until the test fails it; the CPU check answers at once.
+          return asked === 1
+            ? new Promise((resolve) => {
+                fail = resolve;
+              })
+            : Promise.resolve({ output: LIST_METAL });
+        },
+      },
+    });
+    rigs.push(r);
+    expect(asked).toBe(1);
+    expect((await r.api("PATCH", "/config", { "asr.accelerator": "cpu" })).status).toBe(200);
+    // GET /v1/server plans llama-server, which detects the new setting and asks the build again.
+    const cpu = await until(r, (a) => a.setting === "cpu" && a.verified);
+    expect(cpu.accelerator.active).toBe("cpu");
+    const before = asked;
+    fail({ error: "llama-server --list-devices gave no answer within 30000 ms" });
+    await Bun.sleep(100);
+    // The superseded Metal check ends there: no second try, and the CPU state stays.
+    expect(asked).toBe(before);
+    expect((await r.api("GET", "/server")).body.accelerator).toMatchObject({
+      setting: "cpu",
+      verified: true,
+    });
+  });
 
   test("a changed asr.accelerator applies to the next Qwen job, with no restart", async () => {
     const r = await rig(LIST_UHD770);
