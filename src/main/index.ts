@@ -3269,14 +3269,20 @@ export class AkouApp implements ApiApp {
   /**
    * One answer from `bin`'s `--list-devices`: a check that fails or gives no answer is made again,
    * up to DEVICE_CHECK_TRIES in all, since the first run in a new process can be slow while the
-   * next is quick (a cold Metal start under launchd). The last answer is the one kept.
+   * next is quick (a cold Metal start under launchd). The last answer is the one kept, or null once
+   * `stale` says a newer detection or a quit owns the state, so no superseded check is started.
    */
-  private async listDevicesOf(bin: string): Promise<{ output?: string; error?: string }> {
+  private async listDevicesOf(
+    bin: string,
+    stale: () => boolean,
+  ): Promise<{ output?: string; error?: string } | null> {
     const run = this.o.accelerator?.run ?? ((b: string) => listDevices([b], DEVICE_CHECK_MS));
-    let answer = await run(bin);
-    for (let i = 1; i < DEVICE_CHECK_TRIES && answer.output === undefined && !this.quitting; i++) {
-      this.log("info", `accelerator check again: ${answer.error}`);
+    let answer: { output?: string; error?: string } | null = null;
+    for (let i = 0; i < DEVICE_CHECK_TRIES; i++) {
+      if (stale()) return null;
+      if (answer) this.log("info", `accelerator check again: ${answer.error}`);
       answer = await run(bin);
+      if (answer.output !== undefined) break;
     }
     return answer;
   }
@@ -3293,9 +3299,10 @@ export class AkouApp implements ApiApp {
     bin: string,
     tries: number,
   ): void {
-    void this.listDevicesOf(bin).then((answer) => {
-      // A newer detection (the setting changed) owns the state now.
-      if (this.quitting || this.accel !== shown) return;
+    // A newer detection (the setting changed) or a quit owns the state now.
+    const stale = () => this.quitting !== null || this.accel !== shown;
+    void this.listDevicesOf(bin, stale).then((answer) => {
+      if (answer === null || stale()) return;
       const waits = this.o.accelerator?.retryMs ?? DRIVER_RETRY_MS;
       const late = driverNotUp(detected, answer);
       const wait = late ? waits[tries] : undefined;
@@ -3308,7 +3315,7 @@ export class AkouApp implements ApiApp {
       } else if (late && tries > 0) {
         st = {
           ...st,
-          reason: `${st.reason}; asked ${tries + 1} times, so it stays on the CPU until akou restarts`,
+          reason: `${st.reason}; it listed nothing in ${tries + 1} rounds of checks, so it stays on the CPU until akou restarts`,
         };
       }
       this.accel = st;

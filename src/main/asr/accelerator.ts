@@ -356,32 +356,39 @@ export function llamaServerBin(p: Probe, modelsDir: string, active: Accelerator)
 export const DEVICE_CHECK_MS = 30_000;
 export const DEVICE_CHECK_TRIES = 2;
 
-/** Runs `<cmd> --list-devices` for at most `timeoutMs`: its stdout, or why it failed. */
+/**
+ * Runs `<cmd> --list-devices` for at most `timeoutMs`: its stdout, or why it failed. At the
+ * deadline it answers at once and kills the process, without waiting for its pipes to close: a
+ * child of the probe that keeps them open must not hold the answer past the deadline.
+ */
 export async function listDevices(
   cmd: readonly string[],
   timeoutMs = 15_000,
 ): Promise<{ output?: string; error?: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const proc = Bun.spawn([...cmd, "--list-devices"], {
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",
     });
-    let late = false;
-    // clock: a deadline on a probe process that may hang.
-    const timer = setTimeout(() => {
-      late = true;
-      proc.kill();
-    }, timeoutMs);
-    const [output, err, code] = await Promise.all([
+    const done = Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    clearTimeout(timer);
-    if (late) {
+    // clock: a deadline on a probe process that may hang.
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), timeoutMs);
+    });
+    const first = await Promise.race([done, late]);
+    if (first === "late") {
+      proc.kill("SIGKILL");
+      // Nobody reads the pipes any more; a rejection there must not go unhandled.
+      done.catch(() => {});
       return { error: `llama-server --list-devices gave no answer within ${timeoutMs} ms` };
     }
+    const [output, err, code] = first;
     if (code !== 0) {
       const last = err.trim().split("\n").at(-1) ?? "";
       return { error: `llama-server --list-devices exited ${code}${last ? `: ${last}` : ""}` };
@@ -389,6 +396,8 @@ export async function listDevices(
     return { output };
   } catch (err) {
     return { error: `llama-server could not start: ${(err as Error).message}` };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
