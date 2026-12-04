@@ -136,10 +136,11 @@ export class NotepadPane {
 
   /**
    * The draft as it stands at `now`: kept while the user is busy with it, or timed again at `now`
-   * (and at the log's end then) once it sat untouched past NOTE_IDLE_MS.
+   * (and at the log's end then) once it sat untouched past NOTE_IDLE_MS. A clock set back past the
+   * draft's start times it again too, since the API refuses a note from the future.
    */
   private timed(draft: Draft | null, now: number, v: CallView | null): Draft | null {
-    if (!draft || !v || now - draft.last <= NOTE_IDLE_MS) return draft;
+    if (!draft || !v || (now - draft.last <= NOTE_IDLE_MS && now >= draft.w)) return draft;
     return { w: now, afterSeq: v.lastSeq, last: now };
   }
 

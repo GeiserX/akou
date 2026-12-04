@@ -820,6 +820,13 @@ describe("the notepad (DESIGN 5.1)", () => {
             await until(async () => (await mine()).length === n, 5000, `note ${n}`);
             return (await mine())[n - 1];
           };
+          // What the page sends, since the API fills a missing `afterSeq` with the log's end.
+          const bodies: { w?: number; afterSeq?: number }[] = [];
+          page.on("request", (r) => {
+            if (r.method() === "POST" && /\/calls\/[^/]+\/notes$/.test(r.url())) {
+              bodies.push(r.postDataJSON() ?? {});
+            }
+          });
           await page.click("#note-input");
 
           // Typing with pauses under a minute: the note keeps its first keystroke.
@@ -850,7 +857,9 @@ describe("the notepad (DESIGN 5.1)", () => {
           expect((idle?.w ?? 0) - begun).toBeGreaterThanOrEqual(90_000);
           expect((idle?.w ?? 0) - enter).toBeGreaterThanOrEqual(0);
           expect((idle?.w ?? 0) - enter).toBeLessThan(2500);
-          expect(idle?.afterSeq).toBeGreaterThanOrEqual(asideSeq);
+          expect(bodies[1]?.w).toBe(idle?.w);
+          expect(bodies[1]?.afterSeq).toBeGreaterThanOrEqual(asideSeq);
+          expect(bodies[0]?.afterSeq).toBeLessThan(asideSeq);
 
           // Begun, left for 90 s, then typed on: timed at the keystroke that resumed it.
           await page.keyboard.type("begun");
@@ -863,6 +872,35 @@ describe("the notepad (DESIGN 5.1)", () => {
           expect(later?.text).toBe("begun and finished");
           expect((later?.w ?? 0) - resumed).toBeGreaterThanOrEqual(0);
           expect((later?.w ?? 0) - resumed).toBeLessThan(2500);
+          expect(bodies[2]?.afterSeq).toBeGreaterThanOrEqual(asideSeq);
+          expect(bodies.length).toBe(3);
+
+          // A save that fails puts the note back with its time, and the failure counts as a
+          // keystroke: sent again 50 s later, 90 s after its last keystroke, it keeps that time.
+          let refuse = true;
+          await page.route(/\/calls\/[^/]+\/notes$/, (route) => {
+            if (refuse && route.request().method() === "POST") {
+              refuse = false;
+              return route.fulfill({ status: 500, body: "{}" });
+            }
+            return route.fallback();
+          });
+          const retried = await pageNow();
+          await page.keyboard.type("try again");
+          await page.clock.fastForward(40_000);
+          await page.keyboard.press("Enter");
+          await until(
+            async () => (await page.inputValue("#note-input")) === "try again",
+            5000,
+            "back",
+          );
+          await page.clock.fastForward(50_000);
+          await page.keyboard.press("Enter");
+          const again = await sent(4);
+          expect(again?.text).toBe("try again");
+          expect(bodies[4]?.w).toBe(bodies[3]?.w);
+          expect((again?.w ?? 0) - retried).toBeGreaterThanOrEqual(0);
+          expect((again?.w ?? 0) - retried).toBeLessThan(2500);
         },
       );
     },
