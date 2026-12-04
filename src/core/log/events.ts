@@ -221,9 +221,9 @@ export interface Note extends Envelope {
   id: string;
   rev: number;
   text: string;
-  /** Wall time (epoch ms) of the first keystroke. */
+  /** Wall time (epoch ms) of the first keystroke, or of the first after a pause over a minute. */
   w: number;
-  /** Last segment `seq` visible when the note was started. */
+  /** Last segment `seq` visible at `w`. */
   afterSeq: number;
   by: Author;
   /** `fix`: akou wrote the line from a fix of a transcript line ("Fixed: versal -> Vercel"). */

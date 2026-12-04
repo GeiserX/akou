@@ -2,8 +2,9 @@
  * The notepad (docs/DESIGN.md section 5.1): a plain-text pane beside the transcript. A line becomes
  * a `note` event when the user presses Enter, and not before; Shift+Enter starts a new line inside
  * the same note. The note carries the wall time of its first keystroke and the last log entry
- * visible then, so it can be tied to what was being said. The list keeps its newest note in view
- * unless the user has scrolled up to read.
+ * visible then, so it can be tied to what was being said; a draft left untouched for more than
+ * NOTE_IDLE_MS takes the time of the next keystroke or of the Enter that sends it instead. The list
+ * keeps its newest note in view unless the user has scrolled up to read.
  *
  * Each line has a time gutter: clicking it scrolls the transcript there and plays from it. Lines an
  * agent wrote (`by: agent:<client>`) are drawn in another colour and say which agent, so the user
@@ -20,6 +21,13 @@ import { noteKind } from "./model.ts";
 import type { Transport } from "./protocol.ts";
 
 export const PAUSE_SAVES_MS = 2000;
+
+/**
+ * A draft untouched for longer than this is timed again at the next keystroke or at the Enter that
+ * sends it. Writing a long note takes well under a minute, so normal typing keeps the time of its
+ * first keystroke; a note begun, left, and sent minutes later belongs to when it was sent.
+ */
+export const NOTE_IDLE_MS = 60_000;
 
 /** An Enter that sends: not Shift+Enter, and not one that confirms an input method's candidate. */
 function sends(e: KeyboardEvent): boolean {
@@ -43,6 +51,13 @@ const TAG: Partial<Record<ReturnType<typeof noteKind>, string>> = {
   question: "Open question",
 };
 
+/** The note being typed: when it began, what was visible then, and its last keystroke. */
+interface Draft {
+  w: number;
+  afterSeq: number;
+  last: number;
+}
+
 export interface NotepadDeps {
   t: Transport;
   call(): string | null;
@@ -60,8 +75,7 @@ export class NotepadPane {
   /** The note box grows with the note (WINDOW section 6), so a long one reads whole. */
   private readonly fit = autosize(this.input, 12, true);
   private readonly count = byId("notes-count");
-  /** The note being typed: when it began and what was visible then. */
-  private draft: { w: number; afterSeq: number } | null = null;
+  private draft: Draft | null = null;
   private saving: Promise<void> = Promise.resolve();
   /** The note being edited in place. Its row stays put on a redraw, which would drop the edit. */
   private editing: string | null = null;
@@ -109,16 +123,31 @@ export class NotepadPane {
   private onInput(): void {
     const v = this.d.view();
     if (!v) return;
-    if (!this.draft && this.input.value.trim() !== "") {
-      // clock: a note is placed at the moment the user starts typing it.
-      this.draft = { w: Date.now(), afterSeq: v.lastSeq };
+    if (this.input.value.trim() === "") {
+      // An emptied box drops the draft: what is typed next is a new note with its own time.
+      this.draft = null;
+      return;
     }
+    // clock: a note is placed at the moment the user starts typing it.
+    const now = Date.now();
+    this.draft = this.timed(this.draft, now, v) ?? { w: now, afterSeq: v.lastSeq, last: now };
+    this.draft.last = now;
+  }
+
+  /**
+   * The draft as it stands at `now`: kept while the user is busy with it, or timed again at `now`
+   * (and at the log's end then) once it sat untouched past NOTE_IDLE_MS.
+   */
+  private timed(draft: Draft | null, now: number, v: CallView | null): Draft | null {
+    if (!draft || !v || now - draft.last <= NOTE_IDLE_MS) return draft;
+    return { w: now, afterSeq: v.lastSeq, last: now };
   }
 
   /** Saves the note on Enter and empties the box for the next one. */
   private commit(): Promise<void> {
     const text = this.input.value.trim();
-    const draft = this.draft;
+    // clock: an Enter after a long pause times the note at the Enter.
+    const draft = this.timed(this.draft, Date.now(), this.d.view());
     const call = this.d.call();
     this.input.value = "";
     this.fit();
@@ -137,11 +166,14 @@ export class NotepadPane {
       if (r && r.status < 400 && r.body.note) return;
       toast(message(r?.body, "the note was not saved"));
       // Only Enter sends now, so a failed note goes back in the box with its time, to send
-      // again; a next note already being typed there is left alone.
+      // again; a next note already being typed there is left alone. The failure counts as a
+      // keystroke: a quick retry keeps the note's time, and one left past NOTE_IDLE_MS is timed
+      // again at the keystroke or Enter that comes after, as any idle draft is.
       if (this.d.call() === call && this.input.value.trim() === "") {
         this.input.value = text;
         this.fit();
-        this.draft = draft;
+        // clock: the moment the note came back to the box.
+        this.draft = { ...draft, last: Date.now() };
       }
     });
     return this.saving;
