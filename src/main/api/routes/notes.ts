@@ -150,7 +150,7 @@ export function notesRoutes(r: Router<ApiApp>): void {
     "/calls/:id/notes",
     doc({
       id: "notes.add",
-      doc: "Add a line to the call's notepad, marked with its author. `w` is when the line was begun (epoch ms) and `afterSeq` the last transcript position seen then.",
+      doc: "Add a line to the call's notepad, marked with its author. `w` is when the line was begun, or sent if it sat untouched over a minute (epoch ms), and `afterSeq` the last transcript position seen then.",
       body: { text: "string", "w?": "integer", "afterSeq?": "integer" },
       ok: 201,
       errors: writes({ 400: ["bad_field"] }),
@@ -158,8 +158,9 @@ export function notesRoutes(r: Router<ApiApp>): void {
     async (c) => {
       const b = await c.body<{ text: string; w?: number; afterSeq?: number }>();
       const now = c.app.now();
-      // The window sends the time the note was begun (its first keystroke, or the first after an
-      // idle pause) and the last line visible then: never in the future, never before the call.
+      // The window sends the time the note was begun (its first keystroke, or the keystroke or
+      // Enter after an idle pause) and the last line visible then: never in the future, and at
+      // most a day back.
       if (b.w !== undefined && (b.w > now + 1000 || b.w < now - 24 * 3_600_000)) {
         throw new HttpError(400, "bad_field", "w must be the time the line was begun, before now");
       }

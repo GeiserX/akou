@@ -3488,7 +3488,7 @@
         "tags": [
           "notes"
         ],
-        "description": "Add a line to the call's notepad, marked with its author. `w` is when the line was begun (epoch ms) and `afterSeq` the last transcript position seen then.",
+        "description": "Add a line to the call's notepad, marked with its author. `w` is when the line was begun, or sent if it sat untouched over a minute (epoch ms), and `afterSeq` the last transcript position seen then.",
         "parameters": [
           {
             "name": "id",
