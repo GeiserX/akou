@@ -24,6 +24,7 @@
 //! finishes. Nothing here runs on the development machine: CI builds it on Windows, and a real
 //! call is on the release checklist.
 
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
@@ -81,18 +82,25 @@ fn err(what: &str, e: WasapiError) -> OpenError {
 }
 
 /// COM for this thread, released when the thread is done with it.
-struct Com(bool);
+struct Com {
+    initialized: bool,
+    _thread_bound: PhantomData<*mut ()>,
+}
 
 impl Com {
     fn init() -> Com {
-        Com(wasapi::initialize_mta().is_ok())
+        Com {
+            initialized: wasapi::initialize_mta().is_ok(),
+            _thread_bound: PhantomData,
+        }
     }
 }
 
 impl Drop for Com {
     fn drop(&mut self) {
-        if self.0 {
-            wasapi::deinitialize();
+        if self.initialized {
+            // SAFETY: The guard stays on the initializing thread and outlives its WASAPI objects.
+            unsafe { wasapi::deinitialize() };
         }
     }
 }
