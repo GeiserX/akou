@@ -3299,8 +3299,12 @@ export class AkouApp implements ApiApp {
     bin: string,
     tries: number,
   ): void {
-    // A newer detection (the setting changed) or a quit owns the state now.
-    const stale = () => this.quitting !== null || this.accel !== shown;
+    // A changed setting, a newer detection or a quit owns the state now. The setting is compared
+    // too: a PATCH changes it before the next plan detects again.
+    const stale = () =>
+      this.quitting !== null ||
+      this.accel !== shown ||
+      this.cfg.settings["asr.accelerator"] !== shown.setting;
     void this.listDevicesOf(bin, stale).then((answer) => {
       if (answer === null || stale()) return;
       const waits = this.o.accelerator?.retryMs ?? DRIVER_RETRY_MS;

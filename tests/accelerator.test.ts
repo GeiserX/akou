@@ -1045,18 +1045,15 @@ describe("GET /v1/server reports the accelerator", () => {
     rigs.push(r);
     expect(asked).toBe(1);
     expect((await r.api("PATCH", "/config", { "asr.accelerator": "cpu" })).status).toBe(200);
+    // The Metal check fails after the PATCH and before anything plans llama-server again.
+    fail({ error: "llama-server --list-devices gave no answer within 30000 ms" });
+    await Bun.sleep(100);
+    // The superseded Metal check ends there: no second try.
+    expect(asked).toBe(1);
     // GET /v1/server plans llama-server, which detects the new setting and asks the build again.
     const cpu = await until(r, (a) => a.setting === "cpu" && a.verified);
     expect(cpu.accelerator.active).toBe("cpu");
-    const before = asked;
-    fail({ error: "llama-server --list-devices gave no answer within 30000 ms" });
-    await Bun.sleep(100);
-    // The superseded Metal check ends there: no second try, and the CPU state stays.
-    expect(asked).toBe(before);
-    expect((await r.api("GET", "/server")).body.accelerator).toMatchObject({
-      setting: "cpu",
-      verified: true,
-    });
+    expect(asked).toBe(2);
   });
 
   test("a changed asr.accelerator applies to the next Qwen job, with no restart", async () => {
