@@ -4,6 +4,9 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
+### Server
+- **A server that runs on its GPU now says so after a slow start.** At start akou asks the llama-server build which devices it can open, and stopped the check after 15 s. On a Mac mini run by launchd, the first Metal start in a new job took 21 s, while the same check from a shell took 0.1 s. So `GET /v1/server` said `verified: false` after every restart, although Qwen ran on Metal. The check now gets 30 s a try, and a second try when the first gives no answer or fails. It runs behind the API, so a server still starts at once ([TRAPS](docs/TRAPS.md) GPU-1).
+
 ### Behind the scenes
 - The real-model speaker test for live calls passes again. Since 2026-10-09 a live call line is written as `c?` and its speaker follows as a separate label, but the test read the speaker from the line alone, so it failed on every run; CI does not run it, so nobody saw. It now applies each label to its line, feeds the audio in real time as a call does, and fails by name if the helper's last decisions do not come ([TRAPS](docs/TRAPS.md) DZ-2). The app was not affected.
 

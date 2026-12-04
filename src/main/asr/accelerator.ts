@@ -346,9 +346,20 @@ export function llamaServerBin(p: Probe, modelsDir: string, active: Accelerator)
   );
 }
 
-/** Runs `<cmd> --list-devices` for at most 15 s: its stdout, or why it failed. */
+/**
+ * How long the app's own check gives `--list-devices` per try, and how many tries it makes. The
+ * first Metal start of a new launchd job took 21 s on a loaded Mac mini where the same command
+ * from a shell took 0.1 s, and the next run in that job took 2 s: one slow cold start must not
+ * leave a GPU that runs reported as unverified. The check runs behind the API, so its 60 s in all
+ * hold up nothing.
+ */
+export const DEVICE_CHECK_MS = 30_000;
+export const DEVICE_CHECK_TRIES = 2;
+
+/** Runs `<cmd> --list-devices` for at most `timeoutMs`: its stdout, or why it failed. */
 export async function listDevices(
   cmd: readonly string[],
+  timeoutMs = 15_000,
 ): Promise<{ output?: string; error?: string }> {
   try {
     const proc = Bun.spawn([...cmd, "--list-devices"], {
@@ -356,14 +367,21 @@ export async function listDevices(
       stderr: "pipe",
       stdin: "ignore",
     });
+    let late = false;
     // clock: a deadline on a probe process that may hang.
-    const timer = setTimeout(() => proc.kill(), 15_000);
+    const timer = setTimeout(() => {
+      late = true;
+      proc.kill();
+    }, timeoutMs);
     const [output, err, code] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
     clearTimeout(timer);
+    if (late) {
+      return { error: `llama-server --list-devices gave no answer within ${timeoutMs} ms` };
+    }
     if (code !== 0) {
       const last = err.trim().split("\n").at(-1) ?? "";
       return { error: `llama-server --list-devices exited ${code}${last ? `: ${last}` : ""}` };
