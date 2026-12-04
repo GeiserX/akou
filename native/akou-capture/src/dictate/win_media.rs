@@ -47,7 +47,7 @@ impl Smtc {
             let Ok(app) = s.SourceAppUserModelId() else {
                 continue;
             };
-            let app = app.to_string();
+            let app = app.display().to_string();
             let n = out
                 .iter()
                 .filter(|(id, _, _)| id.rsplit_once('#').is_some_and(|(a, _)| a == app))
