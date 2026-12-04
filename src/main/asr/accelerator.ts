@@ -377,8 +377,8 @@ export async function listDevices(
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    // clock: a deadline on a probe process that may hang.
     const late = new Promise<"late">((resolve) => {
+      // clock: a deadline on a probe process that may hang.
       timer = setTimeout(() => resolve("late"), timeoutMs);
     });
     const first = await Promise.race([done, late]);
