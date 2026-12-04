@@ -75,6 +75,8 @@ import {
   type AcceleratorSetting,
   type AcceleratorState,
   confirmAccelerator,
+  DEVICE_CHECK_MS,
+  DEVICE_CHECK_TRIES,
   DRIVER_RETRY_MS,
   detectAccelerator,
   driverNotUp,
@@ -3265,6 +3267,21 @@ export class AkouApp implements ApiApp {
   }
 
   /**
+   * One answer from `bin`'s `--list-devices`: a check that fails or gives no answer is made again,
+   * up to DEVICE_CHECK_TRIES in all, since the first run in a new process can be slow while the
+   * next is quick (a cold Metal start under launchd). The last answer is the one kept.
+   */
+  private async listDevicesOf(bin: string): Promise<{ output?: string; error?: string }> {
+    const run = this.o.accelerator?.run ?? ((b: string) => listDevices([b], DEVICE_CHECK_MS));
+    let answer = await run(bin);
+    for (let i = 1; i < DEVICE_CHECK_TRIES && answer.output === undefined && !this.quitting; i++) {
+      this.log("info", `accelerator check again: ${answer.error}`);
+      answer = await run(bin);
+    }
+    return answer;
+  }
+
+  /**
    * Asks `bin` for its devices and confirms `detected` from the answer, while `shown` is still the
    * state reported. A GPU the setting names whose build lists no device at all is a driver still
    * starting (#456): the CPU runs meanwhile, and the build is asked again after each wait of
@@ -3276,8 +3293,7 @@ export class AkouApp implements ApiApp {
     bin: string,
     tries: number,
   ): void {
-    const run = this.o.accelerator?.run ?? ((b: string) => listDevices([b]));
-    void run(bin).then((answer) => {
+    void this.listDevicesOf(bin).then((answer) => {
       // A newer detection (the setting changed) owns the state now.
       if (this.quitting || this.accel !== shown) return;
       const waits = this.o.accelerator?.retryMs ?? DRIVER_RETRY_MS;

@@ -16,6 +16,8 @@ import {
   availableBuilds,
   chooseAccelerator,
   confirmAccelerator,
+  DEVICE_CHECK_MS,
+  DEVICE_CHECK_TRIES,
   type Device,
   detectAccelerator,
   findDevices,
@@ -533,6 +535,17 @@ describe("detect, then verify with the real binary", () => {
     expect((await listDevices([join(t.dir, "absent", "llama-server")])).error).toBeDefined();
   });
 
+  test("[GPU-1] a binary that hangs is stopped at the deadline, and the error says so", async () => {
+    const dir = join(t.dir, "hang");
+    mkdirSync(dir, { recursive: true });
+    const bin = join(dir, "llama-server.ts");
+    writeFileSync(bin, "await Bun.sleep(60_000);\n");
+    const r = await listDevices([process.execPath, bin], 500);
+    expect(r).toEqual({ error: "llama-server --list-devices gave no answer within 500 ms" });
+    // The app's own check: 30 s a try, two tries, 60 s in all.
+    expect(DEVICE_CHECK_MS * DEVICE_CHECK_TRIES).toBe(60_000);
+  });
+
   test("no binary: the state stays as detected", async () => {
     const s = detectAccelerator("auto", machine("darwin-arm64"));
     expect(await verifyAccelerator(s, null)).toEqual(s);
@@ -905,6 +918,103 @@ describe("GET /v1/server reports the accelerator", () => {
     expect(b.accelerator.device).toBe("NVIDIA GeForce RTX 3060");
     expect(late.asked()).toBe(2);
   });
+
+  /**
+   * A Mac whose llama-server hangs on its first `hangs` runs and then lists its Metal GPU, asked
+   * through the real `listDevices` with a short deadline: a cold Metal start under launchd.
+   */
+  async function coldMetal(hangs: number): Promise<{ r: AppRig; asked: () => number }> {
+    mkdirSync(t.dir, { recursive: true });
+    const n = rigs.length;
+    const count = join(t.dir, `cold-${n}.count`);
+    const bin = join(t.dir, `llama-cold-${n}.ts`);
+    writeFileSync(
+      bin,
+      `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const f = ${JSON.stringify(count)};
+const runs = existsSync(f) ? Number(readFileSync(f, "utf8")) : 0;
+writeFileSync(f, String(runs + 1));
+if (runs < ${hangs}) await Bun.sleep(60_000);
+process.stdout.write(${JSON.stringify(LIST_METAL)});
+`,
+    );
+    let asked = 0;
+    const r = await appRig({
+      accelerator: {
+        probe: machine("darwin-arm64", { env: { AKOU_LLAMA_SERVER: bin } }),
+        run: (b) => {
+          asked++;
+          return listDevices([process.execPath, b], 1_500);
+        },
+      },
+    });
+    rigs.push(r);
+    return { r, asked: () => asked };
+  }
+
+  /** `/v1/server` once the check has written its answer to the log, polled for up to 15 s. */
+  async function settled(r: AppRig) {
+    for (let i = 0; i < 300; i++) {
+      if (r.logs.some((l) => l.msg.startsWith("accelerator metal"))) break;
+      await Bun.sleep(50);
+    }
+    return (await r.api("GET", "/server")).body;
+  }
+
+  test("[GPU-1] a check that gives no answer once is made again, and the GPU is verified", async () => {
+    const { r, asked } = await coldMetal(1);
+    const b = await settled(r);
+    expect(b.gpu).toBe("metal");
+    expect(b.accelerator).toMatchObject({
+      active: "metal",
+      device: "Apple M4 Pro",
+      verified: true,
+    });
+    expect(asked()).toBe(2);
+    expect(
+      r.logs.some((l) =>
+        l.msg.includes(
+          "accelerator check again: llama-server --list-devices gave no answer within 1500 ms",
+        ),
+      ),
+    ).toBe(true);
+  }, 20_000);
+
+  test("[GPU-1] a check that fails once, not by its deadline, is made again too", async () => {
+    let asked = 0;
+    const r = await appRig({
+      accelerator: {
+        probe: machine("darwin-arm64", { env: { AKOU_LLAMA_SERVER: "/opt/llama/llama-server" } }),
+        run: async () =>
+          asked++ === 0
+            ? { error: "llama-server --list-devices exited 134: ggml_metal_init failed" }
+            : { output: LIST_METAL },
+      },
+    });
+    rigs.push(r);
+    const b = await settled(r);
+    expect(b.accelerator).toMatchObject({ active: "metal", verified: true });
+    expect(asked).toBe(2);
+  });
+
+  test("[GPU-1] positive control: a check that never answers stays unverified after two tries, with why", async () => {
+    const { r, asked } = await coldMetal(99);
+    const b = await settled(r);
+    expect(b.accelerator).toMatchObject({ active: "metal", device: null, verified: false });
+    expect(b.accelerator.reason).toContain(
+      "not verified: llama-server --list-devices gave no answer within 1500 ms",
+    );
+    expect(asked()).toBe(2);
+    await Bun.sleep(200);
+    expect(asked()).toBe(2);
+  }, 20_000);
+
+  test("[GPU-1] a check that answers at once is made once", async () => {
+    const { r, asked } = await coldMetal(0);
+    const b = await settled(r);
+    expect(b.accelerator).toMatchObject({ active: "metal", verified: true });
+    expect(asked()).toBe(1);
+  }, 20_000);
 
   test("a changed asr.accelerator applies to the next Qwen job, with no restart", async () => {
     const r = await rig(LIST_UHD770);
