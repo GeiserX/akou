@@ -59,20 +59,17 @@ Docs: https://geiserx.github.io/akou/
 - [Troubleshooting](https://geiserx.github.io/akou/troubleshooting/)
 - [Development](https://geiserx.github.io/akou/development/): build, test, release
 
-## Support this project
+## Useful tools & discounts
 
-Some links below are referral links — using them supports this project at no extra cost to you.
+If you transcribe long recordings or drive akou from the keyboard, these tools and discounts pair well with akou:
 
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first 12+ month plan for new customers (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
-- [Railway](https://railway.com?referralCode=QfZlHJ): $20 credit when you sign up through this link and upgrade to a paid plan, for running self-hosted services with no server to look after.
-- [Vast.ai](https://cloud.vast.ai/?ref_id=452772): GPU cloud by the hour for Whisper and AI transcription workloads.
-- [Raycast](https://raycast.com/?via=sergio-fernandez): 10% off Raycast Pro, a macOS launcher with script commands, handy for running the `akou` command line from the keyboard.
+- **[Vast.ai](https://cloud.vast.ai/?ref_id=452772)** — NVIDIA GPUs by the hour: run akou's `-cuda` [server image](https://geiserx.github.io/akou/server-hardware/) there to clear a backlog of long recordings with the accurate `best` preset, then tear it down.
+- **[Raycast](https://raycast.com/?via=sergio-fernandez)** — a macOS launcher whose script commands run the `akou` command line from the keyboard; **10% off Raycast Pro**.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a Docker-ready Linux VPS for akou's self-hosted [server mode](https://geiserx.github.io/akou/server/); **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
+- **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
+- More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
 
-See all offers and ways to support GeiserX on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
-
-[CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
-
-A star on GitHub helps other people find akou. You can also back the work directly on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+<sub>Some links above may be affiliate links — if you use them, the author may earn a small commission at no extra cost to you, which helps keep akou maintained. Direct support: [GitHub Sponsors](https://github.com/sponsors/geiserx) · [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).</sub>
 
 ## License
 

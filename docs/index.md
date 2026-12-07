@@ -136,9 +136,9 @@ flowchart LR
 - The [FAQ](faq.md) answers the questions people ask first, Granola included.
 - To build it, run the tests or send a fix, read [Development](development.md).
 
-## Support this project
+## Useful tools & discounts
 
-akou is free and open source, maintained by one developer. Ways to back the project — including hosting offers, CashPilot and direct sponsorship — are on [Support this project](support.md).
+Renting a GPU for a backlog of long recordings, a VPS for [server mode](server.md), or Raycast to run akou from the keyboard (10% off Raycast Pro)? See [Tools & Discounts](tools.md).
 
 ## License
 
