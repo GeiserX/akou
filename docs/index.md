@@ -136,6 +136,10 @@ flowchart LR
 - The [FAQ](faq.md) answers the questions people ask first, Granola included.
 - To build it, run the tests or send a fix, read [Development](development.md).
 
+## Support this project
+
+akou is free and open source, maintained by one developer. Ways to back the project — including hosting offers, CashPilot and direct sponsorship — are on [Support this project](support.md).
+
 ## License
 
 akou is released under the [GPL-3.0-or-later](https://github.com/GeiserX/akou/blob/main/LICENSE) license. It is written from scratch and replaces [hark](https://github.com/PhantomYdn/hark), whose capture design it carries over.

@@ -49,6 +49,7 @@ import {
 } from "./rows.ts";
 import { type ConfigReply, changedSettings, type SchemaEntry, shownValue } from "./settings.ts";
 import { inWords, type SettingWords, wordsFor } from "./settings-labels.ts";
+import { openSupportDialog } from "./support-dialog.ts";
 import { VoicesList } from "./voices-page.ts";
 
 /** A page an Advanced row leads to, and what it holds. */
@@ -1571,6 +1572,7 @@ export class SettingsPage {
         ? button("Open Models", () => this.hooks.openModels?.(), "settings-get-models")
         : null,
       h("span", { class: "grow" }),
+      button("Support this project", () => openSupportDialog(), "settings-support"),
       this.sub ? this.openConfigButton() : null,
     );
   }

@@ -2812,6 +2812,34 @@ textarea.fix-line {
 dialog.question {
   max-width: 420px;
 }
+dialog.support-dialog {
+  max-width: 540px;
+  line-height: 1.5;
+}
+.support-dialog .support-intro,
+.support-dialog .support-disclosure,
+.support-dialog .support-more,
+.support-dialog .support-copy {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.support-dialog .support-sub {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.support-dialog .support-list {
+  margin: 6px 0 8px;
+  padding-left: 18px;
+}
+.support-dialog .support-list li {
+  margin: 4px 0;
+}
+.support-dialog .support-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 dialog {
   background: var(--bg);
   color: var(--fg);
