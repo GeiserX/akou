@@ -58,13 +58,13 @@ export function openSupportDialog(): void {
         "li",
         {},
         extLink("Hostinger VPS", "https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB"),
-        ": 20% off your first plan (code ZETQINFOOMAB), for self-hosting akou in server mode.",
+        ": up to 20% off your first plan of 12 months or more (code ZETQINFOOMAB), for self-hosting akou in server mode.",
       ),
       h(
         "li",
         {},
         extLink("Railway", "https://railway.com?referralCode=QfZlHJ"),
-        ": $20 starter credit for running managed services with no server to look after.",
+        ": $20 of credit once you upgrade to a paid plan, for running managed services with no server to look after.",
       ),
       h(
         "li",

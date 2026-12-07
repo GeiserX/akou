@@ -63,8 +63,8 @@ Docs: https://geiserx.github.io/akou/
 
 **Disclosure.** The hosting and GPU links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
 
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): 20% off your first plan (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
-- [Railway](https://railway.com?referralCode=QfZlHJ): $20 starter credit for running self-hosted services with no server to look after.
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first plan of 12 months or more (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
+- [Railway](https://railway.com?referralCode=QfZlHJ): $20 of credit once you upgrade to a paid plan, for running self-hosted services with no server to look after.
 - [Vast.ai](https://cloud.vast.ai/?ref_id=452772): GPU cloud by the hour for Whisper and AI transcription workloads.
 
 See all affiliate offers and ways to support GeiserX on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
