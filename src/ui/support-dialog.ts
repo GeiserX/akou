@@ -57,19 +57,30 @@ export function openSupportDialog(): void {
         "li",
         {},
         extLink("Hostinger VPS", "https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB"),
-        ": up to 20% off your first 12+ month plan (code ZETQINFOOMAB), for self-hosting akou in server mode.",
+        ": up to 20% off your first 12+ month plan for new customers (code ZETQINFOOMAB), for self-hosting akou in server mode.",
       ),
       h(
         "li",
         {},
         extLink("Railway", "https://railway.com?referralCode=QfZlHJ"),
-        ": $20 credit when you upgrade to a paid plan, for running managed services with no server to look after.",
+        ": $20 credit when you sign up through this link and upgrade to a paid plan, for running managed services with no server to look after.",
       ),
       h(
         "li",
         {},
         extLink("Vast.ai", "https://cloud.vast.ai/?ref_id=452772"),
         ": GPU cloud by the hour for Whisper and AI transcription workloads.",
+      ),
+    ),
+    h("h3", { class: "support-sub" }, "On your Mac"),
+    h(
+      "ul",
+      { class: "support-list" },
+      h(
+        "li",
+        {},
+        extLink("Raycast", "https://raycast.com/?via=sergio-fernandez"),
+        ": 10% off Raycast Pro, a launcher with script commands for running the akou command line from the keyboard.",
       ),
     ),
     h(

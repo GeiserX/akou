@@ -63,9 +63,10 @@ Docs: https://geiserx.github.io/akou/
 
 Some links below are referral links — using them supports this project at no extra cost to you.
 
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first 12+ month plan (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
-- [Railway](https://railway.com?referralCode=QfZlHJ): $20 credit when you upgrade to a paid plan, for running self-hosted services with no server to look after.
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first 12+ month plan for new customers (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
+- [Railway](https://railway.com?referralCode=QfZlHJ): $20 credit when you sign up through this link and upgrade to a paid plan, for running self-hosted services with no server to look after.
 - [Vast.ai](https://cloud.vast.ai/?ref_id=452772): GPU cloud by the hour for Whisper and AI transcription workloads.
+- [Raycast](https://raycast.com/?via=sergio-fernandez): 10% off Raycast Pro, a macOS launcher with script commands, handy for running the `akou` command line from the keyboard.
 
 See all offers and ways to support GeiserX on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 
