@@ -1,7 +1,7 @@
 /**
  * Quiet "Support this project" dialog opened from the Settings footer.
- * Uses plain DOM nodes (no innerHTML), normal-size FTC/EU affiliate disclosure before any
- * affiliate links, and opens external URLs with noopener/noreferrer.
+ * Uses plain DOM nodes (no innerHTML), one short normal-size referral note before any
+ * link, and opens external URLs with noopener/noreferrer.
  */
 
 import { closable, closeX, h, openModal } from "./dom.ts";
@@ -44,13 +44,12 @@ export function openSupportDialog(): void {
       { class: "support-intro" },
       "akou is free and open source, built and maintained by one developer.",
     ),
-    h("h3", { class: "support-sub" }, "Hosting and GPU cloud"),
     h(
       "p",
-      { class: "support-disclosure" },
-      h("strong", {}, "Disclosure."),
-      " The links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.",
+      { class: "support-note" },
+      "Some links below are referral links — using them supports this project at no extra cost to you.",
     ),
+    h("h3", { class: "support-sub" }, "Hosting and GPU cloud"),
     h(
       "ul",
       { class: "support-list" },
@@ -58,13 +57,13 @@ export function openSupportDialog(): void {
         "li",
         {},
         extLink("Hostinger VPS", "https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB"),
-        ": up to 20% off your first plan of 12 months or more (code ZETQINFOOMAB), for self-hosting akou in server mode.",
+        ": up to 20% off your first 12+ month plan (code ZETQINFOOMAB), for self-hosting akou in server mode.",
       ),
       h(
         "li",
         {},
         extLink("Railway", "https://railway.com?referralCode=QfZlHJ"),
-        ": $20 of credit once you upgrade to a paid plan, for running managed services with no server to look after.",
+        ": $20 credit when you upgrade to a paid plan, for running managed services with no server to look after.",
       ),
       h(
         "li",
@@ -76,7 +75,7 @@ export function openSupportDialog(): void {
     h(
       "p",
       { class: "support-more" },
-      "See all affiliate offers and ways to support GeiserX on ",
+      "See all offers and ways to support GeiserX on ",
       extLink("geiserx.github.io/referrals", "https://geiserx.github.io/referrals/"),
       ".",
     ),
@@ -93,8 +92,6 @@ export function openSupportDialog(): void {
       { class: "support-copy" },
       "You can also back the work directly on ",
       extLink("GitHub Sponsors", "https://github.com/sponsors/geiserx"),
-      ", ",
-      extLink("Patreon", "https://www.patreon.com/geiser"),
       " or ",
       extLink("Buy Me a Coffee", "https://www.buymeacoffee.com/geiser"),
       ".",

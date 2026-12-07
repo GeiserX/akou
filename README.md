@@ -61,17 +61,17 @@ Docs: https://geiserx.github.io/akou/
 
 ## Support this project
 
-**Disclosure.** The hosting and GPU links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
+Some links below are referral links — using them supports this project at no extra cost to you.
 
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first plan of 12 months or more (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
-- [Railway](https://railway.com?referralCode=QfZlHJ): $20 of credit once you upgrade to a paid plan, for running self-hosted services with no server to look after.
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB): up to 20% off your first 12+ month plan (code `ZETQINFOOMAB`), for a Docker-ready Linux VPS to self-host akou in server mode.
+- [Railway](https://railway.com?referralCode=QfZlHJ): $20 credit when you upgrade to a paid plan, for running self-hosted services with no server to look after.
 - [Vast.ai](https://cloud.vast.ai/?ref_id=452772): GPU cloud by the hour for Whisper and AI transcription workloads.
 
-See all affiliate offers and ways to support GeiserX on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
+See all offers and ways to support GeiserX on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 
 [CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
 
-A star on GitHub helps other people find akou. You can also back the work directly on [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+A star on GitHub helps other people find akou. You can also back the work directly on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
 ## License
 

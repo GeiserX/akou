@@ -2817,7 +2817,7 @@ dialog.support-dialog {
   line-height: 1.5;
 }
 .support-dialog .support-intro,
-.support-dialog .support-disclosure,
+.support-dialog .support-note,
 .support-dialog .support-more,
 .support-dialog .support-copy {
   margin: 8px 0;
