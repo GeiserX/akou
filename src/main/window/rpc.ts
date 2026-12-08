@@ -46,6 +46,7 @@ export interface WindowRpc {
     audio(p: { call: string; part: number }): Promise<{ type: string; base64: string }>;
     status(p: Record<string, never>): Promise<AppStatus>;
     openSettingsPane(p: { pane: SettingsPane }): Promise<boolean>;
+    openExternal(p: { url: string }): Promise<boolean>;
     answerQuit(p: { id: number; go: boolean }): Promise<boolean>;
     recordDictationKeys(p: { on: boolean }): Promise<boolean>;
     watchDictationMic(p: { on: boolean }): Promise<boolean>;
@@ -65,6 +66,8 @@ export function windowRpc(
   answerQuit: (id: number, go: boolean) => void = () => {},
   /** The page's viewport, for the re-fit (TRAPS "A webview left at its old size"). */
   viewport: (v: { width: number; height: number; dpr: number }) => void = () => {},
+  /** Opens an https:// URL in the system browser (desktop webview does not open target=_blank). */
+  openExternal: (url: string) => boolean | Promise<boolean> = () => false,
 ): WindowRpc {
   const follows = new Map<string, () => void>();
   const asks = new Map<string, AbortController>();
@@ -165,6 +168,18 @@ export function windowRpc(
       },
 
       openSettingsPane: async ({ pane }) => openSettings(pane),
+
+      openExternal: async ({ url }) => {
+        if (typeof url !== "string") return false;
+        let parsed: URL;
+        try {
+          parsed = new URL(url);
+        } catch {
+          return false;
+        }
+        if (parsed.protocol !== "https:") return false;
+        return Boolean(await openExternal(parsed.toString()));
+      },
 
       answerQuit: async ({ id, go }) => {
         answerQuit(id, go === true);

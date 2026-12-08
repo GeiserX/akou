@@ -596,6 +596,51 @@ describe("the Settings page", () => {
     },
     UI_TIMEOUT,
   );
+
+  test(
+    "Useful tools is a quiet footer link: referral tools first, Support holds only direct sponsorship, the affiliate note is a small muted caption",
+    async () => {
+      await withRig({}, async (rig) => {
+        const page = await rig.open();
+        await openSettings(page);
+        expect(await page.getAttribute("#settings-tools", "class")).toBe("pg-foot-link");
+        await page.click("#settings-tools");
+        await page.waitForSelector("dialog#tools-dialog[open]");
+        expect(await page.textContent("#tools-title")).toBe("Useful tools");
+        const links = await page.$$eval("#tools-dialog a", (as) =>
+          as.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")]),
+        );
+        expect(links).toEqual([
+          ["Vast.ai", "https://cloud.vast.ai/?ref_id=452772", "noopener noreferrer"],
+          ["Raycast", "https://raycast.com/?via=sergio-fernandez", "noopener noreferrer"],
+          ["GitHub Sponsors", "https://github.com/sponsors/geiserx", "noopener noreferrer"],
+          ["Buy Me a Coffee", "https://www.buymeacoffee.com/geiser", "noopener noreferrer"],
+        ]);
+        const note = await page.$eval("#tools-dialog .tools-note", (e) => {
+          const st = getComputedStyle(e);
+          return { text: e.textContent ?? "", size: Number.parseFloat(st.fontSize) };
+        });
+        expect(note.text).toContain("affiliate links");
+        expect(note.size).toBeLessThan(13);
+        const preventedByLink = await page.evaluate((): boolean | null => {
+          const a = document.querySelector<HTMLAnchorElement>("#tools-dialog a");
+          if (!a) throw new Error("missing link");
+          let prevented: boolean | null = null;
+          const stop = (e: MouseEvent) => {
+            prevented = e.defaultPrevented;
+            e.preventDefault();
+          };
+          document.addEventListener("click", stop, { once: true });
+          a.click();
+          return prevented;
+        });
+        expect(preventedByLink).toBe(false);
+        await page.click("#tools-close");
+        await until(async () => (await page.$("#tools-dialog")) === null, 5000, "the dialog gone");
+      });
+    },
+    UI_TIMEOUT,
+  );
 });
 
 const KEY = "sk-ant-ui-7d31b0";

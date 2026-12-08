@@ -745,3 +745,34 @@ describe("[DK-T4] the tray's Ask about this call", () => {
     UI_TIMEOUT,
   );
 });
+
+describe("Useful tools external links in desktop webview", () => {
+  test(
+    "routes every link click through NativeUi.openExternal instead of target=_blank",
+    async () => {
+      await withDesktop(async (rig) => {
+        rig.shell.show();
+        await until(() => rig.main() !== null, 10_000, "the main window");
+        const main = rig.main() as Page;
+        await main.waitForSelector("#settings-open", { timeout: 10_000 });
+        await main.click("#settings-open");
+        await main.waitForSelector("#settings-tools", { timeout: 10_000 });
+        await main.click("#settings-tools");
+        await main.waitForSelector("dialog#tools-dialog[open]");
+        const count = await main.locator("#tools-dialog a").count();
+        expect(count).toBe(4);
+        for (let i = 0; i < count; i++) {
+          await main.locator("#tools-dialog a").nth(i).click();
+        }
+        await until(() => rig.openedExternals().length === 4, 5_000, "all four links opened");
+        expect(rig.openedExternals()).toEqual([
+          "https://cloud.vast.ai/?ref_id=452772",
+          "https://raycast.com/?via=sergio-fernandez",
+          "https://github.com/sponsors/geiserx",
+          "https://www.buymeacoffee.com/geiser",
+        ]);
+      });
+    },
+    UI_TIMEOUT,
+  );
+});

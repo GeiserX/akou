@@ -123,6 +123,8 @@ export interface Transport {
   ): { close(): void };
   /** Opens the system's privacy pane for a grant; false when this surface cannot. */
   openSettingsPane(pane: SettingsPane): Promise<boolean>;
+  /** Opens an external https:// URL in the OS browser on desktop; absent in browser mode. */
+  openExternal?(url: string): Promise<boolean>;
   /**
    * The dictation helper's own key names while the page records a dictation key
    * (docs/ux/DICTATION.md DC-U3): the webview never sees Fn or Globe on macOS, the helper does.
@@ -240,6 +242,7 @@ export interface AkouRpc {
       audio: { params: { call: string; part: number }; response: { type: string; base64: string } };
       status: { params: Record<string, never>; response: AppStatus };
       openSettingsPane: { params: { pane: SettingsPane }; response: boolean };
+      openExternal: { params: { url: string }; response: boolean };
       /** The page's answer to `askQuit`: true for the confirm button, false for Cancel. */
       answerQuit: { params: { id: number; go: boolean }; response: boolean };
       /**

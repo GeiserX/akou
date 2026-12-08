@@ -49,6 +49,7 @@ import {
 } from "./rows.ts";
 import { type ConfigReply, changedSettings, type SchemaEntry, shownValue } from "./settings.ts";
 import { inWords, type SettingWords, wordsFor } from "./settings-labels.ts";
+import { openToolsDialog } from "./tools-dialog.ts";
 import { VoicesList } from "./voices-page.ts";
 
 /** A page an Advanced row leads to, and what it holds. */
@@ -1571,6 +1572,21 @@ export class SettingsPage {
         ? button("Open Models", () => this.hooks.openModels?.(), "settings-get-models")
         : null,
       h("span", { class: "grow" }),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "pg-foot-link",
+          id: "settings-tools",
+          on: {
+            click: () => {
+              const openExt = this.t.openExternal;
+              openToolsDialog(openExt ? (url) => openExt.call(this.t, url) : undefined);
+            },
+          },
+        },
+        "Useful tools",
+      ),
       this.sub ? this.openConfigButton() : null,
     );
   }

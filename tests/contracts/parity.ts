@@ -780,6 +780,9 @@ export const WINDOW_RPC: Readonly<Record<string, readonly string[] | None>> = {
   openSettingsPane: {
     none: "opens the OS's own privacy or settings pane on this screen; GET and PATCH /config are the settings themselves",
   },
+  openExternal: {
+    none: "opens an https:// link in the OS browser from the desktop webview where target=_blank does not open; a browser follows the anchor directly",
+  },
   answerQuit: ["POST /quit"],
   recordDictationKeys: {
     none: "listens to the keys the user presses while the key field is open; the key itself is a setting, PATCH /config",

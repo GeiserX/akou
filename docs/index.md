@@ -136,6 +136,10 @@ flowchart LR
 - The [FAQ](faq.md) answers the questions people ask first, Granola included.
 - To build it, run the tests or send a fix, read [Development](development.md).
 
+## Useful tools & discounts
+
+Renting a GPU for a backlog of long recordings, a VPS for [server mode](server.md), or Raycast to run akou from the keyboard (10% off Raycast Pro)? See [Tools & Discounts](tools.md).
+
 ## License
 
 akou is released under the [GPL-3.0-or-later](https://github.com/GeiserX/akou/blob/main/LICENSE) license. It is written from scratch and replaces [hark](https://github.com/PhantomYdn/hark), whose capture design it carries over.

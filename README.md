@@ -59,6 +59,18 @@ Docs: https://geiserx.github.io/akou/
 - [Troubleshooting](https://geiserx.github.io/akou/troubleshooting/)
 - [Development](https://geiserx.github.io/akou/development/): build, test, release
 
+## Useful tools & discounts
+
+If you transcribe long recordings or drive akou from the keyboard, these tools and discounts pair well with akou:
+
+- **[Vast.ai](https://cloud.vast.ai/?ref_id=452772)** — NVIDIA GPUs by the hour: run akou's `-cuda` [server image](https://geiserx.github.io/akou/server-hardware/) there to clear a backlog of long recordings with the accurate `best` preset, then tear it down.
+- **[Raycast](https://raycast.com/?via=sergio-fernandez)** — a macOS launcher whose script commands run the `akou` command line from the keyboard; **10% off Raycast Pro**.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a Docker-ready Linux VPS for akou's self-hosted [server mode](https://geiserx.github.io/akou/server/); **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
+- **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
+- More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
+
+<sub>Some links above may be affiliate links — if you use them, the author may earn a small commission at no extra cost to you, which helps keep akou maintained. Direct support: [GitHub Sponsors](https://github.com/sponsors/geiserx) · [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).</sub>
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). akou is written from scratch and replaces [hark](https://github.com/PhantomYdn/hark), whose capture design it carries over in full.

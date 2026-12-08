@@ -84,6 +84,8 @@ export interface DesktopRig extends AppRig {
   exits(): number;
   /** Clicks a tray menu item by its action. */
   tray(action: string): void;
+  /** External URLs opened via NativeUi.openExternal, in order. */
+  openedExternals(): string[];
 }
 
 export interface DesktopRigOptions extends RigOptions {
@@ -122,6 +124,7 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
   let beforeQuit: (e: { cancel(): void }) => void = () => {};
   let exits = 0;
   let trayAction: (action: string) => void = () => {};
+  const openedExternals: string[] = [];
 
   /** A page on a view, with `handlers` answering its requests; `send` pushes a message. */
   const open = (view: "main" | "indicator", handlers: object) => {
@@ -263,7 +266,10 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
     quit: () => {
       exits++;
     },
-    openExternal: () => true,
+    openExternal: (url) => {
+      openedExternals.push(url);
+      return true;
+    },
     onReopen: () => {},
     workAreas: () => [{ x: 0, y: 0, width: 1440, height: 875 }],
   };
@@ -282,6 +288,7 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
   rig.pages = pages;
   rig.exits = () => exits;
   rig.tray = (action) => trayAction(action);
+  rig.openedExternals = () => [...openedExternals];
   rig.quitRequested = () => {
     let cancelled = false;
     beforeQuit({ cancel: () => (cancelled = true) });

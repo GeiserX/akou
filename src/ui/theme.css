@@ -2812,6 +2812,38 @@ textarea.fix-line {
 dialog.question {
   max-width: 420px;
 }
+dialog.tools-dialog {
+  max-width: 500px;
+  line-height: 1.5;
+}
+.tools-dialog .tools-intro,
+.tools-dialog .tools-copy {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.tools-dialog .tools-sub {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tools-dialog .tools-list {
+  margin: 6px 0 8px;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.tools-dialog .tools-list li {
+  margin: 4px 0;
+}
+.tools-dialog .tools-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tools-dialog .tools-note {
+  margin: 14px 0 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
 dialog {
   background: var(--bg);
   color: var(--fg);
@@ -3171,6 +3203,21 @@ p.pop-note {
 .pg-head .grow,
 .pg-foot .grow {
   flex: 1;
+}
+.pg-foot-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.pg-foot-link:hover,
+.pg-foot-link:focus-visible {
+  color: var(--fg);
 }
 .pg-back {
   display: inline-flex;
