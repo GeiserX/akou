@@ -7,19 +7,31 @@
 
 import { closable, closeX, h, openModal } from "./dom.ts";
 
-function extLink(label: string, href: string): HTMLAnchorElement {
+type OpenExternal = (url: string) => Promise<boolean> | boolean;
+
+function extLink(label: string, href: string, openExternal?: OpenExternal): HTMLAnchorElement {
   return h(
     "a",
     {
       class: "tools-link",
       attrs: { href, target: "_blank", rel: "noopener noreferrer" },
+      ...(openExternal
+        ? {
+            on: {
+              click: (e: MouseEvent) => {
+                e.preventDefault();
+                void Promise.resolve(openExternal(href)).catch(() => {});
+              },
+            },
+          }
+        : {}),
     },
     label,
   );
 }
 
 /** Opens the Useful tools dialog as a modal; cleans up on close. */
-export function openToolsDialog(): void {
+export function openToolsDialog(openExternal?: OpenExternal): void {
   const existing = document.getElementById("tools-dialog");
   if (existing instanceof HTMLDialogElement) {
     openModal(existing);
@@ -46,13 +58,13 @@ export function openToolsDialog(): void {
       h(
         "li",
         {},
-        extLink("Vast.ai", "https://cloud.vast.ai/?ref_id=452772"),
+        extLink("Vast.ai", "https://cloud.vast.ai/?ref_id=452772", openExternal),
         ": NVIDIA GPUs by the hour, to run akou's server image with the accurate best preset over a backlog of long recordings.",
       ),
       h(
         "li",
         {},
-        extLink("Raycast", "https://raycast.com/?via=sergio-fernandez"),
+        extLink("Raycast", "https://raycast.com/?via=sergio-fernandez", openExternal),
         ": a launcher whose script commands run the akou command line from the keyboard. 10% off Raycast Pro.",
       ),
     ),
@@ -61,9 +73,9 @@ export function openToolsDialog(): void {
       "p",
       { class: "tools-copy" },
       "You can back akou directly on ",
-      extLink("GitHub Sponsors", "https://github.com/sponsors/geiserx"),
+      extLink("GitHub Sponsors", "https://github.com/sponsors/geiserx", openExternal),
       " or ",
-      extLink("Buy Me a Coffee", "https://www.buymeacoffee.com/geiser"),
+      extLink("Buy Me a Coffee", "https://www.buymeacoffee.com/geiser", openExternal),
       ".",
     ),
     h(

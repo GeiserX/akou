@@ -1578,7 +1578,12 @@ export class SettingsPage {
           type: "button",
           class: "pg-foot-link",
           id: "settings-tools",
-          on: { click: () => openToolsDialog() },
+          on: {
+            click: () => {
+              const openExt = this.t.openExternal;
+              openToolsDialog(openExt ? (url) => openExt.call(this.t, url) : undefined);
+            },
+          },
         },
         "Useful tools",
       ),

@@ -1136,6 +1136,7 @@ export class Shell implements WindowShell {
         (v) => {
           if (!this.measuring) this.refit?.check(v);
         },
+        (url) => this.ui.openExternal(url),
       );
       const frame = placeFrame(this.o.state?.load().window, this.ui.workAreas());
       // The title is never drawn on macOS, but the Window menu, Mission Control and VoiceOver read it.

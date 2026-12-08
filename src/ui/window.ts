@@ -166,6 +166,10 @@ class RpcTransport implements Transport {
     return (await rpc.request.openSettingsPane({ pane })) as boolean;
   }
 
+  async openExternal(url: string): Promise<boolean> {
+    return (await rpc.request.openExternal({ url })) as boolean;
+  }
+
   dictationKeys(fn: (name: string) => void): { close(): void; hearing: Promise<boolean> } {
     keyWatchers.add(fn);
     // An app without the recorder's main side answers nothing; the page still records chords.

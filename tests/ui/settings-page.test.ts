@@ -622,6 +622,19 @@ describe("the Settings page", () => {
         });
         expect(note.text).toContain("affiliate links");
         expect(note.size).toBeLessThan(13);
+        const preventedByLink = await page.evaluate((): boolean | null => {
+          const a = document.querySelector<HTMLAnchorElement>("#tools-dialog a");
+          if (!a) throw new Error("missing link");
+          let prevented: boolean | null = null;
+          const stop = (e: MouseEvent) => {
+            prevented = e.defaultPrevented;
+            e.preventDefault();
+          };
+          document.addEventListener("click", stop, { once: true });
+          a.click();
+          return prevented;
+        });
+        expect(preventedByLink).toBe(false);
         await page.click("#tools-close");
         await until(async () => (await page.$("#tools-dialog")) === null, 5000, "the dialog gone");
       });
