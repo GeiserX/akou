@@ -35,120 +35,111 @@ Rust crates linked into the shipping helper, on any of the macOS, Linux and Wind
 (build-time procedural macros are not linked and are not listed). Each crate's licence text is in
 its source package at the repository given.
 
-  async-broadcast v0.7.2         MIT OR Apache-2.0                  https://github.com/smol-rs/async-broadcast
-  async-channel v2.5.0           Apache-2.0 OR MIT                  https://github.com/smol-rs/async-channel
-  async-executor v1.14.0         Apache-2.0 OR MIT                  https://github.com/smol-rs/async-executor
-  async-io v2.6.0                Apache-2.0 OR MIT                  https://github.com/smol-rs/async-io
-  async-lock v3.4.2              Apache-2.0 OR MIT                  https://github.com/smol-rs/async-lock
-  async-process v2.5.0           Apache-2.0 OR MIT                  https://github.com/smol-rs/async-process
-  async-signal v0.2.14           Apache-2.0 OR MIT                  https://github.com/smol-rs/async-signal
-  async-task v4.7.1              Apache-2.0 OR MIT                  https://github.com/smol-rs/async-task
-  atomic-waker v1.1.2            Apache-2.0 OR MIT                  https://github.com/smol-rs/atomic-waker
-  audio-codec-algorithms v0.8.1  0BSD OR Apache-2.0                 https://github.com/karip/audio-codec-algorithms
-  audioadapter v5.0.0            MIT OR Apache-2.0                  https://github.com/HEnquist/audioadapter-rs
-  audioadapter-buffers v5.2.0    MIT OR Apache-2.0                  https://github.com/HEnquist/audioadapter-buffers-rs
-  audioadapter-sample v5.2.0     MIT OR Apache-2.0                  https://github.com/HEnquist/audioadapter-sample-rs
-  bitflags v2.13.2               MIT OR Apache-2.0                  https://github.com/bitflags/bitflags
-  block2 v0.6.2                  MIT                                https://github.com/madsmtm/objc2
-  blocking v1.7.0                Apache-2.0 OR MIT                  https://github.com/smol-rs/blocking
-  byteorder v1.5.0               Unlicense OR MIT                   https://github.com/BurntSushi/byteorder
-  cfg-if v1.0.5                  MIT OR Apache-2.0                  https://github.com/rust-lang/cfg-if
-  concurrent-queue v2.5.0        Apache-2.0 OR MIT                  https://github.com/smol-rs/concurrent-queue
-  coreaudio-rs v0.14.2           MIT/Apache-2.0                     https://github.com/RustAudio/coreaudio-rs
-  cpal v0.18.2                   Apache-2.0                         https://github.com/RustAudio/cpal
-  crossbeam-utils v0.8.23        MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
-  dasp_sample v0.11.0            MIT OR Apache-2.0                  https://github.com/rustaudio/sample
-  dispatch2 v0.3.1               Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
-  endi v1.1.1                    MIT                                https://github.com/zeenix/endi
-  enumflags2 v0.7.12             MIT OR Apache-2.0                  https://github.com/meithecatte/enumflags2
-  errno v0.3.14                  MIT OR Apache-2.0                  https://github.com/lambda-fairy/rust-errno
-  event-listener v5.4.2          Apache-2.0 OR MIT                  https://github.com/smol-rs/event-listener
-  event-listener-strategy v0.5.4 Apache-2.0 OR MIT                  https://github.com/smol-rs/event-listener-strategy
-  fastrand v2.5.0                Apache-2.0 OR MIT                  https://github.com/smol-rs/fastrand
-  futures v0.3.34                MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-channel v0.3.34        MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-core v0.3.34           MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-executor v0.3.34       MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-io v0.3.34             MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-lite v2.6.1            Apache-2.0 OR MIT                  https://github.com/smol-rs/futures-lite
-  futures-sink v0.3.34           MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-task v0.3.34           MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  futures-util v0.3.34           MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
-  hex v0.4.3                     MIT OR Apache-2.0                  https://github.com/KokaKiwi/rust-hex
-  libc v0.2.191                  MIT OR Apache-2.0                  https://github.com/rust-lang/libc
-  linux-raw-sys v0.12.1          Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  https://github.com/sunfishcode/linux-raw-sys
-  log v0.4.34                    MIT OR Apache-2.0                  https://github.com/rust-lang/log
-  mach2 v0.6.0                   BSD-2-Clause OR MIT OR Apache-2.0  https://github.com/JohnTitor/mach2
-  memchr v2.8.3                  Unlicense OR MIT                   https://github.com/BurntSushi/memchr
-  mio v1.2.3                     MIT                                https://github.com/tokio-rs/mio
-  num-integer v0.1.47            MIT OR Apache-2.0                  https://github.com/rust-num/num-integer
-  num-traits v0.2.19             MIT OR Apache-2.0                  https://github.com/rust-num/num-traits
-  objc2 v0.6.5                   MIT                                https://github.com/madsmtm/objc2
-  objc2-application-services v0.3.2  Zlib OR Apache-2.0 OR MIT      https://github.com/madsmtm/objc2
-  objc2-audio-toolbox v0.3.2     Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
-  objc2-core-audio v0.3.2        Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
-  objc2-core-audio-types v0.3.2  Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
-  objc2-core-foundation v0.3.2   Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
-  objc2-core-graphics v0.3.2     Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
-  objc2-encode v4.1.0            MIT                                https://github.com/madsmtm/objc2
-  objc2-foundation v0.3.2        MIT                                https://github.com/madsmtm/objc2
-  ogg v0.9.2                     BSD-3-Clause                       https://github.com/RustAudio/ogg
-  once_cell v1.21.4              MIT OR Apache-2.0                  https://github.com/matklad/once_cell
-  opus v0.4.0                    MIT/Apache-2.0                     https://github.com/SpaceManiac/opus-rs
-  opusic-sys v0.7.5              BSD-3-Clause                       https://github.com/DoumanAsh/opusic-sys
-  ordered-stream v0.2.0          MIT OR Apache-2.0                  https://github.com/danieldg/ordered-stream
-  parking v2.2.1                 Apache-2.0 OR MIT                  https://github.com/smol-rs/parking
-  pin-project-lite v0.2.17       Apache-2.0 OR MIT                  https://github.com/taiki-e/pin-project-lite
-  piper v0.2.5                   MIT OR Apache-2.0                  https://github.com/smol-rs/piper
-  polling v3.11.0                Apache-2.0 OR MIT                  https://github.com/smol-rs/polling
-  proc-macro2 v1.0.107           MIT OR Apache-2.0                  https://github.com/dtolnay/proc-macro2
-  pulseaudio v0.3.2              MIT                                https://github.com/colinmarc/pulseaudio-rs
-  quote v1.0.47                  MIT OR Apache-2.0                  https://github.com/dtolnay/quote
-  rubato v5.1.0                  MIT OR Apache-2.0                  https://github.com/HEnquist/rubato
-  rustix v1.1.5                  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  https://github.com/bytecodealliance/rustix
-  serde v1.0.229                 MIT OR Apache-2.0                  https://github.com/serde-rs/serde
-  serde_core v1.0.229            MIT OR Apache-2.0                  https://github.com/serde-rs/serde
-  signal-hook-registry v1.4.8    MIT OR Apache-2.0                  https://github.com/vorner/signal-hook
-  slab v0.4.12                   MIT                                https://github.com/tokio-rs/slab
-  syn v3.0.6                     MIT OR Apache-2.0                  https://github.com/dtolnay/syn
-  thiserror v1.0.69              MIT OR Apache-2.0                  https://github.com/dtolnay/thiserror
-  thiserror v2.0.21              MIT OR Apache-2.0                  https://github.com/dtolnay/thiserror
-  tracing v0.1.44                MIT                                https://github.com/tokio-rs/tracing
-  tracing-core v0.1.36           MIT                                https://github.com/tokio-rs/tracing
-  unicode-ident v1.0.26          (MIT OR Apache-2.0) AND Unicode-3.0  https://github.com/dtolnay/unicode-ident
-  uuid v1.26.1                   Apache-2.0 OR MIT                  https://github.com/uuid-rs/uuid
-  wasapi v0.28.0                 MIT                                https://github.com/HEnquist/wasapi-rs
-  windowfunctions v0.1.1         MIT                                https://github.com/HEnquist/windowfunctions-rs
-  windows v0.62.2                MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows v0.101.0               MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-collections v0.3.2     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-collections v0.101.0   MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-core v0.62.2           MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-core v0.101.0          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-future v0.3.2          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-future v0.101.0        MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-link v0.2.1            MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-link v0.101.0          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-numerics v0.3.1        MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-numerics v0.101.0      MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-reference v0.101.0     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-result v0.4.1          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-result v0.101.0        MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-strings v0.5.1         MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-strings v0.101.0       MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-threading v0.2.1       MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-threading v0.101.0     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  windows-time v0.101.0          MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
-  winnow v1.0.4                  MIT                                https://github.com/winnow-rs/winnow
-  zbus v5.19.0                   MIT                                https://github.com/z-galaxy/zbus
-  zbus_names v4.3.4              MIT                                https://github.com/z-galaxy/zbus
-  zcheapstr v1.1.0               MIT                                https://github.com/z-galaxy/zcheapstr
-  zvariant v5.15.0               MIT                                https://github.com/z-galaxy/zbus
-  zvariant_utils v4.2.0          MIT                                https://github.com/z-galaxy/zbus
+  async-broadcast             MIT OR Apache-2.0                  https://github.com/smol-rs/async-broadcast
+  async-channel               Apache-2.0 OR MIT                  https://github.com/smol-rs/async-channel
+  async-executor              Apache-2.0 OR MIT                  https://github.com/smol-rs/async-executor
+  async-io                    Apache-2.0 OR MIT                  https://github.com/smol-rs/async-io
+  async-lock                  Apache-2.0 OR MIT                  https://github.com/smol-rs/async-lock
+  async-process               Apache-2.0 OR MIT                  https://github.com/smol-rs/async-process
+  async-signal                Apache-2.0 OR MIT                  https://github.com/smol-rs/async-signal
+  async-task                  Apache-2.0 OR MIT                  https://github.com/smol-rs/async-task
+  atomic-waker                Apache-2.0 OR MIT                  https://github.com/smol-rs/atomic-waker
+  audio-codec-algorithms      0BSD OR Apache-2.0                 https://github.com/karip/audio-codec-algorithms
+  audioadapter                MIT OR Apache-2.0                  https://github.com/HEnquist/audioadapter-rs
+  audioadapter-buffers        MIT OR Apache-2.0                  https://github.com/HEnquist/audioadapter-buffers-rs
+  audioadapter-sample         MIT OR Apache-2.0                  https://github.com/HEnquist/audioadapter-sample-rs
+  bitflags                    MIT OR Apache-2.0                  https://github.com/bitflags/bitflags
+  block2                      MIT                                https://github.com/madsmtm/objc2
+  blocking                    Apache-2.0 OR MIT                  https://github.com/smol-rs/blocking
+  byteorder                   Unlicense OR MIT                   https://github.com/BurntSushi/byteorder
+  cfg-if                      MIT OR Apache-2.0                  https://github.com/rust-lang/cfg-if
+  concurrent-queue            Apache-2.0 OR MIT                  https://github.com/smol-rs/concurrent-queue
+  coreaudio-rs                MIT/Apache-2.0                     https://github.com/RustAudio/coreaudio-rs
+  cpal                        Apache-2.0                         https://github.com/RustAudio/cpal
+  crossbeam-utils             MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
+  dasp_sample                 MIT OR Apache-2.0                  https://github.com/rustaudio/sample
+  dispatch2                   Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  endi                        MIT                                https://github.com/zeenix/endi
+  enumflags2                  MIT OR Apache-2.0                  https://github.com/meithecatte/enumflags2
+  errno                       MIT OR Apache-2.0                  https://github.com/lambda-fairy/rust-errno
+  event-listener              Apache-2.0 OR MIT                  https://github.com/smol-rs/event-listener
+  event-listener-strategy     Apache-2.0 OR MIT                  https://github.com/smol-rs/event-listener-strategy
+  fastrand                    Apache-2.0 OR MIT                  https://github.com/smol-rs/fastrand
+  futures                     MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-channel             MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-core                MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-executor            MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-io                  MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-lite                Apache-2.0 OR MIT                  https://github.com/smol-rs/futures-lite
+  futures-sink                MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-task                MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  futures-util                MIT OR Apache-2.0                  https://github.com/rust-lang/futures-rs
+  hex                         MIT OR Apache-2.0                  https://github.com/KokaKiwi/rust-hex
+  libc                        MIT OR Apache-2.0                  https://github.com/rust-lang/libc
+  linux-raw-sys               Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  https://github.com/sunfishcode/linux-raw-sys
+  log                         MIT OR Apache-2.0                  https://github.com/rust-lang/log
+  mach2                       BSD-2-Clause OR MIT OR Apache-2.0  https://github.com/JohnTitor/mach2
+  memchr                      Unlicense OR MIT                   https://github.com/BurntSushi/memchr
+  mio                         MIT                                https://github.com/tokio-rs/mio
+  num-integer                 MIT OR Apache-2.0                  https://github.com/rust-num/num-integer
+  num-traits                  MIT OR Apache-2.0                  https://github.com/rust-num/num-traits
+  objc2                       MIT                                https://github.com/madsmtm/objc2
+  objc2-application-services  Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  objc2-audio-toolbox         Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  objc2-core-audio            Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  objc2-core-audio-types      Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  objc2-core-foundation       Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  objc2-core-graphics         Zlib OR Apache-2.0 OR MIT          https://github.com/madsmtm/objc2
+  objc2-encode                MIT                                https://github.com/madsmtm/objc2
+  objc2-foundation            MIT                                https://github.com/madsmtm/objc2
+  ogg                         BSD-3-Clause                       https://github.com/RustAudio/ogg
+  once_cell                   MIT OR Apache-2.0                  https://github.com/matklad/once_cell
+  opus                        MIT/Apache-2.0                     https://github.com/SpaceManiac/opus-rs
+  opusic-sys                  BSD-3-Clause                       https://github.com/DoumanAsh/opusic-sys
+  ordered-stream              MIT OR Apache-2.0                  https://github.com/danieldg/ordered-stream
+  parking                     Apache-2.0 OR MIT                  https://github.com/smol-rs/parking
+  pin-project-lite            Apache-2.0 OR MIT                  https://github.com/taiki-e/pin-project-lite
+  piper                       MIT OR Apache-2.0                  https://github.com/smol-rs/piper
+  polling                     Apache-2.0 OR MIT                  https://github.com/smol-rs/polling
+  proc-macro2                 MIT OR Apache-2.0                  https://github.com/dtolnay/proc-macro2
+  pulseaudio                  MIT                                https://github.com/colinmarc/pulseaudio-rs
+  quote                       MIT OR Apache-2.0                  https://github.com/dtolnay/quote
+  rubato                      MIT OR Apache-2.0                  https://github.com/HEnquist/rubato
+  rustix                      Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  https://github.com/bytecodealliance/rustix
+  serde                       MIT OR Apache-2.0                  https://github.com/serde-rs/serde
+  serde_core                  MIT OR Apache-2.0                  https://github.com/serde-rs/serde
+  signal-hook-registry        MIT OR Apache-2.0                  https://github.com/vorner/signal-hook
+  slab                        MIT                                https://github.com/tokio-rs/slab
+  syn                         MIT OR Apache-2.0                  https://github.com/dtolnay/syn
+  thiserror                   MIT OR Apache-2.0                  https://github.com/dtolnay/thiserror
+  tracing                     MIT                                https://github.com/tokio-rs/tracing
+  tracing-core                MIT                                https://github.com/tokio-rs/tracing
+  unicode-ident               (MIT OR Apache-2.0) AND Unicode-3.0  https://github.com/dtolnay/unicode-ident
+  uuid                        Apache-2.0 OR MIT                  https://github.com/uuid-rs/uuid
+  wasapi                      MIT                                https://github.com/HEnquist/wasapi-rs
+  windowfunctions             MIT                                https://github.com/HEnquist/windowfunctions-rs
+  windows                     MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-collections         MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-core                MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-future              MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-link                MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-numerics            MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-reference           MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-result              MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-strings             MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-threading           MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  windows-time                MIT OR Apache-2.0                  https://github.com/microsoft/windows-rs
+  winnow                      MIT                                https://github.com/winnow-rs/winnow
+  zbus                        MIT                                https://github.com/z-galaxy/zbus
+  zbus_names                  MIT                                https://github.com/z-galaxy/zbus
+  zcheapstr                   MIT                                https://github.com/z-galaxy/zcheapstr
+  zvariant                    MIT                                https://github.com/z-galaxy/zbus
+  zvariant_utils              MIT                                https://github.com/z-galaxy/zbus
 
 Regenerate this list with, in native/akou-capture, for each shipping target triple:
   cargo tree --locked --target <triple> -e normal,no-proc-macro --prefix none --format "{p}|{l}|{r}"
-A test (native/akou-capture/tests/notice.rs) fails when a linked crate is missing here.
+Drop the version from each line: the list names crates, so a version bump needs no edit here.
+A test (native/akou-capture/tests/notice.rs) fails when a linked crate's name is missing here.
 
 Diarization helper (native/akou-diarize)
 ----------------------------------------
@@ -174,82 +165,83 @@ Rust crates linked into the shipping diarization helper, on any of the macOS, Li
 targets (build-time procedural macros are not linked and are not listed). Each crate's licence text
 is in its source package at the repository given.
 
-  ahash v0.8.12                             MIT OR Apache-2.0                  https://github.com/tkaitchuck/ahash
-  aho-corasick v1.1.5                       Unlicense OR MIT                   https://github.com/BurntSushi/aho-corasick
-  base64 v0.13.1                            MIT/Apache-2.0                     https://github.com/marshallpierce/rust-base64
-  bitflags v2.13.2                          MIT OR Apache-2.0                  https://github.com/bitflags/bitflags
-  castaway v0.2.4                           MIT                                https://github.com/sagebind/castaway
-  cfg-if v1.0.5                             MIT OR Apache-2.0                  https://github.com/rust-lang/cfg-if
-  compact_str v0.9.1                        MIT                                https://github.com/ParkMyCar/compact_str
-  crossbeam-deque v0.8.8                    MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
-  crossbeam-epoch v0.9.21                   MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
-  crossbeam-utils v0.8.23                   MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
-  daachorse v3.0.3                          MIT OR Apache-2.0                  https://github.com/daac-tools/daachorse
-  dary_heap v0.3.9                          MIT OR Apache-2.0                  https://github.com/hanmertens/dary_heap
-  derive_builder v0.20.2                    MIT OR Apache-2.0                  https://github.com/colin-kiegel/rust-derive-builder
-  either v1.18.0                            MIT OR Apache-2.0                  https://github.com/rayon-rs/either
-  esaxx-rs v0.1.10                          Apache-2.0                         https://github.com/Narsil/esaxx-rs
-  eyre v0.6.14                              MIT OR Apache-2.0                  https://github.com/eyre-rs/eyre
-  getrandom v0.3.4                          MIT OR Apache-2.0                  https://github.com/rust-random/getrandom
-  hound v3.5.1                              Apache-2.0                         https://github.com/ruuda/hound
-  indenter v0.3.4                           MIT OR Apache-2.0                  https://github.com/yaahc/indenter
-  itertools v0.14.0                         MIT OR Apache-2.0                  https://github.com/rust-itertools/itertools
-  itoa v1.0.18                              MIT OR Apache-2.0                  https://github.com/dtolnay/itoa
-  libc v0.2.191                             MIT OR Apache-2.0                  https://github.com/rust-lang/libc
-  log v0.4.34                               MIT OR Apache-2.0                  https://github.com/rust-lang/log
-  macro_rules_attribute v0.2.3              Apache-2.0 OR MIT OR Zlib          https://github.com/danielhenrymantilla/macro_rules_attribute-rs
-  matrixmultiply v0.3.11                    MIT/Apache-2.0                     https://github.com/bluss/matrixmultiply/
-  memchr v2.8.3                             Unlicense OR MIT                   https://github.com/BurntSushi/memchr
-  minimal-lexical v0.2.1                    MIT/Apache-2.0                     https://github.com/Alexhuszagh/minimal-lexical
-  monostate v0.1.18                         MIT OR Apache-2.0                  https://github.com/dtolnay/monostate
-  ndarray v0.17.2                           MIT OR Apache-2.0                  https://github.com/rust-ndarray/ndarray
-  nom v7.1.3                                MIT                                https://github.com/Geal/nom
-  num-complex v0.4.6                        MIT OR Apache-2.0                  https://github.com/rust-num/num-complex
-  num-integer v0.1.47                       MIT OR Apache-2.0                  https://github.com/rust-num/num-integer
-  num-traits v0.2.19                        MIT OR Apache-2.0                  https://github.com/rust-num/num-traits
-  once_cell v1.21.4                         MIT OR Apache-2.0                  https://github.com/matklad/once_cell
-  onig v6.5.3                               MIT                                https://github.com/iwillspeak/rust-onig
-  onig_sys v69.9.3                          MIT                                https://github.com/rust-onig/rust-onig
-  ort v2.0.0-rc.13                          MIT OR Apache-2.0                  https://github.com/pykeio/ort
-  ort-sys v2.0.0-rc.13                      MIT OR Apache-2.0                  https://github.com/pykeio/ort
-  parakeet-rs v0.4.0                        MIT OR Apache-2.0                  https://github.com/altunenes/parakeet-rs
-  pin-project-lite v0.2.17                  Apache-2.0 OR MIT                  https://github.com/taiki-e/pin-project-lite
-  ppv-lite86 v0.2.21                        MIT OR Apache-2.0                  https://github.com/cryptocorrosion/cryptocorrosion
-  primal-check v0.3.4                       MIT OR Apache-2.0                  https://github.com/huonw/primal
-  rand v0.9.5                               MIT OR Apache-2.0                  https://github.com/rust-random/rand
-  rand_chacha v0.9.0                        MIT OR Apache-2.0                  https://github.com/rust-random/rand
-  rand_core v0.9.5                          MIT OR Apache-2.0                  https://github.com/rust-random/rand
-  rawpointer v0.2.1                         MIT/Apache-2.0                     https://github.com/bluss/rawpointer/
-  rayon v1.12.0                             MIT OR Apache-2.0                  https://github.com/rayon-rs/rayon
-  rayon-cond v0.4.0                         Apache-2.0/MIT                     https://github.com/cuviper/rayon-cond
-  rayon-core v1.13.0                        MIT OR Apache-2.0                  https://github.com/rayon-rs/rayon
-  realfft v3.5.0                            MIT                                https://github.com/HEnquist/realfft
-  regex v1.13.1                             MIT OR Apache-2.0                  https://github.com/rust-lang/regex
-  regex-automata v0.4.18                    MIT OR Apache-2.0                  https://github.com/rust-lang/regex
-  regex-syntax v0.8.11                      MIT OR Apache-2.0                  https://github.com/rust-lang/regex
-  rustfft v6.4.1                            MIT OR Apache-2.0                  https://github.com/ejmahler/RustFFT
-  ryu v1.0.23                               Apache-2.0 OR BSL-1.0              https://github.com/dtolnay/ryu
-  serde v1.0.229                            MIT OR Apache-2.0                  https://github.com/serde-rs/serde
-  serde_core v1.0.229                       MIT OR Apache-2.0                  https://github.com/serde-rs/serde
-  serde_json v1.0.157                       MIT OR Apache-2.0                  https://github.com/serde-rs/json
-  smallvec v1.16.1                          MIT OR Apache-2.0                  https://github.com/servo/rust-smallvec
-  spm_precompiled v0.1.4                    Apache-2.0                         https://github.com/huggingface/spm_precompiled
-  static_assertions v1.1.0                  MIT OR Apache-2.0                  https://github.com/nvzqz/static-assertions-rs
-  strength_reduce v0.2.4                    MIT OR Apache-2.0                  http://github.com/ejmahler/strength_reduce
-  thiserror v2.0.21                         MIT OR Apache-2.0                  https://github.com/dtolnay/thiserror
-  tokenizers v0.23.2                        Apache-2.0                         https://github.com/huggingface/tokenizers
-  tracing v0.1.44                           MIT                                https://github.com/tokio-rs/tracing
-  tracing-core v0.1.36                      MIT                                https://github.com/tokio-rs/tracing
-  transpose v0.2.3                          MIT OR Apache-2.0                  https://github.com/ejmahler/transpose
-  unicode-normalization-alignments v0.1.12  MIT/Apache-2.0                     https://github.com/n1t0/unicode-normalization
-  unicode-segmentation v1.13.3              MIT OR Apache-2.0                  https://github.com/unicode-rs/unicode-segmentation
-  unicode_categories v0.1.1                 MIT OR Apache-2.0                  https://github.com/swgillespie/unicode-categories
-  zerocopy v0.8.58                          BSD-2-Clause OR Apache-2.0 OR MIT  https://github.com/google/zerocopy
-  zmij v1.0.23                              MIT                                https://github.com/dtolnay/zmij
+  ahash                             MIT OR Apache-2.0                  https://github.com/tkaitchuck/ahash
+  aho-corasick                      Unlicense OR MIT                   https://github.com/BurntSushi/aho-corasick
+  base64                            MIT/Apache-2.0                     https://github.com/marshallpierce/rust-base64
+  bitflags                          MIT OR Apache-2.0                  https://github.com/bitflags/bitflags
+  castaway                          MIT                                https://github.com/sagebind/castaway
+  cfg-if                            MIT OR Apache-2.0                  https://github.com/rust-lang/cfg-if
+  compact_str                       MIT                                https://github.com/ParkMyCar/compact_str
+  crossbeam-deque                   MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
+  crossbeam-epoch                   MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
+  crossbeam-utils                   MIT OR Apache-2.0                  https://github.com/crossbeam-rs/crossbeam
+  daachorse                         MIT OR Apache-2.0                  https://github.com/daac-tools/daachorse
+  dary_heap                         MIT OR Apache-2.0                  https://github.com/hanmertens/dary_heap
+  derive_builder                    MIT OR Apache-2.0                  https://github.com/colin-kiegel/rust-derive-builder
+  either                            MIT OR Apache-2.0                  https://github.com/rayon-rs/either
+  esaxx-rs                          Apache-2.0                         https://github.com/Narsil/esaxx-rs
+  eyre                              MIT OR Apache-2.0                  https://github.com/eyre-rs/eyre
+  getrandom                         MIT OR Apache-2.0                  https://github.com/rust-random/getrandom
+  hound                             Apache-2.0                         https://github.com/ruuda/hound
+  indenter                          MIT OR Apache-2.0                  https://github.com/yaahc/indenter
+  itertools                         MIT OR Apache-2.0                  https://github.com/rust-itertools/itertools
+  itoa                              MIT OR Apache-2.0                  https://github.com/dtolnay/itoa
+  libc                              MIT OR Apache-2.0                  https://github.com/rust-lang/libc
+  log                               MIT OR Apache-2.0                  https://github.com/rust-lang/log
+  macro_rules_attribute             Apache-2.0 OR MIT OR Zlib          https://github.com/danielhenrymantilla/macro_rules_attribute-rs
+  matrixmultiply                    MIT/Apache-2.0                     https://github.com/bluss/matrixmultiply/
+  memchr                            Unlicense OR MIT                   https://github.com/BurntSushi/memchr
+  minimal-lexical                   MIT/Apache-2.0                     https://github.com/Alexhuszagh/minimal-lexical
+  monostate                         MIT OR Apache-2.0                  https://github.com/dtolnay/monostate
+  ndarray                           MIT OR Apache-2.0                  https://github.com/rust-ndarray/ndarray
+  nom                               MIT                                https://github.com/Geal/nom
+  num-complex                       MIT OR Apache-2.0                  https://github.com/rust-num/num-complex
+  num-integer                       MIT OR Apache-2.0                  https://github.com/rust-num/num-integer
+  num-traits                        MIT OR Apache-2.0                  https://github.com/rust-num/num-traits
+  once_cell                         MIT OR Apache-2.0                  https://github.com/matklad/once_cell
+  onig                              MIT                                https://github.com/iwillspeak/rust-onig
+  onig_sys                          MIT                                https://github.com/rust-onig/rust-onig
+  ort                               MIT OR Apache-2.0                  https://github.com/pykeio/ort
+  ort-sys                           MIT OR Apache-2.0                  https://github.com/pykeio/ort
+  parakeet-rs                       MIT OR Apache-2.0                  https://github.com/altunenes/parakeet-rs
+  pin-project-lite                  Apache-2.0 OR MIT                  https://github.com/taiki-e/pin-project-lite
+  ppv-lite86                        MIT OR Apache-2.0                  https://github.com/cryptocorrosion/cryptocorrosion
+  primal-check                      MIT OR Apache-2.0                  https://github.com/huonw/primal
+  rand                              MIT OR Apache-2.0                  https://github.com/rust-random/rand
+  rand_chacha                       MIT OR Apache-2.0                  https://github.com/rust-random/rand
+  rand_core                         MIT OR Apache-2.0                  https://github.com/rust-random/rand
+  rawpointer                        MIT/Apache-2.0                     https://github.com/bluss/rawpointer/
+  rayon                             MIT OR Apache-2.0                  https://github.com/rayon-rs/rayon
+  rayon-cond                        Apache-2.0/MIT                     https://github.com/cuviper/rayon-cond
+  rayon-core                        MIT OR Apache-2.0                  https://github.com/rayon-rs/rayon
+  realfft                           MIT                                https://github.com/HEnquist/realfft
+  regex                             MIT OR Apache-2.0                  https://github.com/rust-lang/regex
+  regex-automata                    MIT OR Apache-2.0                  https://github.com/rust-lang/regex
+  regex-syntax                      MIT OR Apache-2.0                  https://github.com/rust-lang/regex
+  rustfft                           MIT OR Apache-2.0                  https://github.com/ejmahler/RustFFT
+  ryu                               Apache-2.0 OR BSL-1.0              https://github.com/dtolnay/ryu
+  serde                             MIT OR Apache-2.0                  https://github.com/serde-rs/serde
+  serde_core                        MIT OR Apache-2.0                  https://github.com/serde-rs/serde
+  serde_json                        MIT OR Apache-2.0                  https://github.com/serde-rs/json
+  smallvec                          MIT OR Apache-2.0                  https://github.com/servo/rust-smallvec
+  spm_precompiled                   Apache-2.0                         https://github.com/huggingface/spm_precompiled
+  static_assertions                 MIT OR Apache-2.0                  https://github.com/nvzqz/static-assertions-rs
+  strength_reduce                   MIT OR Apache-2.0                  http://github.com/ejmahler/strength_reduce
+  thiserror                         MIT OR Apache-2.0                  https://github.com/dtolnay/thiserror
+  tokenizers                        Apache-2.0                         https://github.com/huggingface/tokenizers
+  tracing                           MIT                                https://github.com/tokio-rs/tracing
+  tracing-core                      MIT                                https://github.com/tokio-rs/tracing
+  transpose                         MIT OR Apache-2.0                  https://github.com/ejmahler/transpose
+  unicode-normalization-alignments  MIT/Apache-2.0                     https://github.com/n1t0/unicode-normalization
+  unicode-segmentation              MIT OR Apache-2.0                  https://github.com/unicode-rs/unicode-segmentation
+  unicode_categories                MIT OR Apache-2.0                  https://github.com/swgillespie/unicode-categories
+  zerocopy                          BSD-2-Clause OR Apache-2.0 OR MIT  https://github.com/google/zerocopy
+  zmij                              MIT                                https://github.com/dtolnay/zmij
 
 Regenerate this list with, in native/akou-diarize, for each shipping target triple:
   cargo tree --locked --target <triple> -e normal,no-proc-macro --prefix none --format "{p}|{l}|{r}"
-A test (native/akou-diarize/tests/notice.rs) fails when a linked crate is missing here.
+Drop the version from each line: the list names crates, so a version bump needs no edit here.
+A test (native/akou-diarize/tests/notice.rs) fails when a linked crate's name is missing here.
 
 App (src/main)
 --------------
