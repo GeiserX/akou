@@ -216,6 +216,8 @@ describe("the cloud engine's failures", () => {
     const err = await new CloudEngine(spec(), fast).decode(unit()).catch((e) => e);
     expect(err).not.toBeInstanceOf(CloudUnavailable);
     expect((err as { fatal?: boolean }).fatal).toBeUndefined();
+    // At the split floor the pass throws this instead of skipping the piece.
+    expect((err as { atFloor?: Error }).atFloor).toBeInstanceOf(CloudUnavailable);
   });
 
   test("no answer within the budget is tried again, then fatal", async () => {
