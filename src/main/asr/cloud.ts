@@ -19,7 +19,8 @@
  * - **Failures.** No answer, a timeout, 429 or 5xx are tried once more after `CLOUD_RETRY_MS`; a
  *   second failure, or any other refusal but 413, is `cloud_unavailable` and `fatal`, so the job
  *   pass stops at once instead of halving every unit (`decodeUnit`). 413 (too large) is a refusal
- *   of this unit only, which the pass halves. The job then falls back to this machine's own engine
+ *   of this unit only, which the pass halves; a piece still refused at the split floor is
+ *   `cloud_unavailable` too. The job then falls back to this machine's own engine
  *   when `asr.cloud.fallback` is `local` (`runJobInWorker`).
  *
  * The key is never part of a message, an error or a log line.
@@ -312,8 +313,14 @@ export class CloudEngine implements FinalEngine {
         .slice(0, BODY_CHARS)
         .replace(/\s+/g, " ");
       why = `HTTP ${r.status}${said ? `: ${said}` : ""}`;
-      // Too large: this unit only, which the pass halves.
-      if (r.status === 413) throw new Error(`${this.id} refused the unit as too large (${why})`);
+      // Too large: this unit only, which the pass halves. A piece too short to halve that is still
+      // refused is the cloud failing (`atFloor`), so the job falls back or fails, never skips it.
+      if (r.status === 413) {
+        const msg = `${this.id} refused the unit as too large (${why})`;
+        throw Object.assign(new Error(msg), {
+          atFloor: new CloudUnavailable(`the cloud model at ${host(this.spec.url)} failed: ${msg}`),
+        });
+      }
       if (r.status !== 429 && r.status < 500) break;
     }
     throw new CloudUnavailable(`the cloud model at ${host(this.spec.url)} failed: ${why}`);

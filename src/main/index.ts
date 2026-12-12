@@ -2399,6 +2399,9 @@ export class AkouApp implements ApiApp {
         if (!this.secretsInFile.has(k)) delete next[k];
         continue;
       }
+      // Recorded before the write: a store can write a value and then refuse it on the read back,
+      // so the key that failed is put back with the ones before it.
+      done.push({ k, was: this.secretValues.get(k), inFile: this.secretsInFile.has(k) });
       try {
         if (v) await store.set(k, v);
         else await store.remove(k);
@@ -2418,7 +2421,6 @@ export class AkouApp implements ApiApp {
         }
         throw new HttpError(500, "keychain", errors.join("; "), { errors });
       }
-      done.push({ k, was: this.secretValues.get(k), inFile: this.secretsInFile.has(k) });
       delete next[k];
       this.secretsInFile.delete(k);
       if (v) this.secretValues.set(k, v);
@@ -4174,10 +4176,12 @@ export class AkouApp implements ApiApp {
       catalog: () =>
         this.o.modelRegistry ??
         MODELS.filter((m) => (m.platforms as readonly string[]).includes(hostPlatform())),
-      requires: (id) => {
+      requires: (id, held) => {
         // A cloud job falls back to this machine's Parakeet unless its owner chose `error`: then
-        // its files are admitted, fetched and kept like any job's.
-        if (id === CLOUD_ENGINE) return cloudRequires(s());
+        // its files are admitted, fetched and kept like any job's. One already queued or running
+        // keeps them whatever the setting says now: its Worker read the fallback at its start.
+        if (id === CLOUD_ENGINE)
+          return cloudRequires(held ? { "asr.cloud.fallback": "local" } : s());
         if (!this.runsOnLlama(id)) return [];
         const build = this.llamaPlan().build;
         return build ? [build.id] : [];

@@ -920,7 +920,7 @@ export async function runFinalPass(
  *
  * A span the engine refuses is halved while longer than `minSplitSeconds`, and the halves are
  * joined (`joinHalves`); only the smallest refused piece is skipped, reported to `skip` and decoded
- * as an empty hypothesis. An error marked `fatal` (the engine is down: Qwen's llama-server failed
+ * as an empty hypothesis, unless its error names an `atFloor` error, which is thrown instead. An error marked `fatal` (the engine is down: Qwen's llama-server failed
  * twice) ends the caller's pass instead of costing one span, so a job never comes back done with its
  * text missing.
  */
@@ -963,6 +963,9 @@ export async function decodeUnit(
       const y = await decodeUnit(engine, unit, samples, mid, to, o, skip);
       return joinHalves(x, y);
     }
+    // The engine's own failure for a piece it refuses even at the floor (the cloud's 413).
+    const floor = (err as { atFloor?: Error }).atFloor;
+    if (floor) throw floor;
     skip(from, to, (err as Error).message);
     return { engine: engine.id, text: "", words: [], ms: 0 };
   }

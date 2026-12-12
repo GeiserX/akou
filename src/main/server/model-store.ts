@@ -332,9 +332,10 @@ export interface ModelStoreOptions {
   catalog(): readonly ModelSpecEntry[];
   /**
    * What a recognizer runs on besides its own files: the llama-server build for Qwen. Fetched,
-   * kept and swept with it.
+   * kept and swept with it. `held` asks what a job already queued or running may still load,
+   * which a setting changed under it must not shrink (the cloud's local fallback).
    */
-  requires?(recognizer: string): readonly string[];
+  requires?(recognizer: string, held?: boolean): readonly string[];
   /**
    * What makes a recognizer's result better but is never waited for: the word-time aligner for
    * Qwen. A job never waits on it and `admit` never counts it; `fetchExtras` starts its download
@@ -706,21 +707,22 @@ export class ModelStore {
   /**
    * The model ids a job on `recognizer` loads: it, the runtime it runs on, and the helpers the
    * machine needs. Given the `job`, only what a file job runs (SV-M1): never a live-only model, and
-   * the speaker models only when it asks for speaker labels.
+   * the speaker models only when it asks for speaker labels. `held`: for a job already queued or
+   * running, or a Worker's model, so the sweep keeps what it may still load (`requires`).
    */
-  needs(recognizer: string, job?: { diarize: boolean }): string[] {
+  needs(recognizer: string, job?: { diarize: boolean }, held = false): string[] {
     const machine = this.o.machine();
     if (machine === null) return [];
     // A fused list needs each of its engines and what each runs on, the helpers once.
     const fused = fusionParts(recognizer);
-    if (fused) return [...new Set(fused.engines.flatMap((id) => this.needs(id, job)))];
+    if (fused) return [...new Set(fused.engines.flatMap((id) => this.needs(id, job, held)))];
     const runs = (m: ModelSpecEntry) =>
       !job || (!liveOnly(m) && (job.diarize || kindOf(m) !== "speakers"));
     const out = machine
       .filter((m) => m.id === recognizer || (!isRecognizer(m) && runs(m)))
       .map((m) => m.id);
     if (!out.includes(recognizer) && this.entry(recognizer)) out.unshift(recognizer);
-    for (const id of this.o.requires?.(recognizer) ?? []) {
+    for (const id of this.o.requires?.(recognizer, held) ?? []) {
       if (!out.includes(id) && this.entry(id)) out.splice(1, 0, id);
     }
     return out;

@@ -340,6 +340,24 @@ describe("[SV-M1] a missing model is fetched once, whoever waits on it", () => {
     }
   });
 
+  test("a cloud job already queued or running holds its fallback's recognizer whatever the setting says now", () => {
+    // As the app's hook: live settings for a new job, the fallback a Worker may still run when held.
+    const fallback: "local" | "error" = "error";
+    const r = rig({
+      requires: (id, held) =>
+        id === CLOUD_ENGINE
+          ? cloudRequires({ "asr.cloud.fallback": held ? "local" : fallback })
+          : [],
+    });
+    try {
+      expect(r.store.needs(CLOUD_ENGINE, { diarize: false }, true)).toContain(RECOGNIZER);
+      // Positive control: a new job under fallback error needs no recognizer here.
+      expect(r.store.needs(CLOUD_ENGINE, { diarize: false })).not.toContain(RECOGNIZER);
+    } finally {
+      r.cleanup();
+    }
+  });
+
   test("[akou-chp.15] the word-time aligner is an extra: never needed, fetched only under auto_download", async () => {
     const withAligner = [...catalog, reg.entry("aligner-x", ["al.gguf"])];
     const r = rig({

@@ -1232,11 +1232,14 @@ export class JobService {
     const owner = this.o.ownerHeld?.();
     const defaults = new Set(owner ? owner.defaults : shelf.needs(this.defaultRecognizer()));
     const inUse = new Set<string>(owner?.inUse ?? []);
+    // `held`: a job's Worker may load what its settings named at its start, whatever they say now.
     for (const j of [...this.store.queued(), ...this.store.running()]) {
-      for (const id of this.localNeeds(j)) inUse.add(id);
+      if (j.route === "remote") continue;
+      for (const id of shelf.needs(this.modelOf(j), j, true)) inUse.add(id);
     }
     for (const s of [...this.slots, ...this.laneSlots]) {
-      if (s.worker && s.model) for (const id of shelf.needs(s.model)) inUse.add(id);
+      if (s.worker && s.model)
+        for (const id of shelf.needs(s.model, undefined, true)) inUse.add(id);
     }
     return { defaults, inUse };
   }

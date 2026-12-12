@@ -172,15 +172,16 @@ describe("the app keeps the API key in the Keychain", () => {
     });
   });
 
-  test("one save of both keys is both or neither: a refused second key puts the first one back", async () => {
+  test("one save of both keys is both or neither: a refused second key puts both back", async () => {
     const items = new Map<string, string>([["provider.apiKey", "sk-old-1"]]);
     let refuse = "";
     const store: SecretStore = {
       where: "keychain",
       get: (k) => items.get(k) ?? null,
       set: async (k, v) => {
-        if (k === refuse) throw new Error("the Keychain refused the save");
+        // Like the Keychain's read back: the value is written, then the save is refused.
         items.set(k, v);
+        if (k === refuse) throw new Error("the Keychain refused the save");
       },
       remove: async (k) => {
         items.delete(k);
@@ -201,7 +202,8 @@ describe("the app keeps the API key in the Keychain", () => {
       expect(r.status).toBe(500);
       expect(r.text).not.toContain("sk-new-2");
       expect(r.text).not.toContain("sk-cloud-3");
-      // The provider key saved first is back to what it was, in the store and in the app.
+      // The provider key saved first is back to what it was, in the store and in the app, and the
+      // refused key the store wrote anyway is gone.
       expect(items.get("provider.apiKey")).toBe("sk-old-1");
       expect(items.has("asr.cloud.apiKey")).toBe(false);
       expect(configText(rig)).not.toContain("sk-new-2");
