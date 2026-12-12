@@ -224,6 +224,51 @@ describe("the app keeps the API key in the Keychain", () => {
     }
   });
 
+  test("a key the store could not read at start is never removed by a rollback", async () => {
+    const items = new Map<string, string>([["provider.apiKey", "sk-old-1"]]);
+    let unreadable = true;
+    let refuse = "";
+    const store: SecretStore = {
+      where: "keychain",
+      get: (k) => {
+        if (unreadable && k === "provider.apiKey") throw new Error("the Keychain is locked");
+        return items.get(k) ?? null;
+      },
+      set: async (k, v) => {
+        // Refused before anything is written, as a locked Keychain refuses.
+        if (k === refuse) throw new Error("the Keychain refused the save");
+        items.set(k, v);
+      },
+      remove: async (k) => {
+        items.delete(k);
+      },
+    };
+    const t = tempDir("akou-secrets-");
+    const rig = await appRig({
+      home: t.dir,
+      settings: { "provider.kind": "anthropic" },
+      secrets: store,
+    });
+    try {
+      unreadable = false;
+      refuse = "provider.apiKey";
+      const r = await rig.api("PATCH", "/config", { "provider.apiKey": "sk-new-2" });
+      expect(r.status).toBe(500);
+      expect(r.body.message).toContain("could not be read at start");
+      // The value the store held all along is still there: unknown is not absent.
+      expect(items.get("provider.apiKey")).toBe("sk-old-1");
+      // Positive control: once a save has written it, the key is known and saves as any other.
+      refuse = "";
+      expect((await rig.api("PATCH", "/config", { "provider.apiKey": "sk-new-2" })).status).toBe(
+        200,
+      );
+      expect(items.get("provider.apiKey")).toBe("sk-new-2");
+    } finally {
+      await rig.close();
+      t.cleanup();
+    }
+  });
+
   test("a Keychain that refuses the move at start leaves the key in the file, where it still works", async () => {
     await withRig(
       { settings: { "provider.kind": "anthropic", "provider.apiKey": KEY }, refuse: "add" },

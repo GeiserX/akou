@@ -744,6 +744,8 @@ export class AkouApp implements ApiApp {
   private readonly secretValues = new Map<StoredSecret, string>();
   /** Keys the store refused at start, so they stay in the file until a save moves them. */
   private readonly secretsInFile = new Set<StoredSecret>();
+  /** Keys the store could not read at start: what it holds for them is unknown until a save. */
+  private readonly secretsUnread = new Set<StoredSecret>();
   private discovering = false;
   private resolveClosed!: () => void;
   private lockPath: string;
@@ -2321,6 +2323,7 @@ export class AkouApp implements ApiApp {
             `${k} is read from the Keychain; server mode keeps it in the config file, so set it there`,
           );
       } catch (err) {
+        this.secretsUnread.add(k);
         this.log("warn", `${k}: ${(err as Error).message}; it has no key for now`);
       }
     }
@@ -2392,7 +2395,8 @@ export class AkouApp implements ApiApp {
       return;
     }
     // One save is all its keys or none: a key that fails puts back the ones saved before it.
-    const done: { k: StoredSecret; was: string | undefined; inFile: boolean }[] = [];
+    const done: { k: StoredSecret; was: string | undefined; inFile: boolean; unread: boolean }[] =
+      [];
     for (const k of STORED_SECRETS) {
       const v = typeof next[k] === "string" ? (next[k] as string) : "";
       if (v === (this.secretValues.get(k) ?? "")) {
@@ -2401,13 +2405,24 @@ export class AkouApp implements ApiApp {
       }
       // Recorded before the write: a store can write a value and then refuse it on the read back,
       // so the key that failed is put back with the ones before it.
-      done.push({ k, was: this.secretValues.get(k), inFile: this.secretsInFile.has(k) });
+      done.push({
+        k,
+        was: this.secretValues.get(k),
+        inFile: this.secretsInFile.has(k),
+        unread: this.secretsUnread.has(k),
+      });
       try {
         if (v) await store.set(k, v);
         else await store.remove(k);
       } catch (err) {
         const errors = [`${k}: ${(err as Error).message}`];
         for (const d of done.reverse()) {
+          // What the store held for a key it could not read at start is unknown, so it is left as
+          // the store has it now: never removed as if it had been absent.
+          if (d.unread) {
+            errors.push(`${d.k} could not be read at start, so it was left as the store has it`);
+            continue;
+          }
           try {
             // A key the file held was not in the store before this save.
             if (d.was && !d.inFile) await store.set(d.k, d.was);
@@ -2423,6 +2438,7 @@ export class AkouApp implements ApiApp {
       }
       delete next[k];
       this.secretsInFile.delete(k);
+      this.secretsUnread.delete(k);
       if (v) this.secretValues.set(k, v);
       else this.secretValues.delete(k);
     }
