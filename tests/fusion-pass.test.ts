@@ -522,9 +522,10 @@ describe("[akou-5an.41] the fusion preset: its table row, how a job names it, th
     expect(p).toMatchObject({ built: true, fusion: "rover-conf", diarizer: NEMOTRON });
     expect(p?.engines).toEqual([QWEN_ASR, WHISPER_LARGE_V3, RECOGNIZER]);
     expect(FUSION_DEFAULT).toEqual(p?.engines as string[]);
-    // Every engine id of every built preset is in the registry.
+    // Every engine id of every built preset is in the registry, but the cloud preset's, which
+    // runs at its owner's provider.
     const ids = new Set(MODELS.map((m) => m.id));
-    for (const x of PRESETS.filter((y) => y.built)) {
+    for (const x of PRESETS.filter((y) => y.built && y.name !== "cloud")) {
       for (const id of [...x.engines, x.diarizer]) expect(ids.has(id)).toBe(true);
     }
   });

@@ -304,6 +304,7 @@ export class CloudEngine implements FinalEngine {
   }
 
   private pause(ms: number): Promise<void> {
+    // clock: a real pause before a retry to a server across the network; tests pass 1 ms.
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

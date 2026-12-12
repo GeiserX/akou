@@ -186,8 +186,13 @@ describe("[SV-S1] which model a job runs: request, then server default, then har
 describe("[SV-R1] the preset table names engines the catalog has", () => {
   test("every engine of a built preset is a catalog model, and the first is a recognizer", () => {
     const built = PRESETS.filter((p) => p.built);
-    expect(built.map((p) => p.name)).toEqual(["fast", "best", "fusion"]);
-    for (const p of built) {
+    expect(built.map((p) => p.name)).toEqual(["fast", "best", "fusion", "cloud"]);
+    // The cloud preset runs a model of its owner's provider, never one of the catalog: no file
+    // to download, so none of its engine ids may be a catalog id either.
+    const cloud = built.find((p) => p.name === "cloud") as (typeof built)[number];
+    expect(cloud.engines).toEqual(["cloud"]);
+    expect(MODELS.some((m) => m.id === "cloud")).toBe(false);
+    for (const p of built.filter((x) => x.name !== "cloud")) {
       expect(p.engines.length).toBeGreaterThan(0);
       for (const id of p.engines)
         expect(`${p.name}: ${id} ${MODELS.some((m) => m.id === id)}`).toBe(`${p.name}: ${id} true`);
