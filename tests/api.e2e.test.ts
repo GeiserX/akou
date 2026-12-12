@@ -704,6 +704,8 @@ describe("settings over the API", () => {
     expect(fileOnly).toEqual(
       [
         "api.bind",
+        // Where a `cloud` job's audio goes.
+        "asr.cloud.url",
         "asr.diarizeHelper",
         "asr.llamaServer",
         // SEC-2: akou runs the llama-server and CrispASR builds kept in it.
