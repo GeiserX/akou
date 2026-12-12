@@ -1807,6 +1807,35 @@ describe("DC-U1: the Dictation page in the window", () => {
   );
 
   test(
+    "the cloud engine: no local choice is checked, the heading says the recording goes out, and a pick turns it off",
+    async () => {
+      const w = await windowPage(rig, {
+        platform: "darwin",
+        final: "cloud",
+        settings: { "dictation.engine": "cloud", "dictation.final": "live" },
+      });
+      try {
+        const p = w.page;
+        await p.click("#dictation-open");
+        await p.waitForSelector("#dictation-final");
+        expect(await text(p, "#dictation-final")).toContain("the recording goes out");
+        const checked = await p.$$eval(
+          "#page-dictation label.pg-choice[data-final] input.pg-radio",
+          (l) => l.map((x) => (x as HTMLInputElement).checked),
+        );
+        expect(checked).toEqual([false, false, false]);
+        // Live is what the file says, yet picking it saves: the engine leaves the cloud.
+        await p.click("#page-dictation label.pg-choice[data-final='live']");
+        await until(() => w.patches.length === 1, 5000, "the pick saved");
+        expect(w.patches).toEqual([{ "dictation.final": "live", "dictation.engine": "auto" }]);
+      } finally {
+        await w.close();
+      }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "[DC-T3] each text-inserted choice says how long it takes after the key is let go, measured or estimated",
     async () => {
       const helps = (p: Page) =>

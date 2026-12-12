@@ -463,6 +463,8 @@ export class SettingsPage {
   private found: SearchItem[] = [];
   private pick = 0;
   private readonly voices: VoicesList;
+  /** The cloud card's re-read, kept while the card is drawn, for a saved `asr.cloud.*` key. */
+  private cloudRefresh: (() => Promise<void>) | null = null;
 
   constructor(
     private readonly t: Transport,
@@ -1544,7 +1546,9 @@ export class SettingsPage {
   /** The cloud engine's row: where its audio goes, its standing and its Test. */
   private cloudCard(): HTMLElement | null {
     if (!("asr.cloud.route" in this.schema)) return null;
-    return cloudRow(this.t, (text) => inWords(text, Object.keys(this.schema))).row;
+    const card = cloudRow(this.t, (text) => inWords(text, Object.keys(this.schema)));
+    this.cloudRefresh = card.refresh;
+    return card.row;
   }
 
   private yourWords(): HTMLElement | null {
@@ -1657,6 +1661,8 @@ export class SettingsPage {
     // The Voices list says at once whether akou learns and names voices.
     if (keys.includes("voices.enabled"))
       this.voices.setEnabled(this.settings["voices.enabled"] === true);
+    // The cloud card says where the audio goes and whether it can run, under the settings now.
+    if (keys.some((k) => k.startsWith("asr.cloud."))) void this.cloudRefresh?.();
     // What the agent is, and which details apply, follow the kind and the harness.
     if (keys.some((k) => k.startsWith("provider.")) && this.root.isConnected) {
       const st = await this.t.request<Status>("GET", "/status");

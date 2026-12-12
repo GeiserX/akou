@@ -5,7 +5,8 @@
  * - `--mode=` or `FAKE_CODEX_MODE`: `ok` (the default), `signed-out` (no account), `bad-model` (`thread/start`
  *   refused), `limit` (the turn fails with a usage limit), `die-once` (the first process to get a
  *   turn exits under it; the next answers), `silent` (never answers a turn), `blank` (an empty
- *   answer), `slow-start` (answers `initialize` after 1 s).
+ *   answer), `slow-start` (answers `initialize` after 1 s), `slow-turn` (answers each turn after
+ *   300 ms, and logs `{"answered": threadId}` as it does).
  * - `--log=` or `FAKE_CODEX_LOG`: a file each request is appended to as one JSON line, with `audio` set to the
  *   size of the `localAudio` file at the time of the turn (-1 when it was not there), and one
  *   `{"started": pid}` line per process.
@@ -105,25 +106,37 @@ function handle(m: any): void {
         });
         return;
       }
-      const cues = threads.get(threadId)?.instructions.includes("[laughs]") ?? false;
-      const answer = mode === "blank" ? "  " : cues ? `${text} [laughs]` : text;
-      out({
-        method: "item/completed",
-        params: { threadId, item: { type: "agentMessage", text: answer } },
-      });
-      out({
-        method: "thread/tokenUsage/updated",
-        params: {
-          threadId,
-          tokenUsage: { last: { inputTokens: 6800, cachedInputTokens: 4600, outputTokens: 20 } },
-        },
-      });
-      out({ method: "turn/completed", params: { threadId, turn: { status: "completed" } } });
+      if (mode === "slow-turn") {
+        setTimeout(() => {
+          record({ answered: threadId });
+          answer(threadId);
+        }, 300);
+        return;
+      }
+      answer(threadId);
       return;
     }
     default:
       out({ id, error: { code: -32601, message: `unknown method ${method}` } });
   }
+}
+
+/** A turn's answer, the way Codex 0.177 sends it. */
+function answer(threadId: string): void {
+  const cues = threads.get(threadId)?.instructions.includes("[laughs]") ?? false;
+  const said = mode === "blank" ? "  " : cues ? `${text} [laughs]` : text;
+  out({
+    method: "item/completed",
+    params: { threadId, item: { type: "agentMessage", text: said } },
+  });
+  out({
+    method: "thread/tokenUsage/updated",
+    params: {
+      threadId,
+      tokenUsage: { last: { inputTokens: 6800, cachedInputTokens: 4600, outputTokens: 20 } },
+    },
+  });
+  out({ method: "turn/completed", params: { threadId, turn: { status: "completed" } } });
 }
 
 let buf = "";

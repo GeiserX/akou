@@ -1171,14 +1171,19 @@ export class DictationPage {
    * choice per value with a line on what you notice. The checked one is what runs now, as
    * `GET /dictation` says; a pick saves `dictation.engine` with it (`FINAL_ENGINE`), so the two keys
    * never disagree. While another computer turns the voice into text, the choices rest, dimmed.
+   * While the cloud engine does, none is checked and the heading says so.
    */
   private finalRows(): HTMLElement[] | null {
     const spec = this.schema[FINAL_KEY];
     if (!spec) return null;
     const engine = String(this.settings[ENGINE_KEY] ?? "auto");
     const resolved = this.dictation?.final;
-    const now =
-      resolved === "parakeet" || resolved === "qwen" || resolved === "live"
+    // The cloud engine is none of the local choices: none is checked, so a pick of any saves it
+    // and turns the cloud off.
+    const cloud = engine === "cloud" || resolved === "cloud";
+    const now = cloud
+      ? "cloud"
+      : resolved === "parakeet" || resolved === "qwen" || resolved === "live"
         ? resolved
         : engine === "fast"
           ? "parakeet"
@@ -1195,7 +1200,9 @@ export class DictationPage {
         label: wordsFor(FINAL_KEY).label,
         help: remote
           ? "The other computer turns your voice into text while it is on."
-          : "Decided when you let go of the key.",
+          : cloud
+            ? "The cloud engine turns your voice into text: the recording goes out when you let go. Pick one below to keep it on this computer."
+            : "Decided when you let go of the key.",
         key: FINAL_KEY,
         id: "dictation-final",
       },

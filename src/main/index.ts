@@ -340,6 +340,8 @@ export const QUIT_FINAL_GRACE_MS = 5_000;
 export const QUIT_STEP_MS = 3_000;
 /** Stopping the live call: the stop budget, the kill grace and the live recognizer's flush. */
 const QUIT_CALLS_MS = 15_000;
+/** A Codex the last harness look missed is looked for again after this long (the cloud engine). */
+const CODEX_RELOOK_MS = 30_000;
 /** How long a settings change waits for the dictation helper to take or refuse new keys. */
 const REBIND_ANSWER_MS = 3_000;
 /** A running final pass pushes the status to the window at most this often, so its note moves. */
@@ -813,6 +815,10 @@ export class AkouApp implements ApiApp {
   private bestDictation: BestEngine | null = null;
   /** The `cloud` dictation engine, made at the first cloud dictation; Codex kept while in use. */
   private cloudDictation: CloudEngine | null = null;
+  /** The cloud dictation running now: recordings go one at a time, each on its own settings. */
+  private cloudClips: Promise<unknown> = Promise.resolve();
+  /** When a look for a missing Codex last ran, so a later one finds a Codex installed since. */
+  private codexLookedAt = 0;
   /** Warm-ups of a dictation's models on the live Worker still running (DC-E7). */
   private dictationWarming = 0;
   /** The next look at whether `best` may be warmed again, while it gives way to the GPU's holder. */
@@ -3432,7 +3438,19 @@ export class AkouApp implements ApiApp {
   private async cloudCodexFound(): Promise<readonly string[] | null> {
     if (this.cfg.settings["asr.cloud.route"] === "api") return null;
     if (this.o.cloudCodex) return this.o.cloudCodex;
-    if (this.discovery === null) this.discoverHarnesses();
+    // No Codex found by the last look: look again, at most every 30 s, so one installed since
+    // counts without a restart.
+    // The last result stays in place for the provider while the new look runs.
+    const now = this.now();
+    const relook =
+      this.discovery !== null &&
+      !this.discovery.codex &&
+      now - this.codexLookedAt >= CODEX_RELOOK_MS;
+    if (relook) this.discovering = false;
+    if (this.discovery === null || relook) {
+      this.codexLookedAt = now;
+      this.discoverHarnesses();
+    }
     await this.discoveryRun;
     const found = this.discovery?.codex?.path;
     return found ? [found] : null;
@@ -3471,59 +3489,71 @@ export class AkouApp implements ApiApp {
   private cloudEngine(): DictationEngine {
     return {
       name: "cloud",
-      decode: async (samples, o) => {
-        const s = this.cfg.settings;
-        const ctx = this.cloudContext();
-        const codex = await this.cloudCodexFound();
-        const spec = cloudSpec(s, { ...ctx, codex, version: this.version });
-        let why = cloudRefusal(s, ctx) ?? "the cloud engine is off";
-        if (spec) {
-          this.cloudDictation ??= new CloudEngine(spec, {
-            version: this.version,
-            log: (l, m) => this.log(l, m),
-          });
-          this.cloudDictation.use(spec);
-          const set = s["dictation.language"];
-          const lang = o.language ?? (set !== "auto" ? set : "auto");
-          try {
-            // A recording longer than one request carries goes as pieces, their texts joined.
-            const step = CLOUD_UNIT_SECONDS * ASR_RATE;
-            const texts: string[] = [];
-            let ms = 0;
-            let heard: string | undefined;
-            for (let at = 0; at < samples.length; at += step) {
-              const h = await this.cloudDictation.decode({
-                samples: samples.subarray(at, at + step),
-                lang,
-                glossary: [],
-              });
-              if (h.text) texts.push(h.text);
-              ms += h.ms;
-              heard ??= h.lang;
-            }
-            return {
-              text: texts.join(" "),
-              words: [],
-              language: heard ?? null,
-              model: spec.model,
-              ms,
-              spans: texts.length,
-              engine: "cloud",
-            };
-          } catch (err) {
-            why = (err as Error).message;
-          }
-        }
-        const fast = s["asr.cloud.fallback"] === "local" ? this.fastEngine() : null;
-        if (!fast) throw new Error(why);
-        this.log("warn", `dictation: the cloud failed (${why}); using fast`);
-        return {
-          ...(await fast.decode(samples, o)),
-          engine: "fast",
-          fallback_from: "cloud",
-          notice: "cloud failed, used fast",
-        };
+      decode: (samples, o) => {
+        // One recording at a time: the kept engine's settings and its Codex stay this recording's
+        // until its last piece is back.
+        const run = this.cloudClips.then(() => this.cloudClip(samples, o));
+        this.cloudClips = run.catch(() => {});
+        return run;
       },
+    };
+  }
+
+  /** One recording on the cloud engine, with the fallback to `fast` (`cloudEngine`). */
+  private async cloudClip(
+    samples: Float32Array,
+    o: Parameters<DictationEngine["decode"]>[1],
+  ): Promise<Awaited<ReturnType<DictationEngine["decode"]>>> {
+    const s = this.cfg.settings;
+    const ctx = this.cloudContext();
+    const codex = await this.cloudCodexFound();
+    const spec = cloudSpec(s, { ...ctx, codex, version: this.version });
+    let why = cloudRefusal(s, ctx) ?? "the cloud engine is off";
+    if (spec) {
+      this.cloudDictation ??= new CloudEngine(spec, {
+        version: this.version,
+        log: (l, m) => this.log(l, m),
+      });
+      this.cloudDictation.use(spec);
+      const set = s["dictation.language"];
+      const lang = o.language ?? (set !== "auto" ? set : "auto");
+      try {
+        // A recording longer than one request carries goes as pieces, their texts joined.
+        const step = CLOUD_UNIT_SECONDS * ASR_RATE;
+        const texts: string[] = [];
+        let ms = 0;
+        let heard: string | undefined;
+        for (let at = 0; at < samples.length; at += step) {
+          const h = await this.cloudDictation.decode({
+            samples: samples.subarray(at, at + step),
+            lang,
+            glossary: [],
+          });
+          if (h.text) texts.push(h.text);
+          ms += h.ms;
+          heard ??= h.lang;
+        }
+        return {
+          text: texts.join(" "),
+          words: [],
+          language: heard ?? null,
+          model: spec.model,
+          ms,
+          spans: texts.length,
+          engine: "cloud",
+        };
+      } catch (err) {
+        why = (err as Error).message;
+      }
+    }
+    const fast = s["asr.cloud.fallback"] === "local" ? this.fastEngine() : null;
+    if (!fast) throw new Error(why);
+    this.log("warn", `dictation: the cloud failed (${why}); using fast`);
+    return {
+      ...(await fast.decode(samples, o)),
+      engine: "fast",
+      fallback_from: "cloud",
+      notice: "cloud failed, used fast",
     };
   }
 
