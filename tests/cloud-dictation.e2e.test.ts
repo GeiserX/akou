@@ -118,43 +118,47 @@ describe("GET /v1/cloud and POST /v1/cloud/test: the Settings card's standing an
     });
   });
 
-  test("a Codex installed after the first look is found by a later one, without a restart", async () => {
-    const dir = scratch();
-    const log = join(dir, "codex.jsonl");
-    const codex = join(dir, "codex");
-    writeFileSync(codex, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" --log="${log}" "$@"\n`);
-    chmodSync(codex, 0o755);
-    let installed = false;
-    let looks = 0;
-    const clock = new ManualClock();
-    const r = await appRig({
-      clock,
-      discover: async () => {
-        looks++;
-        return {
-          claude: null,
-          codex: installed ? { kind: "codex", path: codex, version: null } : null,
-        };
-      },
-    });
-    cleanups.push(() => r.close());
-    expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({ installed: false });
-    installed = true;
-    // Within the 30 s the last look stands, and nothing is looked up again.
-    const seen = looks;
-    expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({ installed: false });
-    expect(looks).toBe(seen);
-    clock.t += 31_000;
-    expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({
-      installed: true,
-      signed_in: true,
-    });
-    expect(looks).toBe(seen + 1);
-    // Found once, it is kept: no look on each request.
-    clock.t += 31_000;
-    await r.api("GET", "/cloud");
-    expect(looks).toBe(seen + 1);
-  });
+  // The fake Codex here is a shell script, which Windows does not run.
+  test.skipIf(process.platform === "win32")(
+    "a Codex installed after the first look is found by a later one, without a restart (not on Windows: the fake is a shell script)",
+    async () => {
+      const dir = scratch();
+      const log = join(dir, "codex.jsonl");
+      const codex = join(dir, "codex");
+      writeFileSync(codex, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" --log="${log}" "$@"\n`);
+      chmodSync(codex, 0o755);
+      let installed = false;
+      let looks = 0;
+      const clock = new ManualClock();
+      const r = await appRig({
+        clock,
+        discover: async () => {
+          looks++;
+          return {
+            claude: null,
+            codex: installed ? { kind: "codex", path: codex, version: null } : null,
+          };
+        },
+      });
+      cleanups.push(() => r.close());
+      expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({ installed: false });
+      installed = true;
+      // Within the 30 s the last look stands, and nothing is looked up again.
+      const seen = looks;
+      expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({ installed: false });
+      expect(looks).toBe(seen);
+      clock.t += 31_000;
+      expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({
+        installed: true,
+        signed_in: true,
+      });
+      expect(looks).toBe(seen + 1);
+      // Found once, it is kept: no look on each request.
+      clock.t += 31_000;
+      await r.api("GET", "/cloud");
+      expect(looks).toBe(seen + 1);
+    },
+  );
 
   test("the API route names the host the audio goes to, and never the key", async () => {
     const { r, lines } = await rig("ok", {
