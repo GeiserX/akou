@@ -15,6 +15,8 @@ const FAKE = join(import.meta.dir, "..", "fixtures", "fake-codex-app-server.ts")
 async function withCodex(
   mode: string,
   fn: (page: import("playwright-core").Page, log: string) => Promise<void>,
+  /** Runs on the page before Settings opens, to hold or change its requests. */
+  before?: (page: import("playwright-core").Page) => Promise<void>,
 ) {
   const t = tempDir("akou-ui-cloud-");
   const log = join(t.dir, "codex.jsonl");
@@ -25,6 +27,7 @@ async function withCodex(
   rig.shots = `settings-cloud-${mode}`;
   try {
     const page = await rig.open();
+    await before?.(page);
     await page.click("#settings-open");
     await page.click("#settings-go-speech");
     await page.waitForSelector("#settings-cloud");
@@ -67,6 +70,52 @@ describe("the cloud engine's row on the Settings page", () => {
         );
         await page.waitForSelector("#settings-cloud-standing:has-text('Signed in to Codex')");
       });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a slow standing from before a save never covers the one read after it",
+    async () => {
+      let release = () => {};
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      let first = true;
+      await withCodex(
+        "ok",
+        async (page) => {
+          // The first read is held; a save reads the standing again, and that answer draws.
+          const effort = page.locator('select[data-key="asr.cloud.effort"]');
+          if (await effort.count()) await effort.selectOption("medium");
+          else await page.click("#page-settings label:has-text('Medium')");
+          await page.waitForSelector("#settings-cloud-standing:has-text('Signed in to Codex')");
+          release();
+          // clock: lets the held answer reach the page, where it must change nothing.
+          await page.waitForTimeout(500);
+          expect(await page.textContent("#settings-cloud-standing")).toContain(
+            "Signed in to Codex",
+          );
+          expect(await page.textContent("#settings-cloud-sends")).toContain("OpenAI");
+        },
+        async (page) => {
+          await page.route("**/cloud", async (route) => {
+            if (!first || route.request().method() !== "GET") return route.continue();
+            first = false;
+            await held;
+            await route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                route: "api",
+                refusal: "a stale answer",
+                sends_to: "stale.example",
+                codex: null,
+              }),
+            });
+          });
+        },
+      );
     },
     UI_TIMEOUT,
   );

@@ -1828,6 +1828,9 @@ describe("DC-U1: the Dictation page in the window", () => {
         await p.click("#page-dictation label.pg-choice[data-final='live']");
         await until(() => w.patches.length === 1, 5000, "the pick saved");
         expect(w.patches).toEqual([{ "dictation.final": "live", "dictation.engine": "auto" }]);
+        // The status still says cloud until it is read again; the page follows the saved engine.
+        await p.waitForSelector("#page-dictation label.pg-choice[data-final='live'] input:checked");
+        expect(await text(p, "#dictation-final")).not.toContain("the recording goes out");
       } finally {
         await w.close();
       }

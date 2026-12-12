@@ -41,10 +41,16 @@ export function cloudRow(
     class: "pg-help",
     attrs: { role: "status" },
   });
+  // Only the newest read of the standing draws, and only a Test begun under the settings now: a
+  // slow answer from before a save never covers a newer one.
+  let reads = 0;
+  let saves = 0;
   const refresh = async () => {
+    const mine = ++reads;
     replace(standing, "Checking...");
     standing.className = "pg-help";
     const r = await t.request<CloudStatus>("GET", "/cloud").catch((err: Error) => err);
+    if (mine !== reads) return;
     if (r instanceof Error) {
       standing.className = "issue";
       replace(standing, `the cloud's standing could not be read: ${r.message}`);
@@ -74,8 +80,10 @@ export function cloudRow(
           test.disabled = true;
           result.className = "pg-help";
           replace(result, "Sending one second of quiet...");
+          const under = saves;
           try {
             const r = await t.request<CloudTest>("POST", "/cloud/test");
+            if (under !== saves) return;
             const ok = r.status === 200 && r.body?.ok === true;
             result.className = ok ? "pg-help" : "issue";
             replace(
@@ -88,6 +96,7 @@ export function cloudRow(
             );
             void refresh();
           } catch (err) {
+            if (under !== saves) return;
             result.className = "issue";
             replace(result, `the test could not run: ${(err as Error).message}`);
           } finally {
@@ -106,6 +115,8 @@ export function cloudRow(
     row: out,
     // A saved cloud setting makes the last Test's line stale.
     refresh: () => {
+      saves++;
+      result.className = "pg-help";
       replace(result, "");
       return refresh();
     },
