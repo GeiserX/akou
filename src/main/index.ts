@@ -223,7 +223,6 @@ import { CommandProvider } from "./llm/command.ts";
 import {
   type Discovery,
   discoverHarnesses,
-  findProgram,
   HarnessProvider,
   HarnessSpare,
   type HarnessTarget,
@@ -3387,15 +3386,15 @@ export class AkouApp implements ApiApp {
   }
 
   /**
-   * The Codex program for the `cloud` preset's Codex route: a test's fake, else the one harness
-   * discovery found, else one looked up now (`PATH`, then the login shell). Null: none here, which
-   * each unit then reports, so the job falls back as `asr.cloud.fallback` says.
+   * The Codex program for the `cloud` preset's Codex route, from what is known now, never by
+   * waiting for a login shell: a test's fake, else what harness discovery found. Undefined while
+   * discovery has not found it: the job's engine then looks it up itself, in its Worker.
    */
-  cloudCodex(): readonly string[] | null {
+  cloudCodex(): readonly string[] | undefined {
     if (this.o.cloudCodex) return this.o.cloudCodex;
-    const found = this.discovery?.codex?.path ?? findProgram("codex", this.o.env ?? process.env);
     if (this.discovery === null) this.discoverHarnesses();
-    return found ? [found] : null;
+    const found = this.discovery?.codex?.path;
+    return found ? [found] : undefined;
   }
 
   /**
@@ -3413,7 +3412,8 @@ export class AkouApp implements ApiApp {
       const ctx = { server: this.runMode === "server" };
       const cloud = cloudSpec(this.cfg.settings, {
         ...ctx,
-        codex: this.cloudCodex(),
+        // The `api` route never runs Codex, so it is never looked for.
+        codex: this.cfg.settings["asr.cloud.route"] === "api" ? null : this.cloudCodex(),
         version: this.version,
       });
       if (!cloud) {

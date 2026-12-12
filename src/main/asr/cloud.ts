@@ -30,6 +30,7 @@
  * The key is never part of a message, an error or a log line.
  */
 
+import { findProgram } from "../llm/harness.ts";
 import {
   CODEX_AUDIO_MODEL,
   CodexAppServer,
@@ -138,7 +139,8 @@ export function cloudRefusal(s: CloudSettings, ctx: CloudContext = {}): string |
 
 /**
  * The engine's spec from the settings, or null while it is off. `codex` is the Codex program to
- * run for the Codex route (`[path]`), null when none was found: the engine then says so per unit.
+ * run for the Codex route (`[path]`), null when there is none (the engine then says so per unit),
+ * or absent while unknown: the engine then looks it up itself, in the job's Worker.
  */
 export function cloudSpec(
   s: CloudSettings,
@@ -168,7 +170,7 @@ export function cloudSpec(
     model: s["asr.cloud.model"].trim() || CODEX_AUDIO_MODEL,
     key: "",
     effort: s["asr.cloud.effort"],
-    codex: ctx.codex ? [...ctx.codex] : [],
+    ...(ctx.codex === undefined ? {} : { codex: ctx.codex ? [...ctx.codex] : [] }),
     ...(ctx.version ? { version: ctx.version } : {}),
   };
 }
@@ -264,6 +266,8 @@ export interface CloudOptions {
   log?: (level: "info" | "warn", msg: string) => void;
   /** How long a Codex app-server is kept with no unit to send; tests shorten it. */
   idleMs?: number;
+  /** The Codex program's pid as it starts and ends, so the Worker's host can kill an orphan. */
+  onChild?: (pid: number, alive: boolean) => void;
   /** The wait before the retry; tests shorten it. */
   retryMs?: number;
   /** One request's budget before the audio's share; tests shorten it. */
@@ -425,6 +429,8 @@ export class CloudEngine implements FinalEngine {
       if (this.idle) clearTimeout(this.idle);
       try {
         const server = await this.codexServer();
+        // Cancelled while Codex started: no audio goes out.
+        if (job?.aborted) throw cancelled(this.id);
         const t = await server.transcribe({
           model: this.spec.model,
           effort: this.spec.effort,
@@ -467,8 +473,9 @@ export class CloudEngine implements FinalEngine {
       });
     }
     const started = CodexAppServer.start({
-      command: this.spec.codex ?? [],
+      command: this.spec.codex ?? lookupCodex(),
       version: this.spec.version ?? this.o.version ?? "0",
+      ...(this.o.onChild ? { onChild: this.o.onChild } : {}),
     });
     // A start that fails is not kept: the next unit tries again.
     started.catch(() => {
@@ -519,6 +526,16 @@ export function answerText(r: unknown): string {
 export function redact(text: string, key: string): string {
   const out = key.length >= 4 ? text.split(key).join("[redacted]") : text;
   return out.replace(/(bearer\s+)[^\s"',;]+/gi, "$1[redacted]");
+}
+
+/**
+ * The Codex program on `PATH` or through the login shell, for a spec that does not name it. The
+ * login shell can take seconds, so this runs where a job runs, in its Worker, never on the app's
+ * main thread, which passes the program it found in the background instead.
+ */
+function lookupCodex(): string[] {
+  const found = findProgram("codex", process.env);
+  return found ? [found] : [];
 }
 
 /** A request given up because its job was cancelled: the pass stops, with no fallback. */

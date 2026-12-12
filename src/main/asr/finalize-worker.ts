@@ -2276,6 +2276,8 @@ async function engineFor(m: ToJob, reply: (r: FromJob) => void): Promise<FinalEn
       engine: new CloudEngine(m.models.cloud, {
         signal: () => jobSignal,
         log,
+        // A retired Worker's Codex is killed by its host like a llama-server.
+        onChild: (pid, alive) => reply({ type: "child", pid, alive }),
         ...(m.models.cloud.version ? { version: m.models.cloud.version } : {}),
       }),
     };

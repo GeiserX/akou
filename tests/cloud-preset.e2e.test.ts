@@ -106,8 +106,14 @@ describe("the cloud preset while it is off", () => {
 describe("the cloud preset once its owner set it", () => {
   let rig: AppRig;
   let key: Key;
+  /** Harness discoveries started: the `api` route never looks for Codex. */
+  let discovered = 0;
   beforeAll(async () => {
     rig = await appRig({
+      discover: async () => {
+        discovered++;
+        return { claude: null, codex: null };
+      },
       settings: {
         ...SERVER,
         "asr.cloud.route": "api",
@@ -143,6 +149,7 @@ describe("the cloud preset once its owner set it", () => {
     const system = seen[0].messages[0].content as string;
     expect(system).toContain("Hetzner");
     expect(system).toContain("Spanish (es)");
+    expect(discovered).toBe(0);
     expect(system).toContain("[laughs]");
     expect(seen[0].model).toBe("audio-model-1");
   });
