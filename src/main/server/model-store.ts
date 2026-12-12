@@ -141,6 +141,8 @@ export interface ResolveOptions {
   unknownIsAuto?: boolean;
   /** What `auto` runs here (`autoChoice`); absent, `fast`. */
   auto?: () => { model: string; preset: string };
+  /** Why the `cloud` preset cannot run here (`cloudRefusal`), or null; absent, it cannot. */
+  cloud?: () => string | null;
 }
 
 /** `fast`, what `auto` runs when nothing tells this server more (a recognizer given at start). */
@@ -225,6 +227,16 @@ function pick(
       );
     }
     if (v === "fusion") return { model: preset, preset: v, source };
+    if (v === "cloud") {
+      // Opt-in: off until its owner configures it, so a client's word alone never sends audio out.
+      const why = o.cloud ? o.cloud() : "the cloud preset is off on this akou";
+      if (why !== null) {
+        throw new ModelRefused(409, "preset_unavailable", why, {
+          preset: v,
+          ...(source === "server_default" ? { setting: "server.default_model" } : {}),
+        });
+      }
+    }
     return { model: p.engines[0] as string, preset: v, source };
   }
   const fused = fusionParts(v);

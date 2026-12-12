@@ -1641,7 +1641,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: f
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `path` | `string` | yes | The file's absolute path on this machine, such as /Users/me/Downloads/note.m4a. |
-| `preset` | `"lite" or "fast" or "best" or "fusion" or "auto"` | no | How much accuracy matters; auto lets the server choose. |
+| `preset` | `"lite" or "fast" or "best" or "fusion" or "cloud" or "auto"` | no | How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model and runs only where its owner switched it on; name it only when the user asks for it. |
 | `language` | `string` | no | The spoken language as an ISO code such as en or es, or auto. |
 | `diarize` | `boolean` | no | Label the speakers. |
 | `title` | `string` | no | A name for the job in akou_jobs_list; default the file's name. |
@@ -1662,13 +1662,14 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: f
       "description": "The file's absolute path on this machine, such as /Users/me/Downloads/note.m4a."
     },
     "preset": {
-      "description": "How much accuracy matters; auto lets the server choose.",
+      "description": "How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model and runs only where its owner switched it on; name it only when the user asks for it.",
       "type": "string",
       "enum": [
         "lite",
         "fast",
         "best",
         "fusion",
+        "cloud",
         "auto"
       ]
     },

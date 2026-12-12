@@ -802,9 +802,9 @@ example: akou admin set-password < password.txt
 ```text
 akou transcribe: Transcribe an audio file on this akou, or on a server (AKOU_URL), and print the text
 
-usage: akou transcribe FILE [--preset lite|fast|best|fusion|auto] [--language L] [--diarize] [--keyword WORD…] [--keywords-file PATH] [--priority N] [--json]
+usage: akou transcribe FILE [--preset lite|fast|best|fusion|cloud|auto] [--language L] [--diarize] [--keyword WORD…] [--keywords-file PATH] [--priority N] [--json]
 
-      --preset P            lite, fast, best, fusion, auto (default auto)
+      --preset P            lite, fast, best, fusion, cloud, auto (default auto)
       --language L          a BCP-47 tag such as en or es-ES, or auto
       --diarize             label the speakers
       --keyword WORD        a name or term the recognizer should expect; repeat for more (at most 24 in all)
@@ -820,6 +820,8 @@ Long audio is cut at its pauses, so a long recording works, up to server.max_aud
 The job then stays in `akou jobs list` for server.retain_days.
 AKOU_URL sends the file to an akou server instead, with the key in AKOU_API_KEY or in the
 file AKOU_API_KEY_FILE names; the server deletes the job once the text is printed.
+--preset cloud sends the audio to the cloud model that akou's owner set in asr.cloud.url and
+asr.cloud.model; it is off until then, and never what auto picks.
 Exit codes: 0 done (no speech prints nothing), 64 usage, 69 no akou to reach, 70 the job failed.
 
 example: akou transcribe voice-note.ogg

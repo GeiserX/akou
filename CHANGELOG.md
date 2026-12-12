@@ -4,6 +4,9 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
+### Server
+- **A file can be transcribed by a cloud model, when its owner switches that on.** The new `cloud` preset sends a job's audio to an audio-capable model behind an OpenAI-style chat route (OpenAI's API, Gemini's OpenAI-compatible route, or a local model server), set in `asr.cloud.url`, `asr.cloud.model` and `asr.cloud.apiKey`. It is off until all three are set and never what `auto` picks; `akou transcribe --preset cloud` and `akou_transcribe` with `preset: "cloud"` name it. The pieces of a file go as units of up to two minutes, one speaker each. `asr.cloud.annotate` also marks how things were said (`[laughs]`, `[hesitant]`). A cloud that fails falls back to this machine's own model and the result's `warnings` says so, or fails the job with `asr.cloud.fallback` `error`. On macOS the key is kept in the Keychain ([DESIGN](docs/DESIGN.md) section 3.6).
+
 ### Behind the scenes
 - A Dependabot bump of a Rust crate in the native helpers no longer fails CI. NOTICE listed each linked crate with its version, so every bump left a stale version there and the NOTICE test failed until someone edited it by hand. NOTICE now lists each crate by name only, and the test checks names within each helper's own section, so a bump passes and a new crate with no NOTICE line still fails.
 
