@@ -369,7 +369,10 @@ export interface CloudEngineSpec {
   key: string;
   /** `asr.cloud.effort`: the reasoning effort the Codex route asks for. */
   effort: string;
-  /** The Codex program, `[path]`; empty when none was found (the unit then says so). */
+  /**
+   * The Codex program, `[path]`; empty when there is none (the unit then says so); absent while
+   * unknown, so the engine looks it up in its Worker.
+   */
   codex?: string[];
   /** akou's version, which the Codex route introduces itself with. */
   version?: string;

@@ -82,6 +82,8 @@ export interface CodexServerOptions {
   env?: Record<string, string | undefined>;
   /** The start's budget; tests shorten it. */
   startMs?: number;
+  /** The program's pid when it starts and when it ends, so a Worker's host can kill an orphan. */
+  onChild?(pid: number, alive: boolean): void;
 }
 
 type Json = Record<string, unknown>;
@@ -115,6 +117,7 @@ export class CodexAppServer {
       await s.open();
       return s;
     } catch (err) {
+      // `close` never throws, so the start's own error is the one the caller sees.
       s.close();
       throw err;
     }
@@ -137,9 +140,12 @@ export class CodexAppServer {
     } catch {
       throw new CodexError(NOT_INSTALLED, false);
     }
+    const pid = this.proc.pid;
+    this.o.onChild?.(pid, true);
     void this.readOut(this.proc.stdout as ReadableStream<Uint8Array>);
     void this.readErr(this.proc.stderr as ReadableStream<Uint8Array>);
     void this.proc.exited.then((code) => {
+      this.o.onChild?.(pid, false);
       this.fail(new CodexError(`Codex stopped (exit ${code})${this.errTail()}`, true));
     });
     const budget = this.o.startMs ?? CODEX_START_MS;
@@ -168,6 +174,8 @@ export class CodexAppServer {
     timeoutMs: number;
     signal?: AbortSignal;
   }): Promise<CodexTurn> {
+    // Cancelled before the unit started: nothing is written or sent.
+    if (o.signal?.aborted) throw cancelledTurn();
     const file = join(this.dir, `unit-${this.nextId}.wav`);
     writeFileSync(file, o.wav, { mode: 0o600 });
     try {
@@ -218,9 +226,10 @@ export class CodexAppServer {
         () => done(new CodexError(`no answer within ${Math.round(o.timeoutMs / 1000)} s`, true)),
         o.timeoutMs,
       );
-      const onAbort = () =>
-        done(Object.assign(new Error("the request was given up"), { code: "cancelled" }));
+      const onAbort = () => done(cancelledTurn());
       o.signal?.addEventListener("abort", onAbort, { once: true });
+      // Cancelled while the thread started: the audio is never sent.
+      if (o.signal?.aborted) return onAbort();
       const off = this.listen((m) => {
         const p = (m.params ?? {}) as Json;
         if (p.threadId !== undefined && p.threadId !== thread) return;
@@ -264,7 +273,11 @@ export class CodexAppServer {
     try {
       this.proc?.kill();
     } catch {}
-    rmSync(this.dir, { recursive: true, force: true });
+    try {
+      rmSync(this.dir, { recursive: true, force: true });
+    } catch {
+      // Windows may still hold the folder for the killed program; the system's temp sweep has it.
+    }
   }
 
   /** Whether the program is still running and usable. */
@@ -393,6 +406,11 @@ const NOT_INSTALLED =
 
 const NOT_SIGNED_IN =
   "Codex is not signed in on this computer: run codex login, or set asr.cloud.route to api with a key";
+
+/** A turn given up because its job was cancelled. */
+function cancelledTurn(): Error {
+  return Object.assign(new Error("the request was given up"), { code: "cancelled" });
+}
 
 /** A JSON-RPC error's or a turn error's words. */
 function errorText(e: unknown): string {

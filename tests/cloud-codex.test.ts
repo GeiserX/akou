@@ -191,6 +191,33 @@ describe("the Codex route's failures", () => {
     expect(err).toBeInstanceOf(CloudUnavailable);
   });
 
+  test("a job cancelled while Codex starts sends no audio, and ends as cancelled", async () => {
+    const stop = new AbortController();
+    const e = engine(spec("slow-start"), { signal: () => stop.signal });
+    const p = e.decode(unit()).catch((x) => x);
+    // clock: cancels inside the fake's one-second start.
+    await new Promise((r) => setTimeout(r, 300));
+    stop.abort();
+    expect(await p).toMatchObject({ code: "cancelled", fatal: true });
+    expect(lines().filter((l) => l.method === "turn/start")).toHaveLength(0);
+    // Positive control: not cancelled, the same slow start answers.
+    expect((await engine(spec("slow-start")).decode(unit())).text).toBe("Hola, mundo.");
+  });
+
+  test("the program's pid is reported as it starts and as it ends, for the Worker's host", async () => {
+    const seen: [number, boolean][] = [];
+    const e = engine(spec(), { onChild: (pid, alive) => seen.push([pid, alive]) });
+    await e.decode(unit());
+    expect(seen).toHaveLength(1);
+    const [pid, alive] = seen[0] as [number, boolean];
+    expect(alive).toBe(true);
+    expect(lines().find((l) => l.started).started).toBe(pid);
+    await e.unload();
+    // clock: lets the killed program's exit reach the engine.
+    for (let i = 0; i < 50 && seen.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(seen[1]).toEqual([pid, false]);
+  });
+
   test("a cancelled job ends the turn as cancelled, never as a failure to fall back from", async () => {
     const stop = new AbortController();
     const e = engine(spec("silent"), { signal: () => stop.signal });
@@ -225,6 +252,8 @@ describe("the route settings", () => {
     expect(cloudSpec({ ...base, "asr.cloud.model": "other-audio" })?.model).toBe("other-audio");
     // Found no Codex: the spec still runs, and each unit says it is missing.
     expect(cloudSpec(base, { codex: null })?.codex).toEqual([]);
+    // Not known yet: the spec names none, so the engine looks it up in the job's Worker.
+    expect(cloudSpec(base)).not.toHaveProperty("codex");
     expect(CLOUD_ENGINE).toBe("cloud");
   });
 

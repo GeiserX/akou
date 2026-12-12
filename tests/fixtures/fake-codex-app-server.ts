@@ -5,7 +5,7 @@
  * - `--mode=` or `FAKE_CODEX_MODE`: `ok` (the default), `signed-out` (no account), `bad-model` (`thread/start`
  *   refused), `limit` (the turn fails with a usage limit), `die-once` (the first process to get a
  *   turn exits under it; the next answers), `silent` (never answers a turn), `blank` (an empty
- *   answer).
+ *   answer), `slow-start` (answers `initialize` after 1 s).
  * - `--log=` or `FAKE_CODEX_LOG`: a file each request is appended to as one JSON line, with `audio` set to the
  *   size of the `localAudio` file at the time of the turn (-1 when it was not there), and one
  *   `{"started": pid}` line per process.
@@ -52,6 +52,10 @@ function handle(m: any): void {
   if (id === undefined) return;
   switch (method) {
     case "initialize":
+      if (mode === "slow-start") {
+        setTimeout(() => out({ id, result: { userAgent: "fake-codex/0.177.1" } }), 1000);
+        return;
+      }
       out({ id, result: { userAgent: "fake-codex/0.177.1" } });
       return;
     case "account/read":
