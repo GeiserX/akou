@@ -93,7 +93,7 @@ import {
   alignerPlan,
   imageAligner,
 } from "./asr/aligner-catalog.ts";
-import { CLOUD_ENGINE, cloudRefusal, cloudSpec } from "./asr/cloud.ts";
+import { CLOUD_ENGINE, cloudRefusal, cloudRequires, cloudSpec } from "./asr/cloud.ts";
 import type { DiarizerKind, LlamaEngineSpec, ModelSpec, ParakeetDecoding } from "./asr/engine.ts";
 import {
   chooseFinalModel,
@@ -2391,6 +2391,8 @@ export class AkouApp implements ApiApp {
       for (const k of STORED_SECRETS) if (next[k] !== this.cfg.file[k]) this.secretValues.delete(k);
       return;
     }
+    // One save is all its keys or none: a key that fails puts back the ones saved before it.
+    const done: { k: StoredSecret; was: string | undefined; inFile: boolean }[] = [];
     for (const k of STORED_SECRETS) {
       const v = typeof next[k] === "string" ? (next[k] as string) : "";
       if (v === (this.secretValues.get(k) ?? "")) {
@@ -2401,9 +2403,22 @@ export class AkouApp implements ApiApp {
         if (v) await store.set(k, v);
         else await store.remove(k);
       } catch (err) {
-        const error = `${k}: ${(err as Error).message}`;
-        throw new HttpError(500, "keychain", error, { errors: [error] });
+        const errors = [`${k}: ${(err as Error).message}`];
+        for (const d of done.reverse()) {
+          try {
+            // A key the file held was not in the store before this save.
+            if (d.was && !d.inFile) await store.set(d.k, d.was);
+            else await store.remove(d.k);
+            if (d.was) this.secretValues.set(d.k, d.was);
+            else this.secretValues.delete(d.k);
+            if (d.inFile) this.secretsInFile.add(d.k);
+          } catch (undo) {
+            errors.push(`${d.k} was saved and could not be put back: ${(undo as Error).message}`);
+          }
+        }
+        throw new HttpError(500, "keychain", errors.join("; "), { errors });
       }
+      done.push({ k, was: this.secretValues.get(k), inFile: this.secretsInFile.has(k) });
       delete next[k];
       this.secretsInFile.delete(k);
       if (v) this.secretValues.set(k, v);
@@ -4160,6 +4175,9 @@ export class AkouApp implements ApiApp {
         this.o.modelRegistry ??
         MODELS.filter((m) => (m.platforms as readonly string[]).includes(hostPlatform())),
       requires: (id) => {
+        // A cloud job falls back to this machine's Parakeet unless its owner chose `error`: then
+        // its files are admitted, fetched and kept like any job's.
+        if (id === CLOUD_ENGINE) return cloudRequires(s());
         if (!this.runsOnLlama(id)) return [];
         const build = this.llamaPlan().build;
         return build ? [build.id] : [];

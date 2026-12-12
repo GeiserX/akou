@@ -31,6 +31,7 @@ import { chooseModel, laneAsk, queueFullError } from "../api/routes/jobs.ts";
 import { namesModel } from "../api/routes/openai.ts";
 import { modelState } from "../api/routes/server.ts";
 import type { ApiApp } from "../api/server.ts";
+import { CLOUD_ENGINE } from "../asr/cloud.ts";
 import { MODELS, WHISPER_LANGUAGES } from "../asr/models.ts";
 import type { LoadedConfig } from "../config/schema.ts";
 import { streamingWavHeader } from "./audio.ts";
@@ -427,6 +428,14 @@ export class WyomingServer {
         { diarize: false },
         true,
       );
+      // Whatever the defaults say, a satellite's audio never goes to the cloud preset.
+      if (choice.preset === CLOUD_ENGINE || choice.model === CLOUD_ENGINE) {
+        throw new HttpError(
+          409,
+          "preset_unavailable",
+          `the ${CLOUD_ENGINE} preset is not offered over Wyoming`,
+        );
+      }
     } catch (err) {
       rmSync(f.path, { force: true });
       throw err;

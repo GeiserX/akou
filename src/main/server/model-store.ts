@@ -36,6 +36,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { CLOUD_NOT_DEFAULT } from "../asr/cloud.ts";
 import {
   enginesRefusal,
   FUSION_DEFAULT,
@@ -228,14 +229,16 @@ function pick(
     }
     if (v === "fusion") return { model: preset, preset: v, source };
     if (v === "cloud") {
-      // Opt-in: off until its owner configures it, so a client's word alone never sends audio out.
-      const why = o.cloud ? o.cloud() : "the cloud preset is off on this akou";
-      if (why !== null) {
-        throw new ModelRefused(409, "preset_unavailable", why, {
+      // Never a default: the audio leaves this machine only for a job that names the preset.
+      if (source === "server_default") {
+        throw new ModelRefused(409, "preset_unavailable", CLOUD_NOT_DEFAULT, {
           preset: v,
-          ...(source === "server_default" ? { setting: "server.default_model" } : {}),
+          setting: "server.default_model",
         });
       }
+      // Opt-in: off until its owner configures it, so a client's word alone never sends audio out.
+      const why = o.cloud ? o.cloud() : "the cloud preset is off on this akou";
+      if (why !== null) throw new ModelRefused(409, "preset_unavailable", why, { preset: v });
     }
     return { model: p.engines[0] as string, preset: v, source };
   }

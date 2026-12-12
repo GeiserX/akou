@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { keychainStore } from "../src/main/config/secrets.ts";
+import { keychainStore, type SecretStore } from "../src/main/config/secrets.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
 import { tempDir } from "./helpers.ts";
@@ -170,6 +170,56 @@ describe("the app keeps the API key in the Keychain", () => {
       expect(r.text).not.toContain(KEY);
       expect(configText(rig)).not.toContain(KEY);
     });
+  });
+
+  test("one save of both keys is both or neither: a refused second key puts the first one back", async () => {
+    const items = new Map<string, string>([["provider.apiKey", "sk-old-1"]]);
+    let refuse = "";
+    const store: SecretStore = {
+      where: "keychain",
+      get: (k) => items.get(k) ?? null,
+      set: async (k, v) => {
+        if (k === refuse) throw new Error("the Keychain refused the save");
+        items.set(k, v);
+      },
+      remove: async (k) => {
+        items.delete(k);
+      },
+    };
+    const t = tempDir("akou-secrets-");
+    const rig = await appRig({
+      home: t.dir,
+      settings: { "provider.kind": "anthropic" },
+      secrets: store,
+    });
+    try {
+      refuse = "asr.cloud.apiKey";
+      const r = await rig.api("PATCH", "/config", {
+        "provider.apiKey": "sk-new-2",
+        "asr.cloud.apiKey": "sk-cloud-3",
+      });
+      expect(r.status).toBe(500);
+      expect(r.text).not.toContain("sk-new-2");
+      expect(r.text).not.toContain("sk-cloud-3");
+      // The provider key saved first is back to what it was, in the store and in the app.
+      expect(items.get("provider.apiKey")).toBe("sk-old-1");
+      expect(items.has("asr.cloud.apiKey")).toBe(false);
+      expect(configText(rig)).not.toContain("sk-new-2");
+      // Positive control: with the store taking both, the same save lands both.
+      refuse = "";
+      const ok = await rig.api("PATCH", "/config", {
+        "provider.apiKey": "sk-new-2",
+        "asr.cloud.apiKey": "sk-cloud-3",
+      });
+      expect(ok.status).toBe(200);
+      expect([items.get("provider.apiKey"), items.get("asr.cloud.apiKey")]).toEqual([
+        "sk-new-2",
+        "sk-cloud-3",
+      ]);
+    } finally {
+      await rig.close();
+      t.cleanup();
+    }
   });
 
   test("a Keychain that refuses the move at start leaves the key in the file, where it still works", async () => {
