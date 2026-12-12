@@ -41,6 +41,9 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "POST /v1/dictation/cancel": "admin",
   "GET /v1/dictation/remote-test": "admin",
   "GET /v1/dictation/stream": "admin",
+  // The cloud engine's standing and Test: the Settings card's, and a real request is billed.
+  "GET /v1/cloud": "admin",
+  "POST /v1/cloud/test": "admin",
   "POST /v1/calls": "admin",
   "GET /v1/calls": "read",
   "GET /v1/calls/{id}": "read",

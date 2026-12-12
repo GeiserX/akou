@@ -748,6 +748,17 @@ export const PARITY: readonly Row[] = [
     window: [ui("dictation-remote.ts", '"GET", "/dictation/remote-test"')],
   },
   {
+    action: "The cloud engine's standing and its Test",
+    cli: {
+      none: "the Settings card's check; a job or a dictation naming the cloud prints the same refusal",
+    },
+    api: ["GET /cloud", "POST /cloud/test"],
+    mcp: {
+      none: "the cloud's route, key and sign-in are the user's settings, which no tool touches (DC-G5)",
+    },
+    window: [ui("cloud-card.ts", '"GET", "/cloud"'), ui("cloud-card.ts", '"POST", "/cloud/test"')],
+  },
+  {
     action: "The admin password (server mode)",
     cli: ["admin"],
     api: { none: "set on the box that runs akou, in its config file (SERVER.md SV-U1)" },
