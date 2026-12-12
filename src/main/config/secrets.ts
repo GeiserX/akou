@@ -1,10 +1,12 @@
 /**
- * Where akou keeps the provider's API key (docs/providers.md "Keys", PROGRAMMABILITY PG-Z3).
+ * Where akou keeps its API keys, the provider's and the `cloud` preset's (docs/providers.md "Keys",
+ * PROGRAMMABILITY PG-Z3).
  *
- * On macOS it is a generic password in the login Keychain, service `akou`, account
- * `provider.apiKey`, written and read through Apple's `security` command: `config.json` never holds
- * it. On Windows and Linux there is no store yet (Credential Manager and libsecret come later), so
- * the key stays in `config.json`, which only its owner can read.
+ * On macOS each is a generic password in the login Keychain, service `akou`, account the setting's
+ * name (`provider.apiKey`, `asr.cloud.apiKey`), written and read through Apple's `security`
+ * command: `config.json` never holds it. On Windows and Linux there is no store yet (Credential
+ * Manager and libsecret come later), so the key stays in `config.json`, which only its owner can
+ * read.
  *
  * The key never reaches a command line, where `ps` would show it: it is written by `security -i`,
  * which reads the command from stdin, as hex (`-X`), so nothing in it needs quoting. No error from
@@ -15,7 +17,7 @@
  */
 
 /** The settings kept in the store instead of `config.json`. */
-export const STORED_SECRETS = ["provider.apiKey"] as const;
+export const STORED_SECRETS = ["provider.apiKey", "asr.cloud.apiKey"] as const;
 export type StoredSecret = (typeof STORED_SECRETS)[number];
 
 export interface SecretStore {

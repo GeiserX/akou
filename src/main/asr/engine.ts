@@ -83,6 +83,12 @@ export interface FinalEngine {
    * engine over its memory budget (`asr.memoryBudgetMb`) instead of loading it.
    */
   readonly memoryMb?: number;
+  /**
+   * The length a file job's pieces are joined up to before this engine decodes them, seconds: an
+   * engine priced and paced per request (the `cloud` engine) hears a few long units instead of one
+   * per pause. Absent: each piece is a unit.
+   */
+  readonly unitSeconds?: number;
   load(): Promise<void>;
   unload(): Promise<void>;
   decode(unit: FinalUnit): Promise<Hypothesis>;
@@ -337,7 +343,33 @@ export type ModelSpec = (
       diarizeHelper?: readonly string[];
     }
   | { kind: "module"; path: string; model: string; options?: unknown }
-) & { final?: LlamaEngineSpec; fusion?: FusionSpec; translate?: TranslateSpec };
+) & {
+  final?: LlamaEngineSpec;
+  fusion?: FusionSpec;
+  translate?: TranslateSpec;
+  cloud?: CloudEngineSpec;
+};
+
+/**
+ * The `cloud` engine of a file job (cloud.ts): a model behind an OpenAI-style chat route that takes
+ * audio. It decodes the job's units in place of the recognizer, as `final` does; the model set
+ * still gives the VAD, the speaker labels and, with `fallback` `local`, the recognizer the job
+ * falls back to when the cloud fails.
+ */
+export interface CloudEngineSpec {
+  kind: "cloud";
+  engine: "cloud";
+  /** `asr.cloud.url`, checked, without a trailing slash. */
+  url: string;
+  /** `asr.cloud.model`. */
+  model: string;
+  /** `asr.cloud.apiKey`: never logged, never part of a message. */
+  key: string;
+  /** `asr.cloud.annotate`: mark how things were said. */
+  annotate: boolean;
+  /** `asr.cloud.fallback`. */
+  fallback: "local" | "error";
+}
 
 /** The engine of a translate job: Canary or Whisper on transcribe-cpp, or a test module's. */
 export type TranslateSpec = (

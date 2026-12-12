@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { ACTIVATIONS } from "../../core/dictation/activation.ts";
 import { parseCidr } from "../api/net.ts";
 import { ACCELERATOR_SETTINGS } from "../asr/accelerator.ts";
+import { checkCloudUrl } from "../asr/cloud.ts";
 import { FINAL_MODELS, finalModelId } from "../asr/final-model.ts";
 import { enginesRefusal, FUSION_DEFAULT, FUSION_ENGINES, fuserRefusal } from "../asr/fusion.ts";
 import { LIVE_ENGINE_SETTINGS } from "../asr/live-engines.ts";
@@ -589,6 +590,46 @@ export const SETTINGS = {
     default: "rover-conf",
     check: (v) => fuserRefusal(v as string),
     doc: "How the `fusion` preset joins its engines' words: `rover-conf` (the default) aligns them and keeps, word by word, the one most engines wrote, weighted by each engine's confidence in it; `rover-freq` counts engines only, and loses words past three engines; `first` keeps the first engine's text and uses the others only where it failed. Needs no provider. The fusers that ask a language model (`llm-pick`, `llm-free`) are not built.",
+  },
+  "asr.cloud.url": {
+    type: "string",
+    max: 2000,
+    default: "",
+    // Where a `cloud` job's audio goes: set in the file or the window, never over the API, so the
+    // API token cannot send recordings to a host it chose.
+    apiWritable: false,
+    windowWritable: true,
+    check: (v) => checkCloudUrl(v as string),
+    doc: "The `cloud` preset's model server: the base of an OpenAI-style API whose chat route takes audio, such as `https://api.openai.com/v1` or Gemini's `https://generativelanguage.googleapis.com/v1beta/openai`. `https`, or `http` to this machine only. Empty, the default: the `cloud` preset is off and no audio ever leaves this machine for it. Set in the config file or the window, never over the API. A job's audio goes there only when the job names the `cloud` preset; `auto` never picks it.",
+  },
+  "asr.cloud.model": {
+    type: "string",
+    max: 200,
+    default: "",
+    doc: "The model the `cloud` preset asks, by the server's own name for it. It must accept audio input in a chat message (`input_audio`). Empty: the `cloud` preset is off.",
+  },
+  "asr.cloud.apiKey": {
+    type: "string",
+    max: 400,
+    default: "",
+    secret: true,
+    // Never the value in the error: it is the key.
+    check: (v) =>
+      KEY_TEXT.test(v as string)
+        ? null
+        : "must be letters, digits and symbols only, with no spaces",
+    doc: "The API key the `cloud` preset sends as the bearer. On macOS the desktop app saves it in the Keychain, never in the config file; elsewhere, and in server mode, it stays in the config file, which only its owner can read. Never shown back or logged. Empty: the `cloud` preset is off.",
+  },
+  "asr.cloud.annotate": {
+    type: "boolean",
+    default: false,
+    doc: "Ask the `cloud` preset's model to also mark how things were said, as short cues in square brackets where they happen: `[laughs]`, `[sighs]`, `[pause]`, `[hesitant]`, `[whispering]`, `[shouting]`, `[sarcastic]`, `[crosstalk]`, `[inaudible]`, and `[emphasis]` before a stressed word. The cues are part of the text and its words.",
+  },
+  "asr.cloud.fallback": {
+    type: "string",
+    values: ["local", "error"],
+    default: "local",
+    doc: "When the `cloud` preset's model gives no transcript (no answer, a refused key, a model that takes no audio): `local` transcribes the same audio on this machine's own model and the result's `warnings` says so; `error` fails the job with the reason. The upload stays until the job ends either way.",
   },
   "asr.memoryBudgetMb": {
     type: "integer",

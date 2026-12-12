@@ -31,6 +31,18 @@ docker run --rm -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.2 
 
 `best` is the other preset with an engine: Qwen3-ASR-1.7B, run by llama.cpp's `llama-server`, with the same speaker models when a job asks for speakers. `models pull best` fetches Qwen (2.5 GB), the llama-server build for this machine and the speaker models, and leaves Parakeet out. Without the pull, the first `best` job fetches them. A model stays loaded for 10 minutes after its last job, so a run of jobs loads it once, and then its memory comes back; `server.model_idle_minutes` sets that time, and 0 lets it go once no queued job needs it. See [The best preset](server-hardware.md#the-best-preset) for where it runs fast.
 
+`cloud` is off until you switch it on. It sends a job's audio to a model that understands audio, behind an OpenAI-style chat route: OpenAI's API, Gemini's OpenAI-compatible route, or a model server on this machine. Set the three values in `config.json`, never over the API:
+
+```json
+{
+  "asr.cloud.url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "asr.cloud.model": "<a model of that service that accepts audio>",
+  "asr.cloud.apiKey": "<the service's key>"
+}
+```
+
+A job then names it with `preset=cloud`; `auto` never picks it. The provider bills each request, and akou sends a file as units of up to two minutes. `asr.cloud.annotate` adds cues for how things were said, such as `[laughs]`. When the model fails, the job is transcribed by this server's own model and `warnings` says so, or fails with `asr.cloud.fallback` set to `error`. The key stays in this file, which only the server's user can read; the desktop app on macOS keeps it in the Keychain instead.
+
 Inside a container akou listens on every address, and it refuses to start that way (exit 78) until you say a reverse proxy with TLS is in front of it, because akou has no TLS of its own. Say it with `AKOU_BEHIND_PROXY=true`, which sets `server.behind_proxy`, and publish the port on this machine's loopback only, for the proxy to reach:
 
 ```sh

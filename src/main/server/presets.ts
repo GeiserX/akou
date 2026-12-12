@@ -1,17 +1,19 @@
 /**
  * The presets a client names instead of a model (docs/ux/SERVER.md section 8, SV-R1), in the order
- * of the table there, each with its engines, its speaker model and how it joins its engines. Three
+ * of the table there, each with its engines, its speaker model and how it joins its engines. Four
  * are built: `fast` over Parakeet TDT 0.6B v3 on sherpa-onnx, `best` over Qwen3-ASR-1.7B on
  * llama-server, and `fusion`, which runs Qwen3-ASR, Whisper large-v3 and Parakeet over the same
- * pieces and joins their words by confidence ROVER (ASR-6). `lite` and `auto`'s hardware choice are
+ * pieces and joins their words by confidence ROVER (ASR-6); `cloud` sends the audio to a cloud model
+ * its owner configured (`asr.cloud.*`, asr/cloud.ts). `lite` and `auto`'s hardware choice are
  * listed as unavailable; `lite`'s engine ids are provisional, as the design says.
  */
 
+import { CLOUD_ENGINE } from "../asr/cloud.ts";
 import { FUSION_DEFAULT } from "../asr/fusion.ts";
 import { QWEN_ASR } from "../asr/llama-catalog.ts";
 import { NEMOTRON, RECOGNIZER } from "../asr/models.ts";
 
-export const PRESET_NAMES = ["lite", "fast", "best", "fusion", "auto"] as const;
+export const PRESET_NAMES = ["lite", "fast", "best", "fusion", "cloud", "auto"] as const;
 export type PresetName = (typeof PRESET_NAMES)[number];
 
 export interface Preset {
@@ -70,6 +72,16 @@ export const PRESETS: readonly Preset[] = [
     diarizer: NEMOTRON,
     fusion: "rover-conf",
     hardware: "a GPU, as for best: every engine decodes the whole file, one after another",
+    speed: "estimated",
+    built: true,
+  },
+  {
+    // Off until its owner sets `asr.cloud.*`, and never what `auto` picks: the audio leaves.
+    name: "cloud",
+    engines: [CLOUD_ENGINE],
+    diarizer: NEMOTRON,
+    fusion: null,
+    hardware: "none: a cloud model with audio input, behind an OpenAI-style chat route",
     speed: "estimated",
     built: true,
   },

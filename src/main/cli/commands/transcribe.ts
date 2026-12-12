@@ -20,7 +20,7 @@ import { api, type Body, type Command, finish } from "../context.ts";
 import { uploadFile } from "../upload-body.ts";
 import { usage } from "./calls.ts";
 
-const PRESETS = ["lite", "fast", "best", "fusion", "auto"];
+const PRESETS = ["lite", "fast", "best", "fusion", "cloud", "auto"];
 
 export const transcribeCommand: Command = {
   name: "transcribe",
@@ -50,6 +50,8 @@ export const transcribeCommand: Command = {
     "The job then stays in `akou jobs list` for server.retain_days.",
     "AKOU_URL sends the file to an akou server instead, with the key in AKOU_API_KEY or in the",
     "file AKOU_API_KEY_FILE names; the server deletes the job once the text is printed.",
+    "--preset cloud sends the audio to the cloud model that akou's owner set in asr.cloud.url and",
+    "asr.cloud.model; it is off until then, and never what auto picks.",
     "Exit codes: 0 done (no speech prints nothing), 64 usage, 69 no akou to reach, 70 the job failed.",
   ],
   examples: [

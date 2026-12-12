@@ -244,6 +244,8 @@ export interface JobServiceOptions {
   fusion?(): { fuser: string; engines: readonly string[] };
   /** What `auto` runs here now (SV-R2, `autoChoice`); absent, `fast`. */
   auto?(): { model: string; preset: string };
+  /** Why the `cloud` preset cannot run now (`cloudRefusal`), or null; absent, it cannot. */
+  cloud?(): string | null;
   diarizer(): DiarizerKind;
   /** A key's webhook secrets (SV-E2); none for the app's token or an admin session. */
   secrets(keyId: string): string[];
@@ -395,9 +397,14 @@ export function registryKnows(id: string): boolean {
 
 /** What a client is told about a result that is less than it asked for. */
 export function jobWarnings(
-  pass: Pick<JobPassResult, "speakers" | "segments" | "untimed">,
+  pass: Pick<JobPassResult, "speakers" | "segments" | "untimed" | "fallback">,
 ): string[] {
   const out: string[] = [];
+  if (pass.fallback) {
+    out.push(
+      `the ${pass.fallback.from} engine failed, so this machine's own model wrote the text: ${pass.fallback.reason}`,
+    );
+  }
   const { asked, labelled, error } = pass.speakers;
   if (asked && !labelled && pass.segments.length > 0) {
     out.push(
@@ -847,6 +854,7 @@ export class JobService {
       fusion: this.o.fusion?.(),
       unknownIsAuto,
       auto: () => this.auto(),
+      cloud: () => (this.o.cloud ? this.o.cloud() : "the cloud preset is off on this akou"),
     });
   }
 

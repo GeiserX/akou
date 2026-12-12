@@ -532,8 +532,8 @@ describe("SV-K1: GET /v1/server", () => {
 
   test("answers with no token in both modes; the presets equal section 8's table", async () => {
     const names = docPresets();
-    // The parse itself can fail: it must find the five rows.
-    expect(names).toEqual(["lite", "fast", "best", "fusion", "auto"]);
+    // The parse itself can fail: it must find the six rows.
+    expect(names).toEqual(["lite", "fast", "best", "fusion", "cloud", "auto"]);
     for (const [rig, mode] of [
       [app, "app"],
       [server, "server"],

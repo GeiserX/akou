@@ -58,6 +58,7 @@ import { CHANNELS, type Clock, realClock } from "../capture/engine.ts";
 import type { DecodeList } from "../vocab/decode-list.ts";
 import {
   ASR_RATE,
+  type CloudEngineSpec,
   type DiarizedSpan,
   type FinalEngine,
   type FusionEngineSpec,
@@ -1890,6 +1891,11 @@ export interface JobPassResult {
   aligner?: string;
   /** Pieces whose words keep no times though the engine's could have had them, by reason. */
   untimed?: { reason: string; units: number }[];
+  /**
+   * The engine the job asked for failed and this machine's own recognizer wrote the text instead
+   * (`asr.cloud.fallback` `local`): which engine, and why.
+   */
+  fallback?: { from: string; reason: string };
 }
 
 /** The N-engine pass of a job: the engines in priority order, the fuser, the memory budget. */
@@ -1920,6 +1926,26 @@ export interface FusionPass {
  *
  * Each piece left undecoded and each loop cut is one `debug` line with its times, never its text.
  */
+/**
+ * Pieces joined in order while the joined span stays within `max` samples and keeps one speaker:
+ * the units of an engine that wants long ones (`FinalEngine.unitSeconds`). The pause between two
+ * joined pieces goes with them. A piece longer than `max` stays as it is.
+ */
+export function joinPieces<P extends { from: number; to: number }>(
+  pieces: readonly P[],
+  max: number,
+  speaker: (p: P) => string | null = () => null,
+): { from: number; to: number }[] {
+  const out: { from: number; to: number; spk: string | null }[] = [];
+  for (const p of pieces) {
+    const spk = speaker(p);
+    const last = out[out.length - 1];
+    if (last && last.spk === spk && p.to - last.from <= max) last.to = p.to;
+    else out.push({ from: p.from, to: p.to, spk });
+  }
+  return out.map(({ from, to }) => ({ from, to }));
+}
+
 export async function runJobPass(
   input: JobPassInput,
   models: ModelSet,
@@ -2010,7 +2036,7 @@ export async function runJobPass(
   // leave one, and an engine that writes text on noise (Qwen answers a filler) would put a word
   // there that the plain run does not have.
   const at = (n: number) => round3((from + n) / ASR_RATE);
-  const pieces = timelinePieces(samples, kept, window, o, spans, heardSpeech).filter((piece) => {
+  let pieces = timelinePieces(samples, kept, window, o, spans, heardSpeech).filter((piece) => {
     const speech = heardSpeech
       .slice(Math.floor(piece.from / window), Math.ceil(piece.to / window))
       .includes(true);
@@ -2022,6 +2048,13 @@ export async function runJobPass(
     }
     return speech;
   });
+  // An engine that wants long units (the cloud engine) hears the pieces joined, one speaker each.
+  const unitWins = one?.unitSeconds ? Math.floor(one.unitSeconds * ASR_RATE) : 0;
+  if (unitWins > 0) {
+    const label = (p: Piece) =>
+      spans.length > 0 ? labelPiece(p, spans, Number.POSITIVE_INFINITY) : null;
+    pieces = joinPieces(pieces, unitWins, label);
+  }
   const pass = await runEngines(
     engines,
     pieces.map((p) => ({ samples, from: p.from, to: p.to })),
@@ -2204,11 +2237,12 @@ function engineKey(spec: LlamaEngineSpec | undefined): string {
 /** The kept engine's key for a job: Qwen's spec without its per-job aligner, else the translate spec. */
 function jobKey(models: ToJob["models"]): string {
   if (models.final) return engineKey(models.final);
+  if (models.cloud) return JSON.stringify(models.cloud);
   return models.translate ? JSON.stringify(models.translate) : "";
 }
 
 async function engineFor(m: ToJob, reply: (r: FromJob) => void): Promise<FinalEngine | undefined> {
-  const spec = m.models.final ?? m.models.translate;
+  const spec = m.models.final ?? m.models.cloud ?? m.models.translate;
   const key = jobKey(m.models);
   if (jobEngine && jobEngine.key !== key) {
     await jobEngine.engine.unload();
@@ -2226,6 +2260,11 @@ async function engineFor(m: ToJob, reply: (r: FromJob) => void): Promise<FinalEn
     const a = alignerOf(m.models.final, hooks);
     // The key names a llama-server spec, so the kept engine is the Qwen one.
     (jobEngine.engine as QwenEngine).setAligner(a.aligner, a.untimed);
+    return jobEngine.engine;
+  }
+  if (m.models.cloud) {
+    const { CloudEngine } = await import("./cloud.ts");
+    jobEngine ??= { key, engine: new CloudEngine(m.models.cloud, { signal: () => jobSignal }) };
     return jobEngine.engine;
   }
   if (!jobEngine) {
@@ -2358,7 +2397,7 @@ async function fusionEngines(
 async function runJobInWorker(m: ToJob, reply: (r: FromJob) => void): Promise<void> {
   let lastSent = Number.NEGATIVE_INFINITY;
   let lastStage: JobProgress["stage"] | null = null;
-  const { final: _, fusion, translate: _t, ...setSpec } = m.models;
+  const { final: _, fusion, translate: _t, cloud, ...setSpec } = m.models;
   const key = JSON.stringify(setSpec);
   if (jobModels?.key !== key) jobModels = { key, set: loadModelSet(setSpec as ModelSpec) };
   let models: ModelSet | null = null;
@@ -2375,7 +2414,7 @@ async function runJobInWorker(m: ToJob, reply: (r: FromJob) => void): Promise<vo
     models = await jobModels.set;
     // An engine that starts for this job starts inside its first decode, so the job's decode time
     // would carry the start: such a job reports none.
-    const kept = m.models.final ?? m.models.translate;
+    const kept = m.models.final ?? m.models.cloud ?? m.models.translate;
     const starts = kept !== undefined && jobEngine?.key !== jobKey(m.models);
     // A fusion job stops a llama-server kept from an earlier job: one Metal engine at a time.
     const single = await engineFor(m, reply);
@@ -2383,42 +2422,56 @@ async function runJobInWorker(m: ToJob, reply: (r: FromJob) => void): Promise<vo
     const engine: FinalEngine | FusionPass | undefined = fusion
       ? { engines: fused, fuser: fusion.fuser, memoryBudgetMb: fusion.memoryBudgetMb }
       : single;
-    const result = await runJobPass(
-      {
-        samples: m.samples,
-        diarize: m.diarize,
-        decode: m.decode,
-        language: m.language,
-        glossary: m.glossary,
-        languages: m.languages,
-        options: m.options,
-        progress: (p) => {
-          // A cancelled job stops at the next piece, so the Worker can free its models and go.
-          if (m.abort && Atomics.load(m.abort, 0) === 1) {
-            throw Object.assign(new Error("the job was cancelled"), { code: "cancelled" });
-          }
-          // A new stage always goes; within one, at most once a second, and the last figure.
-          const now = performance.now();
-          if (
-            p.stage === lastStage &&
-            now - lastSent < PROGRESS_EVERY_MS &&
-            p.done_s < (p.total_s ?? 0)
-          ) {
-            return;
-          }
-          lastSent = now;
-          lastStage = p.stage;
-          reply({ type: "progress", ...p });
-        },
+    // A fallback pass runs the same input: nothing in a pass writes to the samples.
+    const input: JobPassInput = {
+      samples: m.samples,
+      diarize: m.diarize,
+      decode: m.decode,
+      language: m.language,
+      glossary: m.glossary,
+      languages: m.languages,
+      options: m.options,
+      progress: (p) => {
+        // A cancelled job stops at the next piece, so the Worker can free its models and go.
+        if (m.abort && Atomics.load(m.abort, 0) === 1) {
+          throw Object.assign(new Error("the job was cancelled"), { code: "cancelled" });
+        }
+        // A new stage always goes; within one, at most once a second, and the last figure.
+        const now = performance.now();
+        if (
+          p.stage === lastStage &&
+          now - lastSent < PROGRESS_EVERY_MS &&
+          p.done_s < (p.total_s ?? 0)
+        ) {
+          return;
+        }
+        lastSent = now;
+        lastStage = p.stage;
+        reply({ type: "progress", ...p });
       },
-      models,
-      (level, msg) => reply({ type: "log", level, msg }),
-      engine,
-    ).finally(async () => {
-      // A fusion list's engines are the job's own: none is kept running after it.
-      for (const e of fused) await e.unload().catch(() => {});
-    });
-    if (starts) delete result.decode_s;
+    };
+    const log = (level: JobLogLevel, msg: string) => reply({ type: "log", level, msg });
+    let result: JobPassResult;
+    try {
+      result = await runJobPass(input, models, log, engine).finally(async () => {
+        // A fusion list's engines are the job's own: none is kept running after it.
+        for (const e of fused) await e.unload().catch(() => {});
+      });
+    } catch (err) {
+      // The cloud failed: with `asr.cloud.fallback` `local` this machine's recognizer writes the
+      // text from the same samples, and the result says so; else the job fails with its reason.
+      if (cloud?.fallback !== "local" || (err as { code?: string }).code !== "cloud_unavailable")
+        throw err;
+      const reason = (err as Error).message;
+      log("warn", `${reason}; transcribing on this machine instead (asr.cloud.fallback local)`);
+      result = {
+        ...(await runJobPass(input, models, log)),
+        fallback: { from: (cloud as CloudEngineSpec).engine, reason },
+      };
+    }
+    // An engine that started for this job, or one across the network, says nothing of this
+    // machine's speed (SV-U6).
+    if (starts || cloud) delete result.decode_s;
     reply({ type: "job.done", result, loads: { ...models.loads } });
   } catch (err) {
     if (!models) jobModels = null;
