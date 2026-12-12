@@ -18,7 +18,7 @@ The speaker model is Nemotron by default, and that needs no step. Only to use py
 
 ```sh
 docker run --rm -v akou-data:/data --entrypoint sh drumsergio/akou:1.8.2 -c \
-  'mkdir -p /data/.config/akou && echo "{ \"asr.diarizer\": \"embeddings\" }" > /data/.config/akou/config.json'
+  'umask 077 && mkdir -p /data/.config/akou && echo "{ \"asr.diarizer\": \"embeddings\" }" > /data/.config/akou/config.json'
 ```
 
 Then pull. Mount the data volume too, since the pull reads `asr.diarizer` from the settings there:
@@ -30,6 +30,18 @@ docker run --rm -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.2 
 `fast` fetches everything the server loads before it transcribes: Parakeet TDT 0.6B v3, the voice-activity model and the two speaker models (Nemotron 3 Diarization and TitaNet; pyannote in place of Nemotron with `asr.diarizer` set to `embeddings`). A second run checks every file's SHA-256 and downloads nothing. `akou models pull MODEL` fetches one model by the id `akou models list` shows.
 
 `best` is the other preset with an engine: Qwen3-ASR-1.7B, run by llama.cpp's `llama-server`, with the same speaker models when a job asks for speakers. `models pull best` fetches Qwen (2.5 GB), the llama-server build for this machine and the speaker models, and leaves Parakeet out. Without the pull, the first `best` job fetches them. A model stays loaded for 10 minutes after its last job, so a run of jobs loads it once, and then its memory comes back; `server.model_idle_minutes` sets that time, and 0 lets it go once no queued job needs it. See [The best preset](server-hardware.md#the-best-preset) for where it runs fast.
+
+`cloud` is off until you switch it on. It sends a job's audio to a model that understands audio, behind an OpenAI-style chat route: OpenAI's API, Gemini's OpenAI-compatible route, or a model server on this machine. Set the three values in `config.json`, never over the API:
+
+```json
+{
+  "asr.cloud.url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "asr.cloud.model": "<a model of that service that accepts audio>",
+  "asr.cloud.apiKey": "<the service's key>"
+}
+```
+
+A job then names it with `preset=cloud`; `auto` never picks it. The provider bills each request, and akou sends a file as units of up to two minutes. `asr.cloud.annotate` adds cues for how things were said, such as `[laughs]`. When the model fails, the job is transcribed by this server's own model and `warnings` says so, or fails with `asr.cloud.fallback` set to `error`. The key stays in this file. akou writes the file readable by the server's user only (mode 600) whenever it saves it, but a file you write by hand keeps the mode you gave it: write it under `umask 077`, as above, or `chmod 600` it and `chmod 700` its folder before you add the key. The desktop app on macOS keeps the key in the Keychain instead.
 
 Inside a container akou listens on every address, and it refuses to start that way (exit 78) until you say a reverse proxy with TLS is in front of it, because akou has no TLS of its own. Say it with `AKOU_BEHIND_PROXY=true`, which sets `server.behind_proxy`, and publish the port on this machine's loopback only, for the proxy to reach:
 

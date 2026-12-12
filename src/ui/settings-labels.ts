@@ -193,6 +193,24 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
       ["first", "First engine, gaps filled from the others"],
     ],
   },
+  "asr.cloud.url": {
+    label: "Cloud model server",
+    help: "A file sent with the cloud preset goes here. Audio leaves this computer only for a job that asks for it.",
+    empty: "Off",
+  },
+  "asr.cloud.model": { label: "Cloud model", help: "Its name on that server. It must take audio." },
+  "asr.cloud.apiKey": { label: "Cloud API key" },
+  "asr.cloud.annotate": {
+    label: "Mark how things were said",
+    help: "Short cues in brackets, such as laughs or a pause.",
+  },
+  "asr.cloud.fallback": {
+    label: "When the cloud fails",
+    choices: [
+      ["local", "Transcribe on this computer"],
+      ["error", "Fail the job"],
+    ],
+  },
   "asr.memoryBudgetMb": {
     label: "Memory an engine may need",
     unit: "MB",

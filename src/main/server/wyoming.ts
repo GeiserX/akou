@@ -31,6 +31,7 @@ import { chooseModel, laneAsk, queueFullError } from "../api/routes/jobs.ts";
 import { namesModel } from "../api/routes/openai.ts";
 import { modelState } from "../api/routes/server.ts";
 import type { ApiApp } from "../api/server.ts";
+import { CLOUD_ENGINE } from "../asr/cloud.ts";
 import { MODELS, WHISPER_LANGUAGES } from "../asr/models.ts";
 import type { LoadedConfig } from "../config/schema.ts";
 import { streamingWavHeader } from "./audio.ts";
@@ -129,7 +130,8 @@ export function info(d: Pick<WyomingDeps, "app" | "jobs">): WyomingEvent {
     version: null,
     languages,
   });
-  const models = PRESETS.filter((p) => p.built).map((p) =>
+  // A voice satellite's audio is not sent to a cloud model by its name: `cloud` is not offered.
+  const models = PRESETS.filter((p) => p.built && p.name !== "cloud").map((p) =>
     model(p.name, offered(p.name), presetLanguages(p.name)),
   );
   let auto: { model: string; preset: string } | null = null;
@@ -417,13 +419,23 @@ export class WyomingServer {
     const interactive = jobs.interactive(true);
     let choice: ReturnType<typeof chooseModel>;
     try {
-      const ask = s.transcribe.name ? { model: s.transcribe.name } : {};
+      // The cloud preset is neither offered nor taken here (`info`): that name is no opinion.
+      const named = s.transcribe.name && s.transcribe.name !== "cloud" ? s.transcribe.name : "";
+      const ask = named ? { model: named } : {};
       choice = chooseModel(
         jobs,
         interactive && !namesModel(jobs, ask.model) ? laneAsk(jobs, {}) : ask,
         { diarize: false },
         true,
       );
+      // Whatever the defaults say, a satellite's audio never goes to the cloud preset.
+      if (choice.preset === CLOUD_ENGINE || choice.model === CLOUD_ENGINE) {
+        throw new HttpError(
+          409,
+          "preset_unavailable",
+          `the ${CLOUD_ENGINE} preset is not offered over Wyoming`,
+        );
+      }
     } catch (err) {
       rmSync(f.path, { force: true });
       throw err;

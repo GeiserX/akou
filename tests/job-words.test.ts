@@ -221,4 +221,42 @@ describe("decodeUnit: one engine, one span, the whole hypothesis", () => {
     ).rejects.toThrow("engine down");
     expect(skipped).toEqual([]);
   });
+
+  test("a refusal that names an atFloor error is halved, then that error ends the pass at the floor", async () => {
+    const calls: number[] = [];
+    const big: FinalEngine = {
+      ...stub({ text: "", words: [] }),
+      decode: async (u) => {
+        calls.push(u.samples.length);
+        throw Object.assign(new Error("too large"), { atFloor: new Error("cloud down") });
+      },
+    };
+    const skipped: string[] = [];
+    const x = silence(50);
+    await expect(
+      decodeUnit(big, { lang: "auto", glossary: [] }, x, 0, x.length, DEFAULT_FINAL, (_a, _b, e) =>
+        skipped.push(e),
+      ),
+    ).rejects.toThrow("cloud down");
+    // Halved first (50 s, then 25 s), never skipped.
+    expect(calls.length).toBeGreaterThan(1);
+    expect(skipped).toEqual([]);
+    // Positive control: the same refusal without atFloor is skipped at the floor.
+    const plain: FinalEngine = {
+      ...big,
+      decode: async () => {
+        throw new Error("too large");
+      },
+    };
+    await decodeUnit(
+      plain,
+      { lang: "auto", glossary: [] },
+      x,
+      0,
+      x.length,
+      DEFAULT_FINAL,
+      (_a, _b, e) => skipped.push(e),
+    );
+    expect(skipped.length).toBeGreaterThan(0);
+  });
 });

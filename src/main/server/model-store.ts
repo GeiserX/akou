@@ -36,6 +36,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { CLOUD_NOT_DEFAULT } from "../asr/cloud.ts";
 import {
   enginesRefusal,
   FUSION_DEFAULT,
@@ -141,6 +142,8 @@ export interface ResolveOptions {
   unknownIsAuto?: boolean;
   /** What `auto` runs here (`autoChoice`); absent, `fast`. */
   auto?: () => { model: string; preset: string };
+  /** Why the `cloud` preset cannot run here (`cloudRefusal`), or null; absent, it cannot. */
+  cloud?: () => string | null;
 }
 
 /** `fast`, what `auto` runs when nothing tells this server more (a recognizer given at start). */
@@ -225,6 +228,18 @@ function pick(
       );
     }
     if (v === "fusion") return { model: preset, preset: v, source };
+    if (v === "cloud") {
+      // Never a default: the audio leaves this machine only for a job that names the preset.
+      if (source === "server_default") {
+        throw new ModelRefused(409, "preset_unavailable", CLOUD_NOT_DEFAULT, {
+          preset: v,
+          setting: "server.default_model",
+        });
+      }
+      // Opt-in: off until its owner configures it, so a client's word alone never sends audio out.
+      const why = o.cloud ? o.cloud() : "the cloud preset is off on this akou";
+      if (why !== null) throw new ModelRefused(409, "preset_unavailable", why, { preset: v });
+    }
     return { model: p.engines[0] as string, preset: v, source };
   }
   const fused = fusionParts(v);
@@ -317,9 +332,10 @@ export interface ModelStoreOptions {
   catalog(): readonly ModelSpecEntry[];
   /**
    * What a recognizer runs on besides its own files: the llama-server build for Qwen. Fetched,
-   * kept and swept with it.
+   * kept and swept with it. `held` asks what a job already queued or running may still load,
+   * which a setting changed under it must not shrink (the cloud's local fallback).
    */
-  requires?(recognizer: string): readonly string[];
+  requires?(recognizer: string, held?: boolean): readonly string[];
   /**
    * What makes a recognizer's result better but is never waited for: the word-time aligner for
    * Qwen. A job never waits on it and `admit` never counts it; `fetchExtras` starts its download
@@ -691,21 +707,22 @@ export class ModelStore {
   /**
    * The model ids a job on `recognizer` loads: it, the runtime it runs on, and the helpers the
    * machine needs. Given the `job`, only what a file job runs (SV-M1): never a live-only model, and
-   * the speaker models only when it asks for speaker labels.
+   * the speaker models only when it asks for speaker labels. `held`: for a job already queued or
+   * running, or a Worker's model, so the sweep keeps what it may still load (`requires`).
    */
-  needs(recognizer: string, job?: { diarize: boolean }): string[] {
+  needs(recognizer: string, job?: { diarize: boolean }, held = false): string[] {
     const machine = this.o.machine();
     if (machine === null) return [];
     // A fused list needs each of its engines and what each runs on, the helpers once.
     const fused = fusionParts(recognizer);
-    if (fused) return [...new Set(fused.engines.flatMap((id) => this.needs(id, job)))];
+    if (fused) return [...new Set(fused.engines.flatMap((id) => this.needs(id, job, held)))];
     const runs = (m: ModelSpecEntry) =>
       !job || (!liveOnly(m) && (job.diarize || kindOf(m) !== "speakers"));
     const out = machine
       .filter((m) => m.id === recognizer || (!isRecognizer(m) && runs(m)))
       .map((m) => m.id);
     if (!out.includes(recognizer) && this.entry(recognizer)) out.unshift(recognizer);
-    for (const id of this.o.requires?.(recognizer) ?? []) {
+    for (const id of this.o.requires?.(recognizer, held) ?? []) {
       if (!out.includes(id) && this.entry(id)) out.splice(1, 0, id);
     }
     return out;

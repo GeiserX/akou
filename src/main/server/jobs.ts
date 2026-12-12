@@ -244,6 +244,8 @@ export interface JobServiceOptions {
   fusion?(): { fuser: string; engines: readonly string[] };
   /** What `auto` runs here now (SV-R2, `autoChoice`); absent, `fast`. */
   auto?(): { model: string; preset: string };
+  /** Why the `cloud` preset cannot run now (`cloudRefusal`), or null; absent, it cannot. */
+  cloud?(): string | null;
   diarizer(): DiarizerKind;
   /** A key's webhook secrets (SV-E2); none for the app's token or an admin session. */
   secrets(keyId: string): string[];
@@ -395,9 +397,14 @@ export function registryKnows(id: string): boolean {
 
 /** What a client is told about a result that is less than it asked for. */
 export function jobWarnings(
-  pass: Pick<JobPassResult, "speakers" | "segments" | "untimed">,
+  pass: Pick<JobPassResult, "speakers" | "segments" | "untimed" | "fallback">,
 ): string[] {
   const out: string[] = [];
+  if (pass.fallback) {
+    out.push(
+      `the ${pass.fallback.from} engine failed, so this machine's own model wrote the text: ${pass.fallback.reason}`,
+    );
+  }
   const { asked, labelled, error } = pass.speakers;
   if (asked && !labelled && pass.segments.length > 0) {
     out.push(
@@ -847,6 +854,7 @@ export class JobService {
       fusion: this.o.fusion?.(),
       unknownIsAuto,
       auto: () => this.auto(),
+      cloud: () => (this.o.cloud ? this.o.cloud() : "the cloud preset is off on this akou"),
     });
   }
 
@@ -1224,11 +1232,14 @@ export class JobService {
     const owner = this.o.ownerHeld?.();
     const defaults = new Set(owner ? owner.defaults : shelf.needs(this.defaultRecognizer()));
     const inUse = new Set<string>(owner?.inUse ?? []);
+    // `held`: a job's Worker may load what its settings named at its start, whatever they say now.
     for (const j of [...this.store.queued(), ...this.store.running()]) {
-      for (const id of this.localNeeds(j)) inUse.add(id);
+      if (j.route === "remote") continue;
+      for (const id of shelf.needs(this.modelOf(j), j, true)) inUse.add(id);
     }
     for (const s of [...this.slots, ...this.laneSlots]) {
-      if (s.worker && s.model) for (const id of shelf.needs(s.model)) inUse.add(id);
+      if (s.worker && s.model)
+        for (const id of shelf.needs(s.model, undefined, true)) inUse.add(id);
     }
     return { defaults, inUse };
   }

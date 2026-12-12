@@ -93,6 +93,7 @@ import {
   alignerPlan,
   imageAligner,
 } from "./asr/aligner-catalog.ts";
+import { CLOUD_ENGINE, cloudRefusal, cloudRequires, cloudSpec } from "./asr/cloud.ts";
 import type { DiarizerKind, LlamaEngineSpec, ModelSpec, ParakeetDecoding } from "./asr/engine.ts";
 import {
   chooseFinalModel,
@@ -2320,7 +2321,7 @@ export class AkouApp implements ApiApp {
             `${k} is read from the Keychain; server mode keeps it in the config file, so set it there`,
           );
       } catch (err) {
-        this.log("warn", `${k}: ${(err as Error).message}; the assistant has no key for now`);
+        this.log("warn", `${k}: ${(err as Error).message}; it has no key for now`);
       }
     }
     return this.withSecrets(cfg);
@@ -2390,18 +2391,35 @@ export class AkouApp implements ApiApp {
       for (const k of STORED_SECRETS) if (next[k] !== this.cfg.file[k]) this.secretValues.delete(k);
       return;
     }
+    // One save is all its keys or none: a key that fails puts back the ones saved before it.
+    const done: { k: StoredSecret; was: string | undefined; inFile: boolean }[] = [];
     for (const k of STORED_SECRETS) {
       const v = typeof next[k] === "string" ? (next[k] as string) : "";
       if (v === (this.secretValues.get(k) ?? "")) {
         if (!this.secretsInFile.has(k)) delete next[k];
         continue;
       }
+      // Recorded before the write: a store can write a value and then refuse it on the read back,
+      // so the key that failed is put back with the ones before it.
+      done.push({ k, was: this.secretValues.get(k), inFile: this.secretsInFile.has(k) });
       try {
         if (v) await store.set(k, v);
         else await store.remove(k);
       } catch (err) {
-        const error = `${k}: ${(err as Error).message}`;
-        throw new HttpError(500, "keychain", error, { errors: [error] });
+        const errors = [`${k}: ${(err as Error).message}`];
+        for (const d of done.reverse()) {
+          try {
+            // A key the file held was not in the store before this save.
+            if (d.was && !d.inFile) await store.set(d.k, d.was);
+            else await store.remove(d.k);
+            if (d.was) this.secretValues.set(d.k, d.was);
+            else this.secretValues.delete(d.k);
+            if (d.inFile) this.secretsInFile.add(d.k);
+          } catch (undo) {
+            errors.push(`${d.k} was saved and could not be put back: ${(undo as Error).message}`);
+          }
+        }
+        throw new HttpError(500, "keychain", errors.join("; "), { errors });
       }
       delete next[k];
       this.secretsInFile.delete(k);
@@ -3350,6 +3368,18 @@ export class AkouApp implements ApiApp {
     const fused = fusionParts(recognizer);
     if (fused) return this.fusionModels(fused.fuser, fused.engines);
     const given = this.o.models;
+    // The cloud engine over this machine's VAD and speaker models; its recognizer stays for the
+    // fallback. Read at each job, so a key or URL changed since the submit is the one used.
+    if (recognizer === CLOUD_ENGINE) {
+      const cloud = cloudSpec(this.cfg.settings);
+      if (!cloud) {
+        throw Object.assign(new Error(cloudRefusal(this.cfg.settings) as string), {
+          code: "preset_unavailable",
+        });
+      }
+      const base = given === undefined ? this.finalSherpaSpec() : given;
+      return base ? { ...base, cloud } : null;
+    }
     // Canary and Whisper run a job alone only as its translate engine (`task=translate`): a
     // transcribe job naming one is refused before it is queued (`runsJobs`). The model set stays
     // for the VAD and the speaker labels; a test's module stands in with its `createEngine`.
@@ -3559,6 +3589,7 @@ export class AkouApp implements ApiApp {
     const jobs = this.jobService;
     if (!jobs) return undefined;
     if (name === "best") return jobs.obtainable(QWEN_ASR);
+    if (name === "cloud") return cloudRefusal(this.cfg.settings) === null;
     // `fusion`: every engine of its list, what each runs on and the helpers (ASR-6).
     if (name === "fusion") {
       const f = fusionChoice(this.cfg.settings);
@@ -4145,7 +4176,12 @@ export class AkouApp implements ApiApp {
       catalog: () =>
         this.o.modelRegistry ??
         MODELS.filter((m) => (m.platforms as readonly string[]).includes(hostPlatform())),
-      requires: (id) => {
+      requires: (id, held) => {
+        // A cloud job falls back to this machine's Parakeet unless its owner chose `error`: then
+        // its files are admitted, fetched and kept like any job's. One already queued or running
+        // keeps them whatever the setting says now: its Worker read the fallback at its start.
+        if (id === CLOUD_ENGINE)
+          return cloudRequires(held ? { "asr.cloud.fallback": "local" } : s());
         if (!this.runsOnLlama(id)) return [];
         const build = this.llamaPlan().build;
         return build ? [build.id] : [];
@@ -4311,6 +4347,7 @@ export class AkouApp implements ApiApp {
         defaultModel: () => s()["server.default_model"],
         auto: () => this.autoChoice(),
         fusion: () => fusionChoice(s()),
+        cloud: () => cloudRefusal(s()),
         diarizer: () => this.runningDiarizer(),
         secrets: (id) => {
           const secret = keys?.secretOf(id);

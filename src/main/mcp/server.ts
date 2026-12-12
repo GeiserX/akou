@@ -2419,9 +2419,11 @@ export function createMcpServer(o: McpOptions): McpServer {
             "The file's absolute path on this machine, such as /Users/me/Downloads/note.m4a.",
           ),
         preset: z
-          .enum(["lite", "fast", "best", "fusion", "auto"])
+          .enum(["lite", "fast", "best", "fusion", "cloud", "auto"])
           .optional()
-          .describe("How much accuracy matters; auto lets the server choose."),
+          .describe(
+            "How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model and runs only where its owner switched it on; name it only when the user asks for it.",
+          ),
         language: z
           .string()
           .optional()
