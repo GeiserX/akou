@@ -1641,9 +1641,10 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: f
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `path` | `string` | yes | The file's absolute path on this machine, such as /Users/me/Downloads/note.m4a. |
-| `preset` | `"lite" or "fast" or "best" or "fusion" or "cloud" or "auto"` | no | How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model and runs only where its owner switched it on; name it only when the user asks for it. |
+| `preset` | `"lite" or "fast" or "best" or "fusion" or "cloud" or "auto"` | no | How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model, by default through the Codex sign-in on the machine akou runs on; name it only when the user asks for it. |
 | `language` | `string` | no | The spoken language as an ISO code such as en or es, or auto. |
 | `diarize` | `boolean` | no | Label the speakers. |
+| `annotate` | `boolean` | no | Only with preset cloud: true also marks how things were said, as cues in square brackets such as [laughs] or [pause]; false writes the words only. Absent: the owner's default. |
 | `title` | `string` | no | A name for the job in akou_jobs_list; default the file's name. |
 | `task` | `"transcribe" or "translate"` | no | "translate" writes the speech in English; default "transcribe". |
 | `keywords` | `string[]` | no | Up to 24 names and terms the speech holds, so the engine spells them right. |
@@ -1662,7 +1663,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: f
       "description": "The file's absolute path on this machine, such as /Users/me/Downloads/note.m4a."
     },
     "preset": {
-      "description": "How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model and runs only where its owner switched it on; name it only when the user asks for it.",
+      "description": "How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model, by default through the Codex sign-in on the machine akou runs on; name it only when the user asks for it.",
       "type": "string",
       "enum": [
         "lite",
@@ -1679,6 +1680,10 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: f
     },
     "diarize": {
       "description": "Label the speakers.",
+      "type": "boolean"
+    },
+    "annotate": {
+      "description": "Only with preset cloud: true also marks how things were said, as cues in square brackets such as [laughs] or [pause]; false writes the words only. Absent: the owner's default.",
       "type": "boolean"
     },
     "title": {

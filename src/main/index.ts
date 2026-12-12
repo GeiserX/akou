@@ -223,6 +223,7 @@ import { CommandProvider } from "./llm/command.ts";
 import {
   type Discovery,
   discoverHarnesses,
+  findProgram,
   HarnessProvider,
   HarnessSpare,
   type HarnessTarget,
@@ -435,6 +436,11 @@ export interface AppOptions {
   webhook?: { fetch?: typeof fetch; backoffMs?: readonly number[] };
   /** Looks for Claude Code and Codex. Tests pass a fake; nothing else does. */
   discover?: (env: Record<string, string | undefined>) => Promise<Discovery>;
+  /**
+   * The Codex program the `cloud` preset's Codex route runs, `[program, ...args]`. Tests pass a
+   * fake app-server; the app finds `codex` on `PATH` or through the login shell.
+   */
+  cloudCodex?: readonly string[];
   clock?: Clock;
   /**
    * Opens a URL with the system (the permission banner's System Settings pane). Tests pass a fake;
@@ -3375,6 +3381,23 @@ export class AkouApp implements ApiApp {
   /** The llama-server binary the last check asked, so each build is asked once. */
   private accelAsked: string | null = null;
 
+  /** Where the cloud engine runs: the Codex route is refused in server mode. */
+  private cloudContext(): { server: boolean } {
+    return { server: this.runMode === "server" };
+  }
+
+  /**
+   * The Codex program for the `cloud` preset's Codex route: a test's fake, else the one harness
+   * discovery found, else one looked up now (`PATH`, then the login shell). Null: none here, which
+   * each unit then reports, so the job falls back as `asr.cloud.fallback` says.
+   */
+  cloudCodex(): readonly string[] | null {
+    if (this.o.cloudCodex) return this.o.cloudCodex;
+    const found = this.discovery?.codex?.path ?? findProgram("codex", this.o.env ?? process.env);
+    if (this.discovery === null) this.discoverHarnesses();
+    return found ? [found] : null;
+  }
+
   /**
    * The engine a file job runs for one recognizer id (SV-S1). The job service has checked its
    * files first. A recognizer given on purpose (tests) runs as given, or, with a test catalog, as
@@ -3387,9 +3410,14 @@ export class AkouApp implements ApiApp {
     // The cloud engine over this machine's VAD and speaker models; its recognizer stays for the
     // fallback. Read at each job, so a key or URL changed since the submit is the one used.
     if (recognizer === CLOUD_ENGINE) {
-      const cloud = cloudSpec(this.cfg.settings);
+      const ctx = { server: this.runMode === "server" };
+      const cloud = cloudSpec(this.cfg.settings, {
+        ...ctx,
+        codex: this.cloudCodex(),
+        version: this.version,
+      });
       if (!cloud) {
-        throw Object.assign(new Error(cloudRefusal(this.cfg.settings) as string), {
+        throw Object.assign(new Error(cloudRefusal(this.cfg.settings, ctx) as string), {
           code: "preset_unavailable",
         });
       }
@@ -3605,7 +3633,7 @@ export class AkouApp implements ApiApp {
     const jobs = this.jobService;
     if (!jobs) return undefined;
     if (name === "best") return jobs.obtainable(QWEN_ASR);
-    if (name === "cloud") return cloudRefusal(this.cfg.settings) === null;
+    if (name === "cloud") return cloudRefusal(this.cfg.settings, this.cloudContext()) === null;
     // `fusion`: every engine of its list, what each runs on and the helpers (ASR-6).
     if (name === "fusion") {
       const f = fusionChoice(this.cfg.settings);
@@ -4363,7 +4391,7 @@ export class AkouApp implements ApiApp {
         defaultModel: () => s()["server.default_model"],
         auto: () => this.autoChoice(),
         fusion: () => fusionChoice(s()),
-        cloud: () => cloudRefusal(s()),
+        cloud: () => cloudRefusal(s(), this.cloudContext()),
         diarizer: () => this.runningDiarizer(),
         secrets: (id) => {
           const secret = keys?.secretOf(id);

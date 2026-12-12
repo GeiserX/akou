@@ -2422,13 +2422,19 @@ export function createMcpServer(o: McpOptions): McpServer {
           .enum(["lite", "fast", "best", "fusion", "cloud", "auto"])
           .optional()
           .describe(
-            "How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model and runs only where its owner switched it on; name it only when the user asks for it.",
+            "How much accuracy matters; auto lets the server choose. cloud sends the audio to a cloud model, by default through the Codex sign-in on the machine akou runs on; name it only when the user asks for it.",
           ),
         language: z
           .string()
           .optional()
           .describe("The spoken language as an ISO code such as en or es, or auto."),
         diarize: z.boolean().optional().describe("Label the speakers."),
+        annotate: z
+          .boolean()
+          .optional()
+          .describe(
+            "Only with preset cloud: true also marks how things were said, as cues in square brackets such as [laughs] or [pause]; false writes the words only. Absent: the owner's default.",
+          ),
         title: z
           .string()
           .min(1)
@@ -2456,6 +2462,7 @@ export function createMcpServer(o: McpOptions): McpServer {
       if (a.preset) form.append("preset", a.preset);
       if (a.language) form.append("language", a.language);
       if (a.diarize !== undefined) form.append("diarize", String(a.diarize));
+      if (a.annotate !== undefined) form.append("annotate", String(a.annotate));
       if (a.title) form.append("title", a.title);
       if (a.task) form.append("task", a.task);
       for (const k of a.keywords ?? []) form.append("keywords[]", k);

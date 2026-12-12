@@ -151,6 +151,8 @@ export interface RemoteJob {
   keywords: readonly string[];
   languages: readonly string[];
   diarize: boolean;
+  /** Set only for a cloud job that named it. */
+  annotate?: boolean;
   /** Set only for a translate job. */
   task?: "translate";
 }
@@ -457,6 +459,8 @@ export class Remotes {
     // Sent only when set, so a remote from before the field still takes every other job.
     for (const l of j.languages) form.append("languages[]", l);
     form.append("diarize", j.diarize ? "true" : "false");
+    // Sent only when the job named it, as `task` is: a remote from before the field refuses it.
+    if (j.annotate !== undefined) form.append("annotate", j.annotate ? "true" : "false");
     // Sent only for a translate job: a remote from before the field refuses it (400
     // `unknown_field`), so the job runs here instead of coming back transcribed.
     if (j.task) form.append("task", j.task);

@@ -546,11 +546,13 @@ describe("SV-K1: GET /v1/server", () => {
       // `fast` (Parakeet), `best` (Qwen on llama-server) and `fusion` (both and Whisper) are built;
       // each is available once the default models are there; best and fusion fetch theirs on demand.
       // `auto` runs fast here, so it is available too, and says so.
+      // `cloud` is available in the app, over the Codex sign-in, and never on a server.
       const avail = b.presets.filter((p: { available: boolean }) => p.available);
       expect(avail.map((p: { name: string }) => p.name)).toEqual([
         "fast",
         "best",
         "fusion",
+        ...(mode === "app" ? ["cloud"] : []),
         "auto",
       ]);
       expect(b.presets.at(-1)).toMatchObject({ name: "auto", resolves_to: "fast" });

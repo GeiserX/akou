@@ -184,6 +184,8 @@ const SUBS: Record<string, SubPage> = {
       {
         title: "Cloud transcription",
         keys: [
+          "asr.cloud.route",
+          "asr.cloud.effort",
           "asr.cloud.url",
           "asr.cloud.model",
           "asr.cloud.apiKey",

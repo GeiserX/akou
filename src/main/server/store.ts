@@ -141,6 +141,11 @@ export interface JobRequest {
   languages?: string[];
   /** The `diarize` field, or null when the request sent none. */
   diarize: boolean | null;
+  /**
+   * The `annotate` field of a `cloud` job: mark how things were said, over `asr.cloud.annotate`.
+   * Absent or null when the request sent none.
+   */
+  annotate?: boolean | null;
 }
 
 export interface FeedEvent {

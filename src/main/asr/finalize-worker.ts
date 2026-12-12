@@ -2240,7 +2240,11 @@ function engineKey(spec: LlamaEngineSpec | undefined): string {
 /** The kept engine's key for a job: Qwen's spec without its per-job aligner, else the translate spec. */
 function jobKey(models: ToJob["models"]): string {
   if (models.final) return engineKey(models.final);
-  if (models.cloud) return JSON.stringify(models.cloud);
+  if (models.cloud) {
+    // A job's annotate switch is applied to the kept engine (`use`), so it never restarts one.
+    const { annotate: _, ...rest } = models.cloud;
+    return JSON.stringify(rest);
+  }
   return models.translate ? JSON.stringify(models.translate) : "";
 }
 
@@ -2267,7 +2271,15 @@ async function engineFor(m: ToJob, reply: (r: FromJob) => void): Promise<FinalEn
   }
   if (m.models.cloud) {
     const { CloudEngine } = await import("./cloud.ts");
-    jobEngine ??= { key, engine: new CloudEngine(m.models.cloud, { signal: () => jobSignal }) };
+    jobEngine ??= {
+      key,
+      engine: new CloudEngine(m.models.cloud, {
+        signal: () => jobSignal,
+        log,
+        ...(m.models.cloud.version ? { version: m.models.cloud.version } : {}),
+      }),
+    };
+    (jobEngine.engine as InstanceType<typeof CloudEngine>).use(m.models.cloud);
     return jobEngine.engine;
   }
   if (!jobEngine) {

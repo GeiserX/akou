@@ -72,6 +72,8 @@ export interface RigOptions {
   /** Where the API key is saved instead of the config file; tests pass a fake Keychain. */
   secrets?: AppOptions["secrets"];
   discover?: (env: Record<string, string | undefined>) => Promise<Discovery>;
+  /** The Codex program the cloud preset's Codex route runs; tests pass a fake app-server. */
+  cloudCodex?: AppOptions["cloudCodex"];
   openExternal?: (url: string) => Promise<boolean>;
   /** The app's clock; tests that need minutes to pass move a real clock forward. */
   clock?: Clock;
@@ -173,6 +175,7 @@ export async function appRig(o: RigOptions = {}): Promise<AppRig> {
     provider: o.provider,
     secrets: o.secrets,
     discover: o.discover,
+    ...(o.cloudCodex ? { cloudCodex: o.cloudCodex } : {}),
     openExternal: o.openExternal,
     clock: o.clock,
     jobs: o.jobs,

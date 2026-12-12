@@ -802,11 +802,13 @@ example: akou admin set-password < password.txt
 ```text
 akou transcribe: Transcribe an audio file on this akou, or on a server (AKOU_URL), and print the text
 
-usage: akou transcribe FILE [--preset lite|fast|best|fusion|cloud|auto] [--language L] [--diarize] [--keyword WORD…] [--keywords-file PATH] [--priority N] [--json]
+usage: akou transcribe FILE [--preset lite|fast|best|fusion|cloud|auto] [--language L] [--diarize] [--annotate|--plain] [--keyword WORD…] [--keywords-file PATH] [--priority N] [--json]
 
       --preset P            lite, fast, best, fusion, cloud, auto (default auto)
       --language L          a BCP-47 tag such as en or es-ES, or auto
       --diarize             label the speakers
+      --annotate            with --preset cloud: also mark how things were said, such as [laughs] or [pause]
+      --plain               with --preset cloud: the words only, whatever asr.cloud.annotate says
       --keyword WORD        a name or term the recognizer should expect; repeat for more (at most 24 in all)
       --keywords-file PATH  more keywords, one per line
       --priority N          -10 to 10 (default 0); a higher job runs before every lower one queued
@@ -820,14 +822,16 @@ Long audio is cut at its pauses, so a long recording works, up to server.max_aud
 The job then stays in `akou jobs list` for server.retain_days.
 AKOU_URL sends the file to an akou server instead, with the key in AKOU_API_KEY or in the
 file AKOU_API_KEY_FILE names; the server deletes the job once the text is printed.
---preset cloud sends the audio to the cloud model that akou's owner set in asr.cloud.url and
-asr.cloud.model; it is off until then, and never what auto picks.
+--preset cloud sends the audio to a cloud model: by default through the Codex CLI on this
+computer and the account it is signed in with (asr.cloud.route), else over an API key. It runs
+only when a job names it, never as auto. --annotate and --plain override asr.cloud.annotate.
 Exit codes: 0 done (no speech prints nothing), 64 usage, 69 no akou to reach, 70 the job failed.
 
 example: akou transcribe voice-note.ogg
 example: akou transcribe call.m4a --preset best --language es --diarize
 example: AKOU_URL=https://akou.example AKOU_API_KEY_FILE=~/.config/akou-key akou transcribe note.ogg
 example: akou transcribe call.m4a --keywords-file terms.txt --priority 5
+example: akou transcribe note.m4a --preset cloud --annotate
 ```
 
 ## dictate
