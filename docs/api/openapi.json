@@ -87,6 +87,9 @@
       "name": "dictation"
     },
     {
+      "name": "cloud"
+    },
+    {
       "name": "enhanced"
     },
     {
@@ -6518,6 +6521,97 @@
         },
         "x-akou-modes": [
           "app"
+        ],
+        "x-akou-access": "admin"
+      }
+    },
+    "/v1/cloud": {
+      "get": {
+        "operationId": "cloud.status",
+        "tags": [
+          "cloud"
+        ],
+        "description": "The cloud engine's standing (`asr.cloud.*`), with no audio sent: `route` (`codex` or `api`), `refusal` (why a job or a dictation naming it is refused now, or null), `sends_to` (`OpenAI` on the Codex route, the URL's host on the API route) and, on the Codex route in the desktop app, `codex`: whether Codex is `installed` and `signed_in`, and the `account` kind. Codex is started and asked for its account, then stopped. The key is never in it.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/401.unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/403.bad_host.browser_request.forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404.not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/413.body_too_large"
+          },
+          "500": {
+            "$ref": "#/components/responses/500.internal"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-akou-modes": [
+          "app",
+          "server"
+        ],
+        "x-akou-access": "admin"
+      }
+    },
+    "/v1/cloud/test": {
+      "post": {
+        "operationId": "cloud.test",
+        "tags": [
+          "cloud"
+        ],
+        "description": "The cloud engine's Test: one second of quiet sent as a job sends it, on the route the settings name, with no fallback. Answers `ok`, the round trip `ms`, the `error` and one `summary` line. A cloud that refuses is a result with `ok: false`, not an error; the key is never in it. It is a real request: on the Codex route it counts against the plan's usage, on the API route it is billed.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/401.unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/403.bad_host.browser_request.forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404.not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/413.body_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/415.json_required"
+          },
+          "500": {
+            "$ref": "#/components/responses/500.internal"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-akou-modes": [
+          "app",
+          "server"
         ],
         "x-akou-access": "admin"
       }

@@ -36,6 +36,8 @@ import {
   CodexAppServer,
   CodexError,
   type CodexUsage,
+  NOT_INSTALLED,
+  NOT_SIGNED_IN,
 } from "./codex-app-server.ts";
 import type { CloudEngineSpec, FinalEngine, FinalUnit, Hypothesis } from "./engine.ts";
 import { ASR_RATE } from "./engine.ts";
@@ -520,6 +522,104 @@ export function answerText(r: unknown): string {
   if (text === null) throw new CloudUnavailable("the cloud model's answer had no text");
   if (text.trim() === "") throw new CloudUnavailable("the cloud model's answer was empty");
   return text;
+}
+
+/** What the Settings card shows of the cloud engine (`GET /v1/cloud`), with no audio sent. */
+export interface CloudStatus {
+  route: "codex" | "api";
+  /** Null while a job or a dictation may run on it, else why not. */
+  refusal: string | null;
+  /** Who gets the audio: OpenAI on the Codex route, the URL's host on the API route. */
+  sends_to: string;
+  /** The Codex route's sign-in, asked of Codex itself; null on the API route. */
+  codex: {
+    installed: boolean;
+    signed_in: boolean;
+    /** `chatgpt` (a plan) or `apiKey`, as Codex names the sign-in; null when not signed in. */
+    account: string | null;
+    /** Why Codex could not be asked, besides not installed or signed out; null when it answered. */
+    error: string | null;
+  } | null;
+}
+
+/**
+ * The cloud engine's standing: on the Codex route, Codex is started and asked for its account
+ * (no thread, no model, no audio), then stopped.
+ */
+export async function cloudStatus(
+  s: CloudSettings,
+  ctx: CloudContext & { codex: readonly string[] | null; version: string; startMs?: number },
+): Promise<CloudStatus> {
+  const refusal = cloudRefusal(s, ctx);
+  if (s["asr.cloud.route"] === "api") {
+    const b = cloudBase(s["asr.cloud.url"]);
+    return {
+      route: "api",
+      refusal,
+      sends_to: typeof b === "string" ? host(b) : "",
+      codex: null,
+    };
+  }
+  const status: CloudStatus = { route: "codex", refusal, sends_to: "OpenAI", codex: null };
+  if (ctx.server) return status;
+  try {
+    const server = await CodexAppServer.start({
+      command: ctx.codex ?? [],
+      version: ctx.version,
+      ...(ctx.startMs === undefined ? {} : { startMs: ctx.startMs }),
+    });
+    status.codex = { installed: true, signed_in: true, account: server.account, error: null };
+    server.close();
+  } catch (err) {
+    const why = (err as Error).message;
+    status.codex = {
+      installed: why !== NOT_INSTALLED,
+      signed_in: false,
+      account: null,
+      error: why === NOT_INSTALLED || why === NOT_SIGNED_IN ? null : why,
+    };
+    status.refusal = why;
+  }
+  return status;
+}
+
+/** The Test's answer (`POST /v1/cloud/test`): one second of quiet sent as a real request. */
+export interface CloudTest {
+  ok: boolean;
+  /** The round trip, request to answer, ms. */
+  ms: number;
+  /** Why it failed, never with the key; null when it answered. */
+  error: string | null;
+  /** One line for the card: `works: answered in 2.4 s`, or the failure. */
+  summary: string;
+}
+
+/** The seconds of quiet the Test sends: short, so it costs one small request. */
+const TEST_SECONDS = 1;
+
+/**
+ * Sends one second of quiet through the engine as a job would, so a wrong key, a model the
+ * account cannot use, or Codex signed out shows here before a dictation or a job meets it. The
+ * fallback never runs: the Test reports the cloud's own answer.
+ */
+export async function testCloud(spec: CloudEngineSpec, o: CloudOptions = {}): Promise<CloudTest> {
+  const engine = new CloudEngine(spec, o);
+  const t0 = performance.now();
+  try {
+    await engine.decode({
+      samples: new Float32Array(ASR_RATE * TEST_SECONDS),
+      lang: "auto",
+      glossary: [],
+    });
+    const ms = Math.round(performance.now() - t0);
+    return { ok: true, ms, error: null, summary: `works: answered in ${(ms / 1000).toFixed(1)} s` };
+  } catch (err) {
+    const ms = Math.round(performance.now() - t0);
+    const error = redact((err as Error).message, spec.key);
+    return { ok: false, ms, error, summary: `failed: ${error}` };
+  } finally {
+    await engine.unload();
+  }
 }
 
 /** `text` with the key, and any bearer it shows, cut out: an error never carries a secret. */

@@ -40,7 +40,7 @@ import { LineSplitter, PacketDecoder } from "../capture/protocol.ts";
 import type { AppRule } from "../config/schema.ts";
 import { DICTATION_AUDIO, DictationAudio } from "./audio.ts";
 import { DraftBox, type DraftBoxOptions, NO_TARGET } from "./draft.ts";
-import { type DictationFinal, finalOf, forcesLanguage } from "./engines.ts";
+import { type DictationFinal, finalOf, forcesLanguage, sendsClip } from "./engines.ts";
 import { dictationLatency, type Latency, type LatencyChoice } from "./latency.ts";
 import { Learner } from "./learner.ts";
 import {
@@ -277,7 +277,7 @@ export interface DictationStatus {
    * What a dictation inserts now (DC-E7): `dictation.final` as it resolves here, `remote`, or null
    * with no model; and the streaming model its words come from as you speak, null for Parakeet.
    */
-  final: DictationFinal | "remote" | null;
+  final: DictationFinal | "remote" | "cloud" | null;
   live: string | null;
   grants: Grants | null;
   /** The grants the running helper lost since it started (DC-N1): its key does nothing now. */
@@ -665,9 +665,11 @@ export class DictationService {
    * when it runs here, else fast), else the one that read it.
    */
   private retryEngineFor(it: { engine: string; text: string | null }): string | null {
-    const here = (this.o.draft?.engines?.() ?? []).filter((e) => e !== "remote");
+    const here = (this.o.draft?.engines?.() ?? []).filter((e) => !sendsClip(e));
     if (remoteDecodeFailed(it)) return here.includes("best") ? "best" : (here[0] ?? null);
-    return ["fast", "best", "live", "remote"].includes(it.engine) ? it.engine : (here[0] ?? null);
+    return ["fast", "best", "live", "remote", "cloud"].includes(it.engine)
+      ? it.engine
+      : (here[0] ?? null);
   }
 
   /**
@@ -1277,11 +1279,11 @@ export class DictationService {
 
 /** The text rules the service hands each session (DC-E6, DC-L6, DC-S7, DC-S6). */
 /**
- * The remote's decode failed, so it has no text: a remote reading whose insert failed has its text
- * and needs no local retry.
+ * The remote's or the cloud's decode failed, so it has no text: a reading whose insert failed has
+ * its text and needs no local retry.
  */
 function remoteDecodeFailed(it: { engine: string; text: string | null }): boolean {
-  return it.engine === "remote" && !it.text;
+  return sendsClip(it.engine) && !it.text;
 }
 
 function textRules(o: TextRules): TextRules {

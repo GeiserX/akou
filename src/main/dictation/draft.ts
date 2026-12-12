@@ -447,7 +447,7 @@ export class DraftBox {
       ...(it.target?.app ? { to: it.target.app } : {}),
       engine: model ? `${engine} (${model})` : engine,
       ms: o.ms ?? it.ms ?? 0,
-      local: !engine.startsWith("remote"),
+      local: !engine.startsWith("remote") && !engine.startsWith("cloud"),
       ...(it.seconds ? { seconds: it.seconds } : {}),
       ...(language ? { language } : {}),
       ...(this.switchEngine(engineName) ? { languageSwitch: true } : {}),

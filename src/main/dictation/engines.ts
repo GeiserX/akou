@@ -8,6 +8,9 @@
  * - `best` gives way while another Metal llama-server holds the GPU (a call's final pass): only one
  *   fits, and its start would fail, so a press goes straight to `fast` and says why (DC-E2).
  * - `fast` and `remote` are what they say; `remote` never needs a local model.
+ * - `cloud` sends the finished recording to the cloud engine (`asr.cloud.*`) at the release, as one
+ *   request per two minutes of it; nothing is sent while the key is held, and no local model is
+ *   needed unless `asr.cloud.fallback` is `local`.
  * - `dictation.final` (DC-E7) names the text a local dictation inserts while `dictation.engine` is
  *   `auto`: `live`, the default and the fastest, is the streaming model's own words (`live`), with
  *   Parakeet in its place while no streaming model is downloaded; `parakeet` is `fast`; `qwen` is
@@ -18,7 +21,12 @@
  *   CLI read.
  */
 
-export type DictationEngineName = "fast" | "best" | "remote" | "live";
+export type DictationEngineName = "fast" | "best" | "remote" | "live" | "cloud";
+
+/** An engine that sends the recording to another machine, so no local stream runs for it. */
+export function sendsClip(engine: string): boolean {
+  return engine === "remote" || engine === "cloud";
+}
 
 /** The values of `dictation.final`: the text a local dictation inserts (DC-E7). */
 export const DICTATION_FINALS = ["parakeet", "live", "qwen"] as const;
@@ -32,7 +40,8 @@ const FINAL_ENGINE: Readonly<Record<string, string>> = {
 };
 
 /** `dictation.final` as `GET /v1/dictation` names what is inserted now, from the engine used. */
-export function finalOf(engine: string | null): DictationFinal | "remote" | null {
+export function finalOf(engine: string | null): DictationFinal | "remote" | "cloud" | null {
+  if (engine === "cloud") return "cloud";
   return engine === "fast"
     ? "parakeet"
     : engine === "best"
@@ -114,6 +123,8 @@ export function resolveDictationEngine(o: {
           };
     case "remote":
       return plain("remote", "remote");
+    case "cloud":
+      return plain("cloud", "cloud");
     case "fast":
       return plain("fast", "fast");
     case "best":
@@ -134,7 +145,7 @@ export function resolveDictationEngine(o: {
 
 /** Whether an engine takes a forced language; `fast` (Parakeet) picks it itself (DC-E4). */
 export function forcesLanguage(engine: string): boolean {
-  return engine === "best" || engine === "remote";
+  return engine === "best" || engine === "remote" || engine === "cloud";
 }
 
 /** The languages an `auto` dictation may choose among: `dictation.languages`, else `asr.languages`. */

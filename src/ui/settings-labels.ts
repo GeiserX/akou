@@ -501,6 +501,7 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
       ["fast", "Fast"],
       ["best", "Best"],
       ["remote", "Another computer running akou"],
+      ["cloud", "The cloud engine (sends the recording out)"],
     ],
   },
   "dictation.final": {
