@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { ACTIVATIONS } from "../../core/dictation/activation.ts";
 import { parseCidr } from "../api/net.ts";
 import { ACCELERATOR_SETTINGS } from "../asr/accelerator.ts";
-import { checkCloudUrl } from "../asr/cloud.ts";
+import { CLOUD_NOT_DEFAULT, checkCloudUrl } from "../asr/cloud.ts";
 import { FINAL_MODELS, finalModelId } from "../asr/final-model.ts";
 import { enginesRefusal, FUSION_DEFAULT, FUSION_ENGINES, fuserRefusal } from "../asr/fusion.ts";
 import { LIVE_ENGINE_SETTINGS } from "../asr/live-engines.ts";
@@ -387,10 +387,12 @@ export const SETTINGS = {
     max: 100,
     default: "auto",
     check: (v) =>
-      /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v as string)
-        ? null
-        : "is a preset name (auto, fast, ...) or an engine id from the model catalog",
-    doc: "The model a file job runs when its request names none (`preset: auto` and no `model`): a preset name or an engine id from the model catalog. `auto`: `best` (Qwen3-ASR) wherever it is downloaded, else `fast` (Parakeet) when that is, else `best` on a GPU with 16 GB of memory and `fast` elsewhere; `GET /v1/server` `auto` says which and why.",
+      (v as string).trim() === "cloud"
+        ? CLOUD_NOT_DEFAULT
+        : /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v as string)
+          ? null
+          : "is a preset name (auto, fast, ...) or an engine id from the model catalog",
+    doc: "The model a file job runs when its request names none (`preset: auto` and no `model`): a preset name or an engine id from the model catalog, never `cloud`. `auto`: `best` (Qwen3-ASR) wherever it is downloaded, else `fast` (Parakeet) when that is, else `best` on a GPU with 16 GB of memory and `fast` elsewhere; `GET /v1/server` `auto` says which and why.",
   },
   "server.auto_download": {
     type: "boolean",
@@ -1118,7 +1120,8 @@ export const SETTINGS = {
     min: 1,
     max: 100,
     default: "auto",
-    doc: "The preset or model a dictating client's request runs when it names none. `auto`: the server's default.",
+    check: (v) => ((v as string).trim() === "cloud" ? CLOUD_NOT_DEFAULT : null),
+    doc: "The preset or model a dictating client's request runs when it names none, never `cloud`. `auto`: the server's default.",
   },
   "server.wyoming": {
     type: "boolean",

@@ -27,6 +27,7 @@
 
 import type { CloudEngineSpec, FinalEngine, FinalUnit, Hypothesis } from "./engine.ts";
 import { ASR_RATE } from "./engine.ts";
+import { RECOGNIZER } from "./models.ts";
 import { wavBytes } from "./qwen.ts";
 
 /** The preset's and the engine's id, and the model a job on it names. */
@@ -44,6 +45,10 @@ export const CLOUD_RETRY_MS = 2_000;
 
 /** The answer the instructions ask for when the unit holds no speech. */
 export const NO_SPEECH = "[no speech]";
+
+/** Why `cloud` is refused as a default (`server.default_model`, `server.dictation_engine`). */
+export const CLOUD_NOT_DEFAULT =
+  "cloud is never a default: it sends the audio out, so it runs only for a job that names it; set the default to auto or a local preset";
 
 /** What an error message keeps of an answer's body. */
 const BODY_CHARS = 200;
@@ -116,6 +121,14 @@ export function cloudSpec(s: CloudSettings): CloudEngineSpec | null {
     annotate: s["asr.cloud.annotate"],
     fallback: s["asr.cloud.fallback"] === "error" ? "error" : "local",
   };
+}
+
+/**
+ * The catalog models a `cloud` job needs on this machine beside the VAD and speaker models: the
+ * recognizer its local fallback runs, unless the owner chose `error`, where it needs none.
+ */
+export function cloudRequires(s: Pick<CloudSettings, "asr.cloud.fallback">): string[] {
+  return s["asr.cloud.fallback"] === "error" ? [] : [RECOGNIZER];
 }
 
 /** English names of the languages a job may name, for the instructions; others go as the code. */
@@ -294,7 +307,10 @@ export class CloudEngine implements FinalEngine {
         continue;
       }
       if (r.ok) return answerText(await r.json().catch(() => null));
-      const said = (await r.text().catch(() => "")).slice(0, BODY_CHARS).replace(/\s+/g, " ");
+      // An answer may echo the request's bearer: it is cut out before the body is kept.
+      const said = redact(await r.text().catch(() => ""), this.spec.key)
+        .slice(0, BODY_CHARS)
+        .replace(/\s+/g, " ");
       why = `HTTP ${r.status}${said ? `: ${said}` : ""}`;
       // Too large: this unit only, which the pass halves.
       if (r.status === 413) throw new Error(`${this.id} refused the unit as too large (${why})`);
@@ -309,19 +325,33 @@ export class CloudEngine implements FinalEngine {
   }
 }
 
-/** The text of a chat completion: a string, or the text parts of a list. */
-function answerText(r: unknown): string {
+/**
+ * The text of a chat completion: a string, or the text parts of a list. An answer with no text, a
+ * part that is not a text part, or only blanks is a failure of the cloud, never an empty
+ * transcript: only the no-speech answer is that.
+ */
+export function answerText(r: unknown): string {
   const content = (r as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]
     ?.message?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((p) =>
-        typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : "",
-      )
-      .join("");
+  let text: string | null = null;
+  if (typeof content === "string") text = content;
+  else if (Array.isArray(content)) {
+    const parts = content.map((p) =>
+      p !== null && typeof p === "object" && typeof (p as { text?: unknown }).text === "string"
+        ? (p as { text: string }).text
+        : null,
+    );
+    if (parts.every((p) => p !== null)) text = parts.join("");
   }
-  throw new CloudUnavailable("the cloud model's answer had no text");
+  if (text === null) throw new CloudUnavailable("the cloud model's answer had no text");
+  if (text.trim() === "") throw new CloudUnavailable("the cloud model's answer was empty");
+  return text;
+}
+
+/** `text` with the key, and any bearer it shows, cut out: an error never carries a secret. */
+export function redact(text: string, key: string): string {
+  const out = key.length >= 4 ? text.split(key).join("[redacted]") : text;
+  return out.replace(/(bearer\s+)[^\s"',;]+/gi, "$1[redacted]");
 }
 
 /** The host of the base URL, for messages: never a path that could carry a secret. */

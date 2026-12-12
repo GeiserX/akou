@@ -8,8 +8,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CLOUD_ENGINE, cloudRequires } from "../src/main/asr/cloud.ts";
 import { QWEN_ASR } from "../src/main/asr/llama-catalog.ts";
 import { MODELS, type ModelSpecEntry, NEMOTRON, RECOGNIZER } from "../src/main/asr/models.ts";
+import { SETTINGS } from "../src/main/config/schema.ts";
 import {
   type AutoContext,
   autoChoice,
@@ -158,6 +160,29 @@ describe("[SV-S1] which model a job runs: request, then server default, then har
     );
   });
 
+  test("cloud is never a default: refused as server.default_model even when it is switched on", () => {
+    const on = { catalog, cloud: () => null };
+    const r = refusal(() => resolveModel({ preset: "auto" }, { ...on, defaultModel: "cloud" }));
+    expect([r.status, r.code, r.details.setting]).toEqual([
+      409,
+      "preset_unavailable",
+      "server.default_model",
+    ]);
+    expect(refusal(() => resolveModel({}, { ...on, defaultModel: "cloud" })).message).toContain(
+      "never a default",
+    );
+    // Positive control: a job that names it runs it.
+    expect(resolveModel({ preset: "cloud" }, { ...on, defaultModel: "auto" })).toEqual({
+      model: CLOUD_ENGINE,
+      preset: "cloud",
+      source: "request",
+    });
+    // The settings refuse it too, so it cannot be saved.
+    expect(SETTINGS["server.default_model"].check?.("cloud")).toContain("never a default");
+    expect(SETTINGS["server.dictation_engine"].check?.("cloud")).toContain("never a default");
+    expect(SETTINGS["server.dictation_engine"].check?.("best")).toBeNull();
+  });
+
   test("a server default this version does not know is the server's problem: 409, never 422", () => {
     const r = refusal(() => resolveModel({ preset: "auto" }, o("gone-model")));
     expect([r.status, r.code, r.details.setting]).toEqual([
@@ -288,6 +313,30 @@ describe("[SV-M1] a missing model is fetched once, whoever waits on it", () => {
       expect(r.store.needs(RECOGNIZER)).not.toContain("runtime-x");
     } finally {
       r.cleanup();
+    }
+  });
+
+  test("a cloud job needs the recognizer its local fallback runs, and none with fallback error", () => {
+    for (const [fallback, want] of [
+      ["local", true],
+      ["error", false],
+    ] as const) {
+      const r = rig({
+        requires: (id) =>
+          id === CLOUD_ENGINE ? cloudRequires({ "asr.cloud.fallback": fallback }) : [],
+      });
+      try {
+        const needs = r.store.needs(CLOUD_ENGINE, { diarize: false });
+        expect({ fallback, parakeet: needs.includes(RECOGNIZER) }).toEqual({
+          fallback,
+          parakeet: want,
+        });
+        // The VAD is needed either way: the job pass cuts the audio on this machine.
+        expect(needs).toContain("silero-vad");
+        expect(needs).not.toContain(CLOUD_ENGINE);
+      } finally {
+        r.cleanup();
+      }
     }
   });
 

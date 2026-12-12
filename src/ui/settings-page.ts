@@ -173,7 +173,7 @@ const SUBS: Record<string, SubPage> = {
   },
   speech: {
     title: "Speech engines",
-    help: "Which streaming model, decoding, the final transcript's model, threads, models folder.",
+    help: "Which streaming model, decoding, the final transcript's model, the cloud model, threads, models folder.",
     groups: [
       {
         title: "Live transcript",
@@ -181,6 +181,16 @@ const SUBS: Record<string, SubPage> = {
       },
       { title: "Final transcript", keys: ["asr.final.model"] },
       { title: "Fusion", keys: ["asr.final.engines", "asr.fusion", "asr.memoryBudgetMb"] },
+      {
+        title: "Cloud transcription",
+        keys: [
+          "asr.cloud.url",
+          "asr.cloud.model",
+          "asr.cloud.apiKey",
+          "asr.cloud.annotate",
+          "asr.cloud.fallback",
+        ],
+      },
       {
         title: "Engines",
         keys: ["asr.threads", "asr.warmAtStart", "asr.modelIdleMinutes", "asr.modelsDir"],

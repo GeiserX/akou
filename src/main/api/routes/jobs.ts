@@ -27,6 +27,7 @@
  */
 
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
+import { CLOUD_ENGINE, CLOUD_NOT_DEFAULT } from "../../asr/cloud.ts";
 import { QWEN_LANGUAGE_CODES } from "../../asr/llama-catalog.ts";
 import { CANARY_1B_V2, WHISPER_LARGE_V3 } from "../../asr/models.ts";
 import { translateEngine } from "../../asr/transcribe-cpp.ts";
@@ -402,7 +403,15 @@ export function laneAsk(
 ): { model?: string; preset?: string } {
   const named = (v: string | undefined) => (v ?? "").trim() !== "" && v?.trim() !== "auto";
   if (named(ask.model) || named(ask.preset)) return ask;
-  return { ...ask, preset: jobs.dictationEngine() };
+  const engine = jobs.dictationEngine();
+  // Never a default (its `check` refuses it too): the audio leaves only for a job that names it.
+  if (engine === CLOUD_ENGINE) {
+    throw new HttpError(409, "preset_unavailable", CLOUD_NOT_DEFAULT, {
+      preset: CLOUD_ENGINE,
+      setting: "server.dictation_engine",
+    });
+  }
+  return { ...ask, preset: engine };
 }
 
 /** `priority`, an integer from -10 to 10; absent or empty, 0. */

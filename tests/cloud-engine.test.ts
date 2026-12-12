@@ -15,6 +15,7 @@ import {
   cloudRefusal,
   cloudSpec,
   NO_SPEECH,
+  redact,
 } from "../src/main/asr/cloud.ts";
 import type { CloudEngineSpec, FinalUnit } from "../src/main/asr/engine.ts";
 import { ASR_RATE } from "../src/main/asr/engine.ts";
@@ -167,6 +168,47 @@ describe("the cloud engine's failures", () => {
     expect(err.message).toContain("HTTP 401");
     expect(err.message).toContain(`127.0.0.1:${server.port}`);
     expect(err.message).not.toContain(KEY);
+  });
+
+  test("an answer that echoes the bearer never carries it into the error", async () => {
+    fresh([
+      {
+        status: 401,
+        body: {
+          error: { message: `Incorrect API key provided: ${KEY}. Authorization: Bearer ${KEY}` },
+        },
+      },
+    ]);
+    const err = (await new CloudEngine(spec(), fast).decode(unit()).catch((e) => e)) as Error;
+    expect(err).toBeInstanceOf(CloudUnavailable);
+    expect(err.message).toContain("[redacted]");
+    expect(err.message).not.toContain(KEY);
+    expect(err.message).not.toContain(KEY.slice(0, 12));
+    // Positive control: the body the mock sent does hold the key, which redact cuts out.
+    const raw = `Incorrect API key provided: ${KEY}`;
+    expect(raw).toContain(KEY);
+    expect(redact(raw, KEY)).toBe("Incorrect API key provided: [redacted]");
+    expect(redact(`a Bearer abc.def-123 b`, "zzzz")).toBe("a Bearer [redacted] b");
+  });
+
+  test("a blank answer is a cloud failure, not an empty transcript; only the no-speech answer is", async () => {
+    for (const content of ["", "  \n ", [{ type: "text", text: " " }]]) {
+      fresh([answer(content)]);
+      const err = await new CloudEngine(spec(), fast).decode(unit()).catch((e) => e);
+      expect(err).toBeInstanceOf(CloudUnavailable);
+      expect(err).toMatchObject({ code: "cloud_unavailable", fatal: true });
+    }
+    // Positive control: the no-speech answer stays a successful empty one.
+    fresh([answer(NO_SPEECH)]);
+    expect((await new CloudEngine(spec(), fast).decode(unit())).text).toBe("");
+  });
+
+  test("a malformed part in a list answer is a cloud failure, never a TypeError the pass would halve", async () => {
+    for (const content of [[null], [{ type: "text", text: "Hi" }, 7], [{ type: "image" }], 42]) {
+      fresh([answer(content)]);
+      const err = await new CloudEngine(spec(), fast).decode(unit()).catch((e) => e);
+      expect(err).toBeInstanceOf(CloudUnavailable);
+    }
   });
 
   test("413 refuses this unit only: not fatal, so the pass can halve it", async () => {

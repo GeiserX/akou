@@ -18,7 +18,7 @@ The speaker model is Nemotron by default, and that needs no step. Only to use py
 
 ```sh
 docker run --rm -v akou-data:/data --entrypoint sh drumsergio/akou:1.8.2 -c \
-  'mkdir -p /data/.config/akou && echo "{ \"asr.diarizer\": \"embeddings\" }" > /data/.config/akou/config.json'
+  'umask 077 && mkdir -p /data/.config/akou && echo "{ \"asr.diarizer\": \"embeddings\" }" > /data/.config/akou/config.json'
 ```
 
 Then pull. Mount the data volume too, since the pull reads `asr.diarizer` from the settings there:
@@ -41,7 +41,7 @@ docker run --rm -v akou-data:/data -v akou-models:/models drumsergio/akou:1.8.2 
 }
 ```
 
-A job then names it with `preset=cloud`; `auto` never picks it. The provider bills each request, and akou sends a file as units of up to two minutes. `asr.cloud.annotate` adds cues for how things were said, such as `[laughs]`. When the model fails, the job is transcribed by this server's own model and `warnings` says so, or fails with `asr.cloud.fallback` set to `error`. The key stays in this file, which only the server's user can read; the desktop app on macOS keeps it in the Keychain instead.
+A job then names it with `preset=cloud`; `auto` never picks it. The provider bills each request, and akou sends a file as units of up to two minutes. `asr.cloud.annotate` adds cues for how things were said, such as `[laughs]`. When the model fails, the job is transcribed by this server's own model and `warnings` says so, or fails with `asr.cloud.fallback` set to `error`. The key stays in this file. akou writes the file readable by the server's user only (mode 600) whenever it saves it, but a file you write by hand keeps the mode you gave it: write it under `umask 077`, as above, or `chmod 600` it and `chmod 700` its folder before you add the key. The desktop app on macOS keeps the key in the Keychain instead.
 
 Inside a container akou listens on every address, and it refuses to start that way (exit 78) until you say a reverse proxy with TLS is in front of it, because akou has no TLS of its own. Say it with `AKOU_BEHIND_PROXY=true`, which sets `server.behind_proxy`, and publish the port on this machine's loopback only, for the proxy to reach:
 
