@@ -330,44 +330,54 @@ A voice a person named in one call is named again in later calls. This runs on t
 
 ### 3.6 The cloud engine (opt-in)
 
-akou transcribes on the user's own machine, and that stays the default. The `cloud` preset is the one exception the owner can switch on: a file job sends its audio to a large language model that understands audio natively, and the model writes the transcript. Such a model can follow a noisy, code-switched or domain-heavy recording better than a local recognizer, and it can say how things were said. It costs the owner per request, and the audio leaves the machine, so it is never the default and never a fallback for anything else.
+akou transcribes on the user's own machine, and that stays the default. The `cloud` preset is the one exception the owner can switch on: a file job sends its audio to a large language model that understands audio natively, and the model writes the transcript. Such a model can follow a noisy, code-switched or domain-heavy recording better than a local recognizer, and it can say how things were said. It costs the owner per request or from their Codex allowance, and the audio leaves the machine, so it is never the default and never a fallback for anything else.
 
 **What a person or an agent types.** Nothing new to learn: `cloud` is one more preset, beside `fast`, `best` and `fusion`.
 
-- CLI: `akou transcribe note.m4a --preset cloud --language es`.
-- MCP: `akou_transcribe {path, preset: "cloud"}`.
-- API: `POST /v1/jobs` with `preset=cloud`, the same multipart request as every job.
+- CLI: `akou transcribe note.m4a --preset cloud --language es`, with `--annotate` or `--plain` to override `asr.cloud.annotate` for this job.
+- MCP: `akou_transcribe {path, preset: "cloud", annotate?}`.
+- API: `POST /v1/jobs` with `preset=cloud` and an optional `annotate` (`true` or `false`), the same multipart request as every job. `annotate` with any other preset is 422 `bad_field`: no other engine writes the cues.
 
 The desktop app takes the job itself and a server takes it the same way, so one setting serves both. The result has the usual shape (SV-J4): `engine.preset` is `cloud`, `text` and `segments` hold the model's words, and `warnings` says when the job fell back to a local model.
 
-**The settings.** One engine, four values, all read at each job:
+**The settings.** Read at each job:
 
 | Setting | What it is |
 |---|---|
-| `asr.cloud.url` | The base of an OpenAI-style API whose chat route takes audio: OpenAI's own, Gemini's OpenAI-compatible route, or a local model server. `https`, or `http` to this machine only. Empty, the default: the preset is off. Set in the config file or the window, never over the API, because it decides where audio goes. |
-| `asr.cloud.model` | The model the route asks, by its own name. It is configuration, not code: akou names no model. |
+| `asr.cloud.route` | How the model is reached. `codex` (the default): the user's own Codex sign-in, through the Codex CLI on this computer (see "The Codex route"), with no key in akou. `api`: the three values below. Set in the config file or the window, never over the API. |
+| `asr.cloud.effort` | The reasoning effort the Codex route asks for: `low` (the default), `medium` or `high`. On Spanish dictations `low` wrote the same words as `medium` and `high`, with fewer tokens and less wait; `medium` marks pauses a little more finely when annotating. The `api` route sends none. |
+| `asr.cloud.url` | The `api` route: the base of an OpenAI-style API whose chat route takes audio: OpenAI's own, Gemini's OpenAI-compatible route, or a local model server. `https`, or `http` to this machine only. Empty, the default: the preset is off. Set in the config file or the window, never over the API, because it decides where audio goes. |
+| `asr.cloud.model` | The model the route asks, by its own name. On the Codex route, empty asks `gpt-6.3-astra`, which takes audio; on the `api` route it must be set. |
 | `asr.cloud.apiKey` | The bearer. On macOS the desktop app keeps it in the login Keychain, as `provider.apiKey` (5.3); on Windows, on Linux and in server mode it stays in the config file, which only its owner can read. Never shown back, never logged, never part of an error. |
-| `asr.cloud.annotate` | Off by default. On: the model also marks how things were said, as short cues in square brackets where they happen (`[laughs]`, `[hesitant]`, `[pause]`, `[emphasis]` before a stressed word). The cues are part of the text. |
+| `asr.cloud.annotate` | Off by default, and a job's own `annotate` wins over it. On: the model also marks how things were said, as short cues in square brackets where they happen (`[laughs]`, `[hesitant]`, `[pause]`, `[emphasis]` before a stressed word). The cues are part of the text. |
 | `asr.cloud.fallback` | `local` (the default) or `error`, as `dictation.remote.fallback` is. |
 
-The preset is available when the URL, the model and the key are set and the URL passes its check. Until then a job naming it is refused 409 `preset_unavailable` before the upload is kept, with the settings to set in the message, and `GET /v1/server` lists it as unavailable.
+The preset is available in the desktop app on the Codex route with no setting at all: naming `cloud` on a job is the opt-in, and a Codex that is missing or signed out is a failure of that job (below), not a refusal. On the `api` route it is available once the URL, the model and the key are set and the URL passes its check. A server takes the `api` route only. Until then a job naming it is refused 409 `preset_unavailable` before the upload is kept, with the settings to set in the message, and `GET /v1/server` lists it as unavailable.
 
 **How a job runs.** The cloud engine is one more `FinalEngine` (`src/main/asr/cloud.ts`), next to Qwen on llama-server and Parakeet on sherpa-onnx, so a cloud job goes through the job pass every other job takes (3.3, SV-J7): the upload is decoded to 16 kHz mono, the VAD trims and cuts it, the speaker model labels it when asked, and the engine decodes the pieces.
 
 - **Long units.** A local engine decodes one piece per pause. A cloud model is priced and paced per request and hears a sentence better with the ones around it, so the pass joins the pieces in order into units of up to 120 s (`FinalEngine.unitSeconds`). A diarized job joins only pieces of one speaker, so each unit keeps one label. A ten-minute file is about five requests, and each unit is one segment.
-- **One request per unit.** `POST <url>/chat/completions` with the model, a system turn of instructions, and the unit as a 16 kHz 16-bit WAV `input_audio` part, base64, about 5 MB at 120 s. No temperature and no token limit are sent: reasoning models refuse both.
+- **One request per unit.** On the `api` route, `POST <url>/chat/completions` with the model, a system turn of instructions, and the unit as a 16 kHz 16-bit WAV `input_audio` part, base64, about 5 MB at 120 s. No temperature and no token limit are sent: reasoning models refuse both.
 - **The instructions.** Write what is said, word for word, in the language each word is spoken in; never translate, summarise or complete; keep fillers and false starts; answer with the transcript only, or exactly `[no speech]`, which becomes empty text. A language the job names is stated, not forced: Qwen showed that forcing a language on a mixed recording turns the other language into a translation with no sign of it. The job's keywords are listed as spellings. `asr.cloud.annotate` adds the cues.
 - **No word times.** The model gives text only. A unit's words keep the unit's times, as Qwen's words do without the aligner.
 
+**The Codex route.** The user's ChatGPT plan, or Codex's own API key, already pays for an audio-capable model, so akou reaches it the way an app built on Codex does, with no key of its own (`src/main/asr/codex-app-server.ts`):
+
+- **One program, many units.** The engine starts `codex app-server` (the Codex CLI's JSON-RPC program, found on `PATH` or through the login shell, as the ask box finds it in 5.3) at a job's first unit, sends `initialize` as `akou`, and reads `account/read`: no account is "Codex is not signed in". It keeps the program between units and jobs, and stops it after two idle minutes or when the Worker lets the engine go.
+- **One ephemeral thread per unit.** `thread/start` with the model, `ephemeral: true` (nothing goes into the user's Codex history), a read-only sandbox, no approvals, akou's instructions as `baseInstructions` in place of Codex's own system prompt, and a config that switches off web search, the user's MCP servers, skills, apps and plugins. Then one `turn/start` with the effort and two inputs: the unit as a `localAudio` WAV, written to a private folder (mode 700) and deleted after the turn, and the line "Transcribe this audio.". The answer is the last `agentMessage`; `thread/tokenUsage/updated` goes to the log.
+- **What it costs.** Codex's default prompt and tools were about 13.1k input tokens per turn on one account. akou's instructions and the lean config bring that to about 6.6k, plus about 20 tokens per second of audio; the model's own tool list is the rest, and no setting removes it. A two-minute unit is about 9k input tokens, of which Codex often serves part from its cache. That is spent from the user's Codex allowance, not billed per request.
+- **Where it runs.** OpenAI allows Codex's sign-in in local and open-source apps and not in hosted or commercial services, so the route runs only in the desktop app, for the person signed in on that computer. A server refuses it and names the `api` route instead.
+- **Failures** are told apart and each falls back as any cloud failure does: no `codex` program ("Codex is not installed"), not signed in ("run codex login"), a refused model, a usage limit or a failed turn (Codex's own words), no answer within the unit's budget. A program that died or did not answer is replaced and the unit tried once more; the others end the pass at once.
+
 **Failures never lose audio.** An answer with no text, a malformed one, or only blanks is a failure like any other; only `[no speech]` is an empty transcript. An error keeps at most 200 characters of a refusal's body, with the key and any bearer cut out. The upload stays on disk until the job ends, as for every job. No answer within 60 s plus 1 s per second of audio, a 429 or a 5xx is tried once more after 2 s. A second failure, or a refusal a retry cannot change (a wrong key, an unknown model, a model that takes no audio), ends the cloud pass at once instead of halving every unit (3.3 step 4). Then `asr.cloud.fallback` decides: `local` runs the same samples through this machine's own recognizer (so a cloud job's admission counts Parakeet's files as it counts any job's) and the result's `warnings` names the failure; `error` fails the job `cloud_unavailable` with the reason. Only a 413 refuses one unit, which the pass halves as it halves any refused span. A client always still has its own file.
 
-**Privacy, stated once.** Audio goes to the cloud only when the owner set all three values and a job named `cloud`. `auto` never resolves to it, `server.default_model` and `server.dictation_engine` refuse it (it is never a default), a server sends a `cloud` job to another akou (`server.remotes`) only when that akou offers the preset, which its own owner switched on, the Wyoming door neither lists nor takes it (a voice satellite's audio is not sent out by its name), and the URL is not writable over the API, so a leaked token cannot point the audio elsewhere. Audio that leaves the machine goes over TLS.
+**Privacy, stated once.** Audio goes to the cloud only for a job that names `cloud`: in the desktop app over the user's own Codex sign-in, or over the `api` route once the owner set its three values. `auto` never resolves to it, `server.default_model` and `server.dictation_engine` refuse it (it is never a default), a server sends a `cloud` job to another akou (`server.remotes`) only when that akou offers the preset, which its own owner switched on, the Wyoming door neither lists nor takes it (a voice satellite's audio is not sent out by its name), and neither the route nor the URL is writable over the API, so a leaked token cannot point the audio elsewhere. Audio that leaves the machine goes over TLS.
 
 **What comes next, in this order.**
 
 1. **Dictation and the window.** `akou dictate FILE --engine cloud`, the Dictation page's engine selector and a Cloud card on the Settings page (URL, model, key, annotate, a Test button, and the line "Audio is sent to <host>"). A dictation records on this machine as it does now, and the finished clip is sent as one request, as `remote` sends it (DC-R1): the cloud never receives a live stream. A failure decodes the kept buffer locally and says so, as `remote` does (DC-R3).
 2. **A call's final pass.** `asr.final.model` `cloud`, so the accurate pass after Stop can run on the cloud. Live lines stay local.
-3. **The harness route.** A model that takes audio only through the user's coding-agent subscription is reached the way the ask box reaches it (5.3), with no key: one more value of how the engine connects, beside the HTTP route.
+
 
 ## 4. The event log
 

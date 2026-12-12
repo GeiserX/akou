@@ -1,10 +1,14 @@
 /**
- * The `cloud` engine: a file job's words from an audio-capable language model behind an
- * OpenAI-style chat route (docs/DESIGN.md section 3.6). It is off until its owner sets
- * `asr.cloud.url`, `asr.cloud.model` and `asr.cloud.apiKey`, and it runs only for a job that names
- * the `cloud` preset: `auto` never picks it, and nothing else sends audio out.
+ * The `cloud` engine: a file job's words from an audio-capable language model (docs/DESIGN.md
+ * section 3.6). It runs only for a job that names the `cloud` preset: `auto` never picks it, and
+ * nothing else sends audio out. Two routes reach the model (`asr.cloud.route`):
  *
- * - **One request per unit.** The audio goes as a 16 kHz 16-bit WAV `input_audio` part of one user
+ * - **`codex`, the default**: the user's own Codex sign-in, through `codex app-server`
+ *   (codex-app-server.ts), with no key in akou. Desktop app only: a server refuses it.
+ * - **`api`**: an OpenAI-style chat route at `asr.cloud.url` with `asr.cloud.model` and
+ *   `asr.cloud.apiKey`, off until all three are set.
+ *
+ * - **One request per unit.** On the `api` route the audio goes as a 16 kHz 16-bit WAV `input_audio` part of one user
  *   turn, with the instructions as the system turn, to `<asr.cloud.url>/chat/completions` with the
  *   key as the bearer. OpenAI's API, Gemini's OpenAI-compatible route and a local vLLM all take
  *   this shape. No temperature or token limit is sent: reasoning models refuse both.
@@ -26,6 +30,12 @@
  * The key is never part of a message, an error or a log line.
  */
 
+import {
+  CODEX_AUDIO_MODEL,
+  CodexAppServer,
+  CodexError,
+  type CodexUsage,
+} from "./codex-app-server.ts";
 import type { CloudEngineSpec, FinalEngine, FinalUnit, Hypothesis } from "./engine.ts";
 import { ASR_RATE } from "./engine.ts";
 import { RECOGNIZER } from "./models.ts";
@@ -59,6 +69,8 @@ const BODY_CHARS = 200;
  * check of whether it can run.
  */
 export interface CloudSettings {
+  "asr.cloud.route": string;
+  "asr.cloud.effort": string;
   "asr.cloud.url": string;
   "asr.cloud.model": string;
   "asr.cloud.apiKey": string;
@@ -98,8 +110,22 @@ export function checkCloudUrl(v: string): string | null {
   return typeof b === "string" ? null : b.error;
 }
 
+/** Where the engine runs: the desktop app on the user's own computer, or `akou serve`. */
+export interface CloudContext {
+  /** Server mode: the Codex route is refused there (see `CODEX_NOT_ON_SERVER`). */
+  server?: boolean;
+}
+
+/**
+ * Why the Codex route does not run in server mode: OpenAI allows Codex's sign-in for local and
+ * open-source apps, never for a hosted service, which a server answering other clients is.
+ */
+export const CODEX_NOT_ON_SERVER =
+  "the cloud preset's Codex route runs only in the desktop app, on the computer whose Codex sign-in it uses; a server sends its cloud jobs over an API key: set asr.cloud.route to api with asr.cloud.url, asr.cloud.model and asr.cloud.apiKey";
+
 /** Why the `cloud` preset cannot run with these settings, or null when it can. */
-export function cloudRefusal(s: CloudSettings): string | null {
+export function cloudRefusal(s: CloudSettings, ctx: CloudContext = {}): string | null {
+  if (s["asr.cloud.route"] !== "api") return ctx.server ? CODEX_NOT_ON_SERVER : null;
   const missing = (["asr.cloud.url", "asr.cloud.model", "asr.cloud.apiKey"] as const).filter(
     (k) => s[k].trim() === "",
   );
@@ -110,17 +136,40 @@ export function cloudRefusal(s: CloudSettings): string | null {
   return typeof b === "string" ? null : `asr.cloud.url: ${b.error}`;
 }
 
-/** The engine's spec from the settings, or null while it is off. */
-export function cloudSpec(s: CloudSettings): CloudEngineSpec | null {
-  if (cloudRefusal(s) !== null) return null;
-  return {
-    kind: "cloud",
-    engine: CLOUD_ENGINE,
-    url: cloudBase(s["asr.cloud.url"]) as string,
-    model: s["asr.cloud.model"].trim(),
-    key: s["asr.cloud.apiKey"],
+/**
+ * The engine's spec from the settings, or null while it is off. `codex` is the Codex program to
+ * run for the Codex route (`[path]`), null when none was found: the engine then says so per unit.
+ */
+export function cloudSpec(
+  s: CloudSettings,
+  ctx: CloudContext & { codex?: readonly string[] | null; version?: string } = {},
+): CloudEngineSpec | null {
+  if (cloudRefusal(s, ctx) !== null) return null;
+  const common = {
+    kind: "cloud" as const,
+    engine: "cloud" as const,
     annotate: s["asr.cloud.annotate"],
-    fallback: s["asr.cloud.fallback"] === "error" ? "error" : "local",
+    fallback: s["asr.cloud.fallback"] === "error" ? ("error" as const) : ("local" as const),
+  };
+  if (s["asr.cloud.route"] === "api") {
+    return {
+      ...common,
+      route: "api",
+      url: cloudBase(s["asr.cloud.url"]) as string,
+      model: s["asr.cloud.model"].trim(),
+      key: s["asr.cloud.apiKey"],
+      effort: s["asr.cloud.effort"],
+    };
+  }
+  return {
+    ...common,
+    route: "codex",
+    url: "",
+    model: s["asr.cloud.model"].trim() || CODEX_AUDIO_MODEL,
+    key: "",
+    effort: s["asr.cloud.effort"],
+    codex: ctx.codex ? [...ctx.codex] : [],
+    ...(ctx.version ? { version: ctx.version } : {}),
   };
 }
 
@@ -209,26 +258,56 @@ export class CloudUnavailable extends Error {
 export interface CloudOptions {
   /** Aborts the request in flight: its job was cancelled. */
   signal?: () => AbortSignal | undefined;
+  /** akou's version, which the Codex route introduces itself with. */
+  version?: string;
+  /** Where a unit's token use on the Codex route is written. */
+  log?: (level: "info" | "warn", msg: string) => void;
+  /** How long a Codex app-server is kept with no unit to send; tests shorten it. */
+  idleMs?: number;
   /** The wait before the retry; tests shorten it. */
   retryMs?: number;
   /** One request's budget before the audio's share; tests shorten it. */
   timeoutMs?: number;
 }
 
+/** A Codex app-server with no unit to send is stopped after this long. */
+export const CODEX_IDLE_MS = 120_000;
+
 export class CloudEngine implements FinalEngine {
   readonly id = CLOUD_ENGINE;
   readonly features = { confidence: false, timestamps: false, glossary: true, languageId: false };
   /** The job pass joins its pieces up to this length for this engine. */
   readonly unitSeconds = CLOUD_UNIT_SECONDS;
+  /** The Codex route's one app-server, started at the first unit and kept between units. */
+  private codex: Promise<CodexAppServer> | null = null;
+  private idle: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
-    private readonly spec: CloudEngineSpec,
+    private spec: CloudEngineSpec,
     private readonly o: CloudOptions = {},
   ) {}
 
+  /**
+   * A job's own spec on the kept engine: its annotate switch may differ from the last job's, and
+   * nothing else that differs keeps the engine (the worker's key).
+   */
+  use(spec: CloudEngineSpec): void {
+    this.spec = spec;
+  }
+
   async load(): Promise<void> {}
 
-  async unload(): Promise<void> {}
+  async unload(): Promise<void> {
+    this.stopCodex();
+  }
+
+  private stopCodex(): void {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = null;
+    const c = this.codex;
+    this.codex = null;
+    void c?.then((s) => s.close()).catch(() => {});
+  }
 
   async decode(unit: FinalUnit): Promise<Hypothesis> {
     const t = performance.now();
@@ -246,6 +325,7 @@ export class CloudEngine implements FinalEngine {
   }
 
   private async ask(unit: FinalUnit): Promise<string> {
+    if (this.spec.route === "codex") return this.askCodex(unit);
     const seconds = unit.samples.length / ASR_RATE;
     const body = JSON.stringify({
       model: this.spec.model,
@@ -326,6 +406,86 @@ export class CloudEngine implements FinalEngine {
     throw new CloudUnavailable(`the cloud model at ${host(this.spec.url)} failed: ${why}`);
   }
 
+  /** One unit over the Codex route: the kept app-server, one more try on a new one if it died. */
+  private async askCodex(unit: FinalUnit): Promise<string> {
+    const seconds = unit.samples.length / ASR_RATE;
+    const budget =
+      (this.o.timeoutMs ?? CLOUD_TIMEOUT_MS) + Math.ceil(seconds * CLOUD_MS_PER_AUDIO_SECOND);
+    const instructions = cloudInstructions({
+      lang: unit.lang,
+      glossary: unit.glossary,
+      annotate: this.spec.annotate,
+    });
+    const wav = wavBytes(unit.samples);
+    let why = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await this.pause(this.o.retryMs ?? CLOUD_RETRY_MS);
+      const job = this.o.signal?.();
+      if (job?.aborted) throw cancelled(this.id);
+      if (this.idle) clearTimeout(this.idle);
+      try {
+        const server = await this.codexServer();
+        const t = await server.transcribe({
+          model: this.spec.model,
+          effort: this.spec.effort,
+          instructions,
+          wav,
+          prompt: "Transcribe this audio.",
+          timeoutMs: budget,
+          ...(job ? { signal: job } : {}),
+        });
+        if (t.usage) this.o.log?.("info", usageLine(seconds, t.usage));
+        this.keepCodex();
+        if (t.text.trim() === "") throw new CloudUnavailable("the cloud model's answer was empty");
+        return t.text;
+      } catch (err) {
+        if ((err as { code?: string }).code === "cancelled" || job?.aborted) {
+          this.stopCodex();
+          throw cancelled(this.id);
+        }
+        if (err instanceof CloudUnavailable) throw err;
+        const retry = err instanceof CodexError && err.retry;
+        why = (err as Error).message;
+        // A program that died or did not answer is not used again.
+        if (retry) this.stopCodex();
+        else {
+          this.keepCodex();
+          break;
+        }
+      }
+    }
+    throw new CloudUnavailable(`the cloud model over Codex failed: ${why}`);
+  }
+
+  private codexServer(): Promise<CodexAppServer> {
+    if (this.codex) {
+      const kept = this.codex;
+      return kept.then((s) => {
+        if (s.alive) return s;
+        if (this.codex === kept) this.codex = null;
+        return this.codexServer();
+      });
+    }
+    const started = CodexAppServer.start({
+      command: this.spec.codex ?? [],
+      version: this.spec.version ?? this.o.version ?? "0",
+    });
+    // A start that fails is not kept: the next unit tries again.
+    started.catch(() => {
+      if (this.codex === started) this.codex = null;
+    });
+    this.codex = started;
+    return started;
+  }
+
+  /** Keeps the app-server for the next unit, and stops it once none comes for a while. */
+  private keepCodex(): void {
+    if (this.idle) clearTimeout(this.idle);
+    // clock: an idle timer on a kept program; unref so it never holds the Worker open.
+    this.idle = setTimeout(() => this.stopCodex(), this.o.idleMs ?? CODEX_IDLE_MS);
+    (this.idle as { unref?: () => void }).unref?.();
+  }
+
   private pause(ms: number): Promise<void> {
     // clock: a real pause before a retry to a server across the network; tests pass 1 ms.
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -359,6 +519,19 @@ export function answerText(r: unknown): string {
 export function redact(text: string, key: string): string {
   const out = key.length >= 4 ? text.split(key).join("[redacted]") : text;
   return out.replace(/(bearer\s+)[^\s"',;]+/gi, "$1[redacted]");
+}
+
+/** A request given up because its job was cancelled: the pass stops, with no fallback. */
+function cancelled(id: string): Error {
+  return Object.assign(new Error(`${id}: the request was given up`), {
+    code: "cancelled",
+    fatal: true,
+  });
+}
+
+/** One unit's token use on the Codex route, for the log. */
+function usageLine(seconds: number, u: CodexUsage): string {
+  return `cloud over Codex: ${seconds.toFixed(1)} s of audio, ${u.inputTokens} input tokens (${u.cachedInputTokens} cached), ${u.outputTokens} output`;
 }
 
 /** The host of the base URL, for messages: never a path that could carry a secret. */

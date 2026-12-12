@@ -12,10 +12,14 @@
  */
 
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { join } from "node:path";
 import { type AppRig, appRig } from "./api-helpers.ts";
 import { concat, silence, speak } from "./fixtures/asr-fake.ts";
 import { monoWav } from "./fixtures/audio.ts";
+import { tempDir } from "./helpers.ts";
 import { asKey, clip, type Key, newKey, SERVER, submit } from "./server-helpers.ts";
+
+const FAKE_CODEX = join(import.meta.dir, "fixtures", "fake-codex-app-server.ts");
 
 setDefaultTimeout(60_000);
 
@@ -85,6 +89,8 @@ describe("the cloud preset while it is off", () => {
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ error: "preset_unavailable", preset: "cloud" });
     expect(r.body.message).toContain("asr.cloud.url");
+    // The default route is the Codex sign-in, which a server never uses.
+    expect(r.body.message).toContain("runs only in the desktop app");
     expect(seen.length).toBe(before);
     // Positive control: the same upload on a local preset is taken.
     expect((await submit(rig, key.key, NOTE, { preset: "fast" })).status).toBe(202);
@@ -104,6 +110,7 @@ describe("the cloud preset once its owner set it", () => {
     rig = await appRig({
       settings: {
         ...SERVER,
+        "asr.cloud.route": "api",
         "asr.cloud.url": `http://127.0.0.1:${mock.port}/v1`,
         "asr.cloud.model": "audio-model-1",
         "asr.cloud.apiKey": KEY,
@@ -193,5 +200,80 @@ describe("the cloud preset once its owner set it", () => {
     expect(r.status).not.toBe(200);
     // Positive control: a setting the API may write is taken.
     expect((await rig.api("PATCH", "/config", { "asr.cloud.annotate": false })).status).toBe(200);
+  });
+});
+
+describe("the cloud preset over the Codex sign-in, in the desktop app", () => {
+  const t = tempDir("akou-cloud-codex-");
+  const rigs: AppRig[] = [];
+  afterAll(async () => {
+    for (const r of rigs) await r.close();
+    t.cleanup();
+  });
+
+  async function codexRig(mode: string, settings: Record<string, unknown> = {}) {
+    const rig = await appRig({
+      settings,
+      cloudCodex: [process.execPath, FAKE_CODEX, `--mode=${mode}`],
+    });
+    rigs.push(rig);
+    return rig;
+  }
+
+  async function run(rig: AppRig, fields: Record<string, string>) {
+    const r = await submit(rig, rig.token, NOTE, { preset: "cloud", ...fields });
+    expect(r.status).toBe(202);
+    return done(rig, rig.token, r.body.id);
+  }
+
+  test("with no setting at all, a job naming cloud is the model's text over Codex", async () => {
+    const rig = await codexRig("ok");
+    expect(await presetView(rig)).toMatchObject({ available: true });
+    const { job, result } = await run(rig, { language: "es" });
+    expect(job.status).toBe("done");
+    expect(result.text).toBe("Hola, mundo.");
+    expect(result.engine.preset).toBe("cloud");
+    expect(result.warnings).toEqual([]);
+  });
+
+  test("a job's annotate wins over asr.cloud.annotate, both ways; another preset refuses it", async () => {
+    const rig = await codexRig("ok", { "asr.cloud.annotate": false });
+    expect((await run(rig, { annotate: "true" })).result.text).toBe("Hola, mundo. [laughs]");
+    expect((await run(rig, {})).result.text).toBe("Hola, mundo.");
+    const on = await codexRig("ok", { "asr.cloud.annotate": true });
+    expect((await run(on, {})).result.text).toBe("Hola, mundo. [laughs]");
+    expect((await run(on, { annotate: "false" })).result.text).toBe("Hola, mundo.");
+    const wrong = await submit(rig, rig.token, NOTE, { preset: "fast", annotate: "true" });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body).toMatchObject({ error: "bad_field", field: "annotate" });
+  });
+
+  test("a Codex that is not signed in falls back to this machine's model, and warnings says why", async () => {
+    const rig = await codexRig("signed-out");
+    const { job, result } = await run(rig, {});
+    expect(job.status).toBe("done");
+    expect(result.text).toBe("hello world");
+    expect(result.warnings.join(" ")).toContain("not signed in");
+    expect(result.warnings.join(" ")).toContain("codex login");
+  });
+
+  test("with asr.cloud.fallback error, no Codex fails the job cloud_unavailable", async () => {
+    const rig = await appRig({
+      settings: { "asr.cloud.fallback": "error" },
+      cloudCodex: [join(t.dir, "no-such-codex")],
+    });
+    rigs.push(rig);
+    const r = await submit(rig, rig.token, NOTE, { preset: "cloud" });
+    const { job } = await done(rig, rig.token, r.body.id);
+    expect(job.status).toBe("failed");
+    expect(job.error.code).toBe("cloud_unavailable");
+    expect(job.error.message).toContain("Codex is not installed");
+  });
+
+  test("the route is not writable over the API", async () => {
+    const rig = await codexRig("ok");
+    expect((await rig.api("PATCH", "/config", { "asr.cloud.route": "api" })).status).not.toBe(200);
+    // Positive control: the effort, which sends nothing elsewhere, is.
+    expect((await rig.api("PATCH", "/config", { "asr.cloud.effort": "medium" })).status).toBe(200);
   });
 });

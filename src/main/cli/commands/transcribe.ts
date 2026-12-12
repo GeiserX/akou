@@ -25,11 +25,19 @@ const PRESETS = ["lite", "fast", "best", "fusion", "cloud", "auto"];
 export const transcribeCommand: Command = {
   name: "transcribe",
   summary: "Transcribe an audio file on this akou, or on a server (AKOU_URL), and print the text",
-  usage: `akou transcribe FILE [--preset ${PRESETS.join("|")}] [--language L] [--diarize] [--keyword WORD…] [--keywords-file PATH] [--priority N] [--json]`,
+  usage: `akou transcribe FILE [--preset ${PRESETS.join("|")}] [--language L] [--diarize] [--annotate|--plain] [--keyword WORD…] [--keywords-file PATH] [--priority N] [--json]`,
   flags: {
     preset: { type: "string", value: "P", desc: `${PRESETS.join(", ")} (default auto)` },
     language: { type: "string", value: "L", desc: "a BCP-47 tag such as en or es-ES, or auto" },
     diarize: { type: "boolean", desc: "label the speakers" },
+    annotate: {
+      type: "boolean",
+      desc: "with --preset cloud: also mark how things were said, such as [laughs] or [pause]",
+    },
+    plain: {
+      type: "boolean",
+      desc: "with --preset cloud: the words only, whatever asr.cloud.annotate says",
+    },
     keyword: {
       type: "string",
       repeat: true,
@@ -50,8 +58,9 @@ export const transcribeCommand: Command = {
     "The job then stays in `akou jobs list` for server.retain_days.",
     "AKOU_URL sends the file to an akou server instead, with the key in AKOU_API_KEY or in the",
     "file AKOU_API_KEY_FILE names; the server deletes the job once the text is printed.",
-    "--preset cloud sends the audio to the cloud model that akou's owner set in asr.cloud.url and",
-    "asr.cloud.model; it is off until then, and never what auto picks.",
+    "--preset cloud sends the audio to a cloud model: by default through the Codex CLI on this",
+    "computer and the account it is signed in with (asr.cloud.route), else over an API key. It runs",
+    "only when a job names it, never as auto. --annotate and --plain override asr.cloud.annotate.",
     "Exit codes: 0 done (no speech prints nothing), 64 usage, 69 no akou to reach, 70 the job failed.",
   ],
   examples: [
@@ -59,6 +68,7 @@ export const transcribeCommand: Command = {
     "akou transcribe call.m4a --preset best --language es --diarize",
     "AKOU_URL=https://akou.example AKOU_API_KEY_FILE=~/.config/akou-key akou transcribe note.ogg",
     "akou transcribe call.m4a --keywords-file terms.txt --priority 5",
+    "akou transcribe note.m4a --preset cloud --annotate",
   ],
   run: async (ctx, p) => {
     const [file, ...rest] = p.positional;
@@ -66,6 +76,9 @@ export const transcribeCommand: Command = {
     const preset = str(p, "preset");
     if (preset !== undefined && !PRESETS.includes(preset)) {
       return usage(ctx, `--preset is one of ${PRESETS.join(", ")}`);
+    }
+    if (bool(p, "annotate") && bool(p, "plain")) {
+      return usage(ctx, "--annotate and --plain cannot both be given");
     }
     const keywords = [...repeated(p, "keyword")];
     const keywordsFile = str(p, "keywords-file");
@@ -86,6 +99,8 @@ export const transcribeCommand: Command = {
     const language = str(p, "language");
     if (language) form.append("language", language);
     if (bool(p, "diarize")) form.append("diarize", "true");
+    if (bool(p, "annotate")) form.append("annotate", "true");
+    if (bool(p, "plain")) form.append("annotate", "false");
     for (const k of keywords) form.append("keywords[]", k);
     const priority = str(p, "priority");
     if (priority !== undefined) form.append("priority", priority);

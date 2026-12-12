@@ -359,12 +359,20 @@ export type ModelSpec = (
 export interface CloudEngineSpec {
   kind: "cloud";
   engine: "cloud";
-  /** `asr.cloud.url`, checked, without a trailing slash. */
+  /** `asr.cloud.route`: the user's Codex sign-in (`codex`), or an API key (`api`). */
+  route: "codex" | "api";
+  /** `asr.cloud.url`, checked, without a trailing slash; empty on the Codex route. */
   url: string;
-  /** `asr.cloud.model`. */
+  /** `asr.cloud.model`; on the Codex route, `CODEX_AUDIO_MODEL` when the setting is empty. */
   model: string;
-  /** `asr.cloud.apiKey`: never logged, never part of a message. */
+  /** `asr.cloud.apiKey`: never logged, never part of a message; empty on the Codex route. */
   key: string;
+  /** `asr.cloud.effort`: the reasoning effort the Codex route asks for. */
+  effort: string;
+  /** The Codex program, `[path]`; empty when none was found (the unit then says so). */
+  codex?: string[];
+  /** akou's version, which the Codex route introduces itself with. */
+  version?: string;
   /** `asr.cloud.annotate`: mark how things were said. */
   annotate: boolean;
   /** `asr.cloud.fallback`. */

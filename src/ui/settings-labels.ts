@@ -193,6 +193,23 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
       ["first", "First engine, gaps filled from the others"],
     ],
   },
+  "asr.cloud.route": {
+    label: "Reach the cloud model through",
+    help: "Your Codex sign-in needs no key, and works in the desktop app only.",
+    choices: [
+      ["codex", "Your Codex sign-in"],
+      ["api", "An API key"],
+    ],
+  },
+  "asr.cloud.effort": {
+    label: "Cloud model effort",
+    help: "Low wrote the same words as higher efforts in our tests, faster.",
+    choices: [
+      ["low", "Low"],
+      ["medium", "Medium"],
+      ["high", "High"],
+    ],
+  },
   "asr.cloud.url": {
     label: "Cloud model server",
     help: "A file sent with the cloud preset goes here. Audio leaves this computer only for a job that asks for it.",

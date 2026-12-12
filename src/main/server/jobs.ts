@@ -1648,8 +1648,14 @@ export class JobService {
         this.stallFrom.set(job.id, this.now());
         if (abort.signal.aborted) return;
       }
+      // A cloud job's own annotate switch wins over `asr.cloud.annotate`.
+      const annotate = job.request?.annotate;
+      const models =
+        spec.cloud && typeof annotate === "boolean"
+          ? { ...spec, cloud: { ...spec.cloud, annotate } }
+          : spec;
       const pass = await this.workerFor(slot, spec, model).run({
-        models: spec,
+        models,
         samples,
         diarize: job.diarize,
         decode: decode && modelKind(decode.model) === "transducer" ? decode : null,
@@ -1839,6 +1845,7 @@ export class JobService {
       keywords: j.keywords,
       languages: j.languages,
       diarize: j.diarize,
+      ...(typeof j.request?.annotate === "boolean" ? { annotate: j.request.annotate } : {}),
       ...(j.task === "translate" ? { task: "translate" as const } : {}),
     };
   }
@@ -2010,6 +2017,7 @@ const REQUEST_FIELDS = [
   "keywords",
   "languages",
   "diarize",
+  "annotate",
 ] as const satisfies readonly (keyof JobRequest)[];
 
 /**
@@ -2025,6 +2033,7 @@ function comparable(r: JobRequest): JobRequest {
     language: r.language.toLowerCase(),
     keywords: [...new Set(r.keywords)].sort(),
     languages: [...new Set((r.languages ?? []).map((l) => l.toLowerCase()))].sort(),
+    annotate: r.annotate ?? null,
   };
 }
 

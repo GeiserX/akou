@@ -593,6 +593,21 @@ export const SETTINGS = {
     check: (v) => fuserRefusal(v as string),
     doc: "How the `fusion` preset joins its engines' words: `rover-conf` (the default) aligns them and keeps, word by word, the one most engines wrote, weighted by each engine's confidence in it; `rover-freq` counts engines only, and loses words past three engines; `first` keeps the first engine's text and uses the others only where it failed. Needs no provider. The fusers that ask a language model (`llm-pick`, `llm-free`) are not built.",
   },
+  "asr.cloud.route": {
+    type: "string",
+    values: ["codex", "api"],
+    default: "codex",
+    // How a `cloud` job's audio leaves: set in the file or the window, never over the API.
+    apiWritable: false,
+    windowWritable: true,
+    doc: "How the `cloud` preset reaches its model. `codex` (the default): through the Codex CLI on this computer and the account it is signed in with (`codex login`, a ChatGPT plan or Codex's own API key), so akou keeps no key; it runs only in the desktop app, since OpenAI allows that sign-in for local apps and not for hosted services. `api`: an OpenAI-style API at `asr.cloud.url` with `asr.cloud.model` and `asr.cloud.apiKey`, which a server uses. Either way the audio leaves this machine only for a job that names the `cloud` preset. Set in the config file or the window, never over the API.",
+  },
+  "asr.cloud.effort": {
+    type: "string",
+    values: ["low", "medium", "high"],
+    default: "low",
+    doc: "The reasoning effort the `cloud` preset's Codex route asks for. `low` (the default) wrote the same words as `medium` and `high` on our tests, with fewer tokens and less wait; `medium` marks pauses a little more finely with `asr.cloud.annotate`. The `api` route sends no effort.",
+  },
   "asr.cloud.url": {
     type: "string",
     max: 2000,
@@ -602,13 +617,13 @@ export const SETTINGS = {
     apiWritable: false,
     windowWritable: true,
     check: (v) => checkCloudUrl(v as string),
-    doc: "The `cloud` preset's model server: the base of an OpenAI-style API whose chat route takes audio, such as `https://api.openai.com/v1` or Gemini's `https://generativelanguage.googleapis.com/v1beta/openai`. `https`, or `http` to this machine only. Empty, the default: the `cloud` preset is off and no audio ever leaves this machine for it. Set in the config file or the window, never over the API. A job's audio goes there only when the job names the `cloud` preset; `auto` never picks it.",
+    doc: "The `cloud` preset's model server on the `api` route (`asr.cloud.route`): the base of an OpenAI-style API whose chat route takes audio, such as `https://api.openai.com/v1` or Gemini's `https://generativelanguage.googleapis.com/v1beta/openai`. `https`, or `http` to this machine only. Empty, the default: the `api` route is off. Set in the config file or the window, never over the API. A job's audio goes there only when the job names the `cloud` preset; `auto` never picks it.",
   },
   "asr.cloud.model": {
     type: "string",
     max: 200,
     default: "",
-    doc: "The model the `cloud` preset asks, by the server's own name for it. It must accept audio input in a chat message (`input_audio`). Empty: the `cloud` preset is off.",
+    doc: "The model the `cloud` preset asks, by its provider's own name for it; it must accept audio input. On the `codex` route, empty (the default) asks `gpt-6.3-astra`. On the `api` route it must take audio in a chat message (`input_audio`), and empty turns the route off.",
   },
   "asr.cloud.apiKey": {
     type: "string",
@@ -620,12 +635,12 @@ export const SETTINGS = {
       KEY_TEXT.test(v as string)
         ? null
         : "must be letters, digits and symbols only, with no spaces",
-    doc: "The API key the `cloud` preset sends as the bearer. On macOS the desktop app saves it in the Keychain, never in the config file; elsewhere, and in server mode, it stays in the config file, which only its owner can read. Never shown back or logged. Empty: the `cloud` preset is off.",
+    doc: "The API key the `cloud` preset's `api` route sends as the bearer; the `codex` route uses none. On macOS the desktop app saves it in the Keychain, never in the config file; elsewhere, and in server mode, it stays in the config file, which only its owner can read. Never shown back or logged. Empty: the `api` route is off.",
   },
   "asr.cloud.annotate": {
     type: "boolean",
     default: false,
-    doc: "Ask the `cloud` preset's model to also mark how things were said, as short cues in square brackets where they happen: `[laughs]`, `[sighs]`, `[pause]`, `[hesitant]`, `[whispering]`, `[shouting]`, `[sarcastic]`, `[crosstalk]`, `[inaudible]`, and `[emphasis]` before a stressed word. The cues are part of the text and its words.",
+    doc: "Ask the `cloud` preset's model to also mark how things were said, as short cues in square brackets where they happen: `[laughs]`, `[sighs]`, `[pause]`, `[hesitant]`, `[whispering]`, `[shouting]`, `[sarcastic]`, `[crosstalk]`, `[inaudible]`, and `[emphasis]` before a stressed word. The cues are part of the text and its words. A job's own `annotate` field wins over it.",
   },
   "asr.cloud.fallback": {
     type: "string",

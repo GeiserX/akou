@@ -704,7 +704,8 @@ describe("settings over the API", () => {
     expect(fileOnly).toEqual(
       [
         "api.bind",
-        // Where a `cloud` job's audio goes.
+        // How and where a `cloud` job's audio goes.
+        "asr.cloud.route",
         "asr.cloud.url",
         "asr.diarizeHelper",
         "asr.llamaServer",

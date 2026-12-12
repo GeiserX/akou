@@ -63,6 +63,8 @@ function spec(over: Partial<CloudEngineSpec> = {}): CloudEngineSpec {
   return {
     kind: "cloud",
     engine: "cloud",
+    route: "api",
+    effort: "low",
     url: `http://127.0.0.1:${server.port}/v1`,
     model: "audio-model-1",
     key: KEY,
@@ -254,6 +256,8 @@ describe("the cloud engine's failures", () => {
 
 describe("the cloud settings", () => {
   const on = {
+    "asr.cloud.route": "api",
+    "asr.cloud.effort": "low",
     "asr.cloud.url": "https://api.example.com/v1/",
     "asr.cloud.model": "audio-model-1",
     "asr.cloud.apiKey": KEY,
@@ -261,7 +265,7 @@ describe("the cloud settings", () => {
     "asr.cloud.fallback": "error",
   };
 
-  test("off until url, model and key are all set; the refusal names what is missing", () => {
+  test("the api route is off until url, model and key are all set; the refusal names what is missing", () => {
     expect(cloudRefusal(on)).toBeNull();
     const off = cloudRefusal({ ...on, "asr.cloud.apiKey": "", "asr.cloud.model": " " });
     expect(off).toContain("asr.cloud.model, asr.cloud.apiKey are set");
@@ -269,6 +273,8 @@ describe("the cloud settings", () => {
     expect(cloudSpec(on)).toEqual({
       kind: "cloud",
       engine: "cloud",
+      route: "api",
+      effort: "low",
       url: "https://api.example.com/v1",
       model: "audio-model-1",
       key: KEY,
