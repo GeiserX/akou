@@ -35,13 +35,26 @@ import { fileField, formOf, languageOf, textField } from "./jobs.ts";
 /** The longest clip taken, seconds: `dictation.maxMinutes` at its top. */
 export const MAX_CLIP_SECONDS = 60 * 60;
 /** The engines a clip can name; `auto` is `dictation.engine`. */
-const ENGINES = ["auto", "fast", "best", "live", "remote"];
+const ENGINES = ["auto", "fast", "best", "live", "remote", "cloud"];
 const FIELDS = new Set(["file", "engine", "language"]);
 /**
  * A retry's or a started session's `language`: auto, or a BCP-47 tag, as `language` on
  * dictations.create.
  */
 const RETRY_LANGUAGE = /^(auto|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$/;
+
+/** A clip or a retry naming `remote` or `cloud` while it is not set up: 422, saying what to set. */
+function engineReady(c: RouteContext<ApiApp>, engine: string): void {
+  if (engine === "remote" && c.app.config().settings["dictation.remote.url"].trim() === "") {
+    throw new HttpError(422, "bad_field", "engine remote needs dictation.remote.url", {
+      field: "engine",
+    });
+  }
+  const off = engine === "cloud" ? (c.app.cloudRefusal?.() ?? null) : null;
+  if (off !== null) {
+    throw new HttpError(422, "bad_field", `engine cloud: ${off}`, { field: "engine" });
+  }
+}
 
 function service(c: RouteContext<ApiApp>): DictationService {
   const d = c.app.dictation?.();
@@ -110,11 +123,7 @@ export function dictationRoutes(r: Router<ApiApp>): void {
             field: "engine",
           });
         }
-        if (engine === "remote" && c.app.config().settings["dictation.remote.url"].trim() === "") {
-          throw new HttpError(422, "bad_field", "engine remote needs dictation.remote.url", {
-            field: "engine",
-          });
-        }
+        engineReady(c, engine);
         const lang = languageOf(form);
         let samples: Float32Array;
         try {
@@ -273,11 +282,7 @@ export function dictationRoutes(r: Router<ApiApp>): void {
           field: "engine",
         });
       }
-      if (engine === "remote" && c.app.config().settings["dictation.remote.url"].trim() === "") {
-        throw new HttpError(422, "bad_field", "engine remote needs dictation.remote.url", {
-          field: "engine",
-        });
-      }
+      engineReady(c, engine);
       c.timeout?.(0);
       const r = await d.retry(id, {
         ...(engine === "auto" ? {} : { engine }),

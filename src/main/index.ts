@@ -93,8 +93,25 @@ import {
   alignerPlan,
   imageAligner,
 } from "./asr/aligner-catalog.ts";
-import { CLOUD_ENGINE, cloudRefusal, cloudRequires, cloudSpec } from "./asr/cloud.ts";
-import type { DiarizerKind, LlamaEngineSpec, ModelSpec, ParakeetDecoding } from "./asr/engine.ts";
+import {
+  CLOUD_ENGINE,
+  CLOUD_UNIT_SECONDS,
+  CloudEngine,
+  type CloudStatus,
+  type CloudTest,
+  cloudRefusal,
+  cloudRequires,
+  cloudSpec,
+  cloudStatus,
+  testCloud,
+} from "./asr/cloud.ts";
+import {
+  ASR_RATE,
+  type DiarizerKind,
+  type LlamaEngineSpec,
+  type ModelSpec,
+  type ParakeetDecoding,
+} from "./asr/engine.ts";
 import {
   chooseFinalModel,
   FINAL_FUSION,
@@ -199,6 +216,7 @@ import {
   type EngineVerdict,
   LIVE_FAILED,
   resolveDictationEngine,
+  sendsClip,
 } from "./dictation/engines.ts";
 import { formatPass } from "./dictation/format.ts";
 import { LiveWords, liveDecode, type OpenStream } from "./dictation/live.ts";
@@ -752,6 +770,8 @@ export class AkouApp implements ApiApp {
   /** Keys the store could not read at start: what it holds for them is unknown until a save. */
   private readonly secretsUnread = new Set<StoredSecret>();
   private discovering = false;
+  /** Harness discovery's run once started, for a caller that may wait for it. */
+  private discoveryRun: Promise<void> | null = null;
   private resolveClosed!: () => void;
   private lockPath: string;
   tokens: TokenSource;
@@ -791,6 +811,8 @@ export class AkouApp implements ApiApp {
   private remoteDictation: RemoteEngine | null = null;
   /** The `best` dictation engine: Qwen's llama-server kept warm while dictation is on (DC-E2). */
   private bestDictation: BestEngine | null = null;
+  /** The `cloud` dictation engine, made at the first cloud dictation; Codex kept while in use. */
+  private cloudDictation: CloudEngine | null = null;
   /** Warm-ups of a dictation's models on the live Worker still running (DC-E7). */
   private dictationWarming = 0;
   /** The next look at whether `best` may be warmed again, while it gives way to the GPU's holder. */
@@ -944,7 +966,7 @@ export class AkouApp implements ApiApp {
     this.discovering = true;
     const env = this.o.env ?? process.env;
     const find = this.o.discover ?? ((e) => discoverHarnesses(e, this.o.platform));
-    void find(env)
+    this.discoveryRun = find(env)
       .then((d) => {
         this.discovery = d;
         if (this.server) this.writeRuntime();
@@ -3222,7 +3244,7 @@ export class AkouApp implements ApiApp {
       available: this.o.availableMemory ?? (() => availableMemory()),
       load: async (recognizer) => {
         const s = this.cfg.settings;
-        const dictationStream = s["dictation.enabled"] && s["dictation.engine"] !== "remote";
+        const dictationStream = s["dictation.enabled"] && !sendsClip(s["dictation.engine"]);
         const choice = dictationStream ? null : chooseLiveSetup(this.liveContext()).choice;
         const what = [choice?.engine, recognizer ? "Parakeet" : undefined].filter(Boolean);
         if (what.length === 0) {
@@ -3395,6 +3417,114 @@ export class AkouApp implements ApiApp {
     if (this.discovery === null) this.discoverHarnesses();
     const found = this.discovery?.codex?.path;
     return found ? [found] : undefined;
+  }
+
+  /** Why the cloud engine cannot run now, or null when it can. */
+  cloudRefusal(): string | null {
+    return cloudRefusal(this.cfg.settings, this.cloudContext());
+  }
+
+  /**
+   * The Codex program for the main thread's own cloud requests (a dictation, the card): as
+   * `cloudCodex`, waiting for harness discovery rather than a login shell here. Null: none found.
+   * The `api` route never needs it.
+   */
+  private async cloudCodexFound(): Promise<readonly string[] | null> {
+    if (this.cfg.settings["asr.cloud.route"] === "api") return null;
+    if (this.o.cloudCodex) return this.o.cloudCodex;
+    if (this.discovery === null) this.discoverHarnesses();
+    await this.discoveryRun;
+    const found = this.discovery?.codex?.path;
+    return found ? [found] : null;
+  }
+
+  /** The cloud engine's standing for the Settings card (`GET /v1/cloud`): no audio is sent. */
+  async cloudStatus(): Promise<CloudStatus> {
+    return cloudStatus(this.cfg.settings, {
+      ...this.cloudContext(),
+      codex: await this.cloudCodexFound(),
+      version: this.version,
+    });
+  }
+
+  /** The Settings card's Test (`POST /v1/cloud/test`): one second of quiet, as a job sends it. */
+  async cloudTest(): Promise<CloudTest> {
+    const s = this.cfg.settings;
+    const ctx = this.cloudContext();
+    const spec = cloudSpec(s, {
+      ...ctx,
+      codex: await this.cloudCodexFound(),
+      version: this.version,
+    });
+    if (!spec) {
+      const why = cloudRefusal(s, ctx) ?? "the cloud engine is off";
+      return { ok: false, ms: 0, error: why, summary: `failed: ${why}` };
+    }
+    return testCloud(spec, { version: this.version, log: (l, m) => this.log(l, m) });
+  }
+
+  /**
+   * The `cloud` dictation engine (`dictation.engine` `cloud`): the finished recording, sent at the
+   * release and never while the key is held, so no live words come from it. Settings are read at
+   * each press. A failure falls back to `fast` under `asr.cloud.fallback` `local`, and says so.
+   */
+  private cloudEngine(): DictationEngine {
+    return {
+      name: "cloud",
+      decode: async (samples, o) => {
+        const s = this.cfg.settings;
+        const ctx = this.cloudContext();
+        const codex = await this.cloudCodexFound();
+        const spec = cloudSpec(s, { ...ctx, codex, version: this.version });
+        let why = cloudRefusal(s, ctx) ?? "the cloud engine is off";
+        if (spec) {
+          this.cloudDictation ??= new CloudEngine(spec, {
+            version: this.version,
+            log: (l, m) => this.log(l, m),
+          });
+          this.cloudDictation.use(spec);
+          const set = s["dictation.language"];
+          const lang = o.language ?? (set !== "auto" ? set : "auto");
+          try {
+            // A recording longer than one request carries goes as pieces, their texts joined.
+            const step = CLOUD_UNIT_SECONDS * ASR_RATE;
+            const texts: string[] = [];
+            let ms = 0;
+            let heard: string | undefined;
+            for (let at = 0; at < samples.length; at += step) {
+              const h = await this.cloudDictation.decode({
+                samples: samples.subarray(at, at + step),
+                lang,
+                glossary: [],
+              });
+              if (h.text) texts.push(h.text);
+              ms += h.ms;
+              heard ??= h.lang;
+            }
+            return {
+              text: texts.join(" "),
+              words: [],
+              language: heard ?? null,
+              model: spec.model,
+              ms,
+              spans: texts.length,
+              engine: "cloud",
+            };
+          } catch (err) {
+            why = (err as Error).message;
+          }
+        }
+        const fast = s["asr.cloud.fallback"] === "local" ? this.fastEngine() : null;
+        if (!fast) throw new Error(why);
+        this.log("warn", `dictation: the cloud failed (${why}); using fast`);
+        return {
+          ...(await fast.decode(samples, o)),
+          engine: "fast",
+          fallback_from: "cloud",
+          notice: "cloud failed, used fast",
+        };
+      },
+    };
   }
 
   /**
@@ -3901,7 +4031,7 @@ export class AkouApp implements ApiApp {
    */
   private dictationVerdict(name?: string): EngineVerdict {
     const setting = name ?? this.cfg.settings["dictation.engine"];
-    if (setting === "fast" || setting === "remote")
+    if (setting === "fast" || sendsClip(setting))
       return resolveDictationEngine({ setting, accelerator: "cpu", bestReady: false });
     const plan = this.llamaPlan();
     const bestReady = this.bestRuns(plan);
@@ -4033,7 +4163,7 @@ export class AkouApp implements ApiApp {
   private warmDictationModels(): void {
     const asr = this.asr;
     const s = this.cfg.settings;
-    if (!asr || this.quitting || !s["dictation.enabled"] || s["dictation.engine"] === "remote")
+    if (!asr || this.quitting || !s["dictation.enabled"] || sendsClip(s["dictation.engine"]))
       return;
     this.dictationWarming++;
     const choice = this.dictationStreamChoice();
@@ -4137,6 +4267,7 @@ export class AkouApp implements ApiApp {
     const v = this.dictationVerdict(name);
     if (v.engine === "best") return this.best();
     if (v.engine === "live") return this.liveEngine();
+    if (v.engine === "cloud") return this.cloudEngine();
     if (v.engine === "fast") {
       const fast = this.fastEngine();
       if (!fast || v.wanted === null) return fast;
@@ -4765,6 +4896,7 @@ export class AkouApp implements ApiApp {
       await this.quitStep("dictation", () => this.dictationSvc?.close());
       await this.quitStep("the dictation cues", () => this.cuePlayer?.close());
       await this.quitStep("remote dictation", () => this.remoteDictation?.close());
+      await this.quitStep("cloud dictation", () => this.cloudDictation?.unload());
       if (this.bestRewarm !== null) this.clock.clearTimeout(this.bestRewarm);
       this.startWarm?.stop();
       await this.quitStep("the best dictation engine", () => this.bestDictation?.stop());

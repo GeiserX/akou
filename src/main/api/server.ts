@@ -43,6 +43,7 @@ import { type Cidr, isLoopback, sourceAddress } from "./net.ts";
 import { answerRoutes } from "./routes/answers.ts";
 import { bazarrRoutes } from "./routes/bazarr.ts";
 import { callRoutes } from "./routes/calls.ts";
+import { cloudRoutes } from "./routes/cloud.ts";
 import { deviceRoutes } from "./routes/devices.ts";
 import { dictationRoutes } from "./routes/dictation.ts";
 import { fixRoutes } from "./routes/fix.ts";
@@ -261,6 +262,12 @@ export interface ApiApp {
   jobs?(): import("../server/jobs.ts").JobService | null;
   /** Dictation (docs/ux/DICTATION.md); app mode only. */
   dictation?(): import("../dictation/service.ts").DictationService | null;
+  /** Why the cloud engine cannot run now, or null when it can. */
+  cloudRefusal?(): string | null;
+  /** The cloud engine's standing, with no audio sent (`GET /v1/cloud`). */
+  cloudStatus?(): Promise<import("../asr/cloud.ts").CloudStatus>;
+  /** One second of quiet through the cloud engine (`POST /v1/cloud/test`). */
+  cloudTest?(): Promise<import("../asr/cloud.ts").CloudTest>;
   /** The live door, `GET /v1/live` (server mode); null with no recognizer. */
   live?(): import("../server/live.ts").LiveService | null;
 }
@@ -331,6 +338,7 @@ export function buildRouter(mode?: Mode): Router<ApiApp> {
   vocabRoutes(r);
   fixRoutes(r);
   dictationRoutes(r);
+  cloudRoutes(r);
   postCallRoutes(r);
   handoffRoutes(r);
   serverRoutes(r);

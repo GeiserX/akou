@@ -839,12 +839,12 @@ example: akou transcribe note.m4a --preset cloud --annotate
 ```text
 akou dictate: Transcribe a clip through the dictation path, or start and stop a dictation
 
-usage: akou dictate FILE [--engine auto|fast|best|live|remote] [--language L]   [--json]
+usage: akou dictate FILE [--engine auto|fast|best|live|remote|cloud] [--language L]   [--json]
        akou dictate start|toggle [--language L]   [--json]
        akou dictate stop|cancel   [--json]
        akou dictate --remote-test   [--json]
 
-      --engine E     auto, fast, best, live, remote (default auto)
+      --engine E     auto, fast, best, live, remote, cloud (default auto)
       --language L   a BCP-47 tag such as en or es-ES, or auto, for the clip or the session start opens; the fast engine detects it itself
       --remote-test  test dictation.remote.url with its key: mode, engine, accelerator, round trip
       --json         print the answer as JSON, errors included
@@ -865,14 +865,14 @@ akou dictations: The dictation history: list, show, retry or delete dictations
 
 usage: akou dictations list [--since 24h] [-q TEXT] [--limit N]   [--json]
        akou dictations show ID   [--json]
-       akou dictations retry ID --engine auto|fast|best|live|remote [--language L]   [--json]
+       akou dictations retry ID --engine auto|fast|best|live|remote|cloud [--language L]   [--json]
        akou dictations delete ID | --all   [--json]
 
       --since 24h    only dictations from the last 90s, 5m or 1h
   -q, --search TEXT  only dictations whose text holds TEXT (any case)
       --limit N      at most N dictations (default 100)
       --all          with delete: every dictation
-      --engine E     with retry: auto, fast, best, live, remote
+      --engine E     with retry: auto, fast, best, live, remote, cloud
       --language L   with retry: decode in this language (en, es); best and remote take it, fast detects its own
       --json         print the answer as JSON, errors included
   -h, --help         show this help

@@ -54,7 +54,7 @@ export type SettingType =
 /** What a dictation inserts with, and the key pressed after it (DC-N6, DC-S2). */
 export const DICTATION_INSERTS = ["paste", "type", "clipboard"] as const;
 export const DICTATION_SEND_KEYS = ["Enter", "Ctrl+Enter", "Cmd+Enter", "Shift+Enter", "none"];
-export const DICTATION_ENGINES = ["auto", "fast", "best", "remote"] as const;
+export const DICTATION_ENGINES = ["auto", "fast", "best", "remote", "cloud"] as const;
 export const DICTATION_FORMATS = ["off", "provider"] as const;
 export const APP_MODES = ["direct", "draft", "draft-send"] as const;
 
@@ -892,7 +892,7 @@ export const SETTINGS = {
     type: "string",
     values: DICTATION_ENGINES,
     default: "auto",
-    doc: "What decodes a dictation. `fast`: Parakeet, about 0.1 s for 5 s of speech, once it is downloaded (`akou models pull fast`; a Mac with room for Qwen gets none by default); `best`: Qwen3-ASR, kept warm while dictation is on, falling back to fast when it fails or is too slow, and downloaded when missing (fast until it lands); `auto`: what `dictation.final` names (`live` by default: the streaming model's words); `remote`: another akou (`dictation.remote.url`), with no local model needed.",
+    doc: "What decodes a dictation. `fast`: Parakeet, about 0.1 s for 5 s of speech, once it is downloaded (`akou models pull fast`; a Mac with room for Qwen gets none by default); `best`: Qwen3-ASR, kept warm while dictation is on, falling back to fast when it fails or is too slow, and downloaded when missing (fast until it lands); `auto`: what `dictation.final` names (`live` by default: the streaming model's words); `remote`: another akou (`dictation.remote.url`), with no local model needed; `cloud`: the cloud engine (`asr.cloud.*`), which records here and sends the finished recording at the release, never live words; set in the window or the config file, never over the API.",
   },
   "dictation.final": {
     type: "string",
@@ -1273,7 +1273,8 @@ const APP_FIELDS: Readonly<Record<string, readonly string[] | null>> = {
   mode: APP_MODES,
   insert: DICTATION_INSERTS,
   sendKey: DICTATION_SEND_KEYS,
-  engine: DICTATION_ENGINES,
+  // A rule never sends an app's dictations to the cloud: that is the owner's choice in the window.
+  engine: DICTATION_ENGINES.filter((e) => e !== "cloud"),
   language: null,
   format: DICTATION_FORMATS,
 };
@@ -1574,6 +1575,14 @@ export function patchConfig(
         continue;
       }
       errors.push(`${key}: set it in config.json; it is not writable over the API`);
+      continue;
+    }
+    // The cloud sends every dictation's audio out: only the owner, in the window or the file,
+    // makes it dictation's engine. A token can still name it for one clip.
+    if (key === "dictation.engine" && value === "cloud" && !o.inProcess) {
+      errors.push(
+        "dictation.engine: cloud is set in the akou window or config.json; it is not writable over the API, since it sends every dictation's audio out",
+      );
       continue;
     }
     if (spec?.keyWritable === false && !(o.inProcess || o.local)) {

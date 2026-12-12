@@ -23,6 +23,7 @@ import { QWEN_LANGUAGE_CODES } from "../main/asr/llama-catalog.ts";
 import { everyText, liveModelName } from "../main/asr/model-text.ts";
 import type { AudioApp } from "../main/capture/devices.ts";
 import { hotkeyFor } from "../main/window/hotkey.ts";
+import { cloudRow } from "./cloud-card.ts";
 import { LanguageList, languageName } from "./dictation-languages.ts";
 import { type CaptureInput, readMics } from "./dictation-mic.ts";
 import { onDictationPage, SERVER_ENGINE_KEY, serverEngineControl } from "./dictation-page.ts";
@@ -65,6 +66,8 @@ const WORKSPACES = "#workspaces";
 const LIVE = "#live";
 const AFTER_CALL = "#after-call";
 const YOUR_WORDS = "#your-words";
+/** The cloud engine's standing, where its audio goes and its Test (`cloud-card.ts`). */
+const CLOUD = "#cloud";
 /** The rows the chosen assistant needs, under the Assistant row: its service, address, model, key. */
 const ASSISTANT_USE = "#assistant-use";
 /** "Run the setup again": the first-run setup, with what is set now (`setup-wizard.ts`). */
@@ -184,6 +187,7 @@ const SUBS: Record<string, SubPage> = {
       {
         title: "Cloud transcription",
         keys: [
+          CLOUD,
           "asr.cloud.route",
           "asr.cloud.effort",
           "asr.cloud.url",
@@ -676,7 +680,9 @@ export class SettingsPage {
     const sections = groups
       .map((g) => {
         const rows = g.keys
-          .map((k) => (k === YOUR_WORDS ? this.yourWords() : this.keyRow(k)))
+          .map((k) =>
+            k === YOUR_WORDS ? this.yourWords() : k === CLOUD ? this.cloudCard() : this.keyRow(k),
+          )
           .filter((x): x is HTMLElement => x !== null);
         return rows.length > 0 ? section(g.title, ...rows) : null;
       })
@@ -1533,6 +1539,12 @@ export class SettingsPage {
       h("span", { id: "settings-after-call", class: "pg-value" }, text),
       this.openConfigButton(),
     );
+  }
+
+  /** The cloud engine's row: where its audio goes, its standing and its Test. */
+  private cloudCard(): HTMLElement | null {
+    if (!("asr.cloud.route" in this.schema)) return null;
+    return cloudRow(this.t, (text) => inWords(text, Object.keys(this.schema))).row;
   }
 
   private yourWords(): HTMLElement | null {

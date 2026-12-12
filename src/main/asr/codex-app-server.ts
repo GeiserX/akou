@@ -401,10 +401,10 @@ export class CodexAppServer {
   }
 }
 
-const NOT_INSTALLED =
+export const NOT_INSTALLED =
   "Codex is not installed on this computer: install the Codex CLI and sign in with codex login, or set asr.cloud.route to api with a key";
 
-const NOT_SIGNED_IN =
+export const NOT_SIGNED_IN =
   "Codex is not signed in on this computer: run codex login, or set asr.cloud.route to api with a key";
 
 /** A turn given up because its job was cancelled. */
