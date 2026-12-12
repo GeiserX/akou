@@ -28,7 +28,12 @@ export function cloudRoutes(r: Router<ApiApp>): void {
       ok: 200,
       errors: { 404: ["not_found"] },
     },
-    async (c) => json(200, await cloud(c).cloudStatus()),
+    async (c) => {
+      const t = cloud(c);
+      // Discovery and two Codex requests can outlast the idle timer; their own budgets bound it.
+      c.timeout?.(0);
+      return json(200, await t.cloudStatus());
+    },
   );
   r.add(
     "POST",

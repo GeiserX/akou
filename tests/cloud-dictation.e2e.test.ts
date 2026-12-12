@@ -9,11 +9,12 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CODEX_AUDIO_MODEL } from "../src/main/asr/codex-app-server.ts";
 import { ASR_RATE } from "../src/main/asr/engine.ts";
 import { type ApiResult, type AppRig, appRig } from "./api-helpers.ts";
+import { ManualClock } from "./capture-helpers.ts";
 import { rigCli } from "./cli-helpers.ts";
 import { concat, silence, speak } from "./fixtures/asr-fake.ts";
 import { monoWav } from "./fixtures/audio.ts";
@@ -117,6 +118,44 @@ describe("GET /v1/cloud and POST /v1/cloud/test: the Settings card's standing an
     });
   });
 
+  test("a Codex installed after the first look is found by a later one, without a restart", async () => {
+    const dir = scratch();
+    const log = join(dir, "codex.jsonl");
+    const codex = join(dir, "codex");
+    writeFileSync(codex, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" --log="${log}" "$@"\n`);
+    chmodSync(codex, 0o755);
+    let installed = false;
+    let looks = 0;
+    const clock = new ManualClock();
+    const r = await appRig({
+      clock,
+      discover: async () => {
+        looks++;
+        return {
+          claude: null,
+          codex: installed ? { kind: "codex", path: codex, version: null } : null,
+        };
+      },
+    });
+    cleanups.push(() => r.close());
+    expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({ installed: false });
+    installed = true;
+    // Within the 30 s the last look stands, and nothing is looked up again.
+    const seen = looks;
+    expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({ installed: false });
+    expect(looks).toBe(seen);
+    clock.t += 31_000;
+    expect((await r.api("GET", "/cloud")).body.codex).toMatchObject({
+      installed: true,
+      signed_in: true,
+    });
+    expect(looks).toBe(seen + 1);
+    // Found once, it is kept: no look on each request.
+    clock.t += 31_000;
+    await r.api("GET", "/cloud");
+    expect(looks).toBe(seen + 1);
+  });
+
   test("the API route names the host the audio goes to, and never the key", async () => {
     const { r, lines } = await rig("ok", {
       "asr.cloud.route": "api",
@@ -156,6 +195,21 @@ describe("a dictation on the cloud engine: the finished clip, sent once", () => 
     const fast = await upload(r, path, { engine: "fast" });
     expect(fast.body).toMatchObject({ text: "hello", engine: "fast" });
     expect(lines().filter((l) => l.method === "turn/start")).toHaveLength(2);
+  });
+
+  test("two recordings at once go one after the other, each whole on its own turn", async () => {
+    const { r, lines, dir } = await rig("slow-turn");
+    const path = clip(dir);
+    const both = await Promise.all([
+      upload(r, path, { engine: "cloud" }),
+      upload(r, path, { engine: "cloud" }),
+    ]);
+    expect(both.map((b) => b.body.text)).toEqual(["Hola, mundo.", "Hola, mundo."]);
+    // The second turn starts only once the first is answered: never two turns on one program.
+    const order = lines()
+      .filter((l) => l.method === "turn/start" || l.answered)
+      .map((l) => (l.answered ? "answered" : "turn"));
+    expect(order).toEqual(["turn", "answered", "turn", "answered"]);
   });
 
   test("a cloud that fails falls back to fast under fallback local, and errors under error", async () => {

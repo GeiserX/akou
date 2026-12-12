@@ -56,6 +56,16 @@ describe("the cloud engine's row on the Settings page", () => {
         await page.click("#settings-cloud-test");
         await page.waitForSelector("#settings-cloud-result:has-text('works: answered in')");
         expect(turns(log)).toBe(1);
+        // A saved cloud setting reads the standing again and drops the old Test's line. The route
+        // is the window's to change; this page is a browser's, so it changes the effort.
+        const effort = page.locator('select[data-key="asr.cloud.effort"]');
+        if (await effort.count()) await effort.selectOption("medium");
+        else await page.click("#page-settings label:has-text('Medium')");
+        await page.waitForSelector("#toast:not([hidden])");
+        await page.waitForFunction(
+          () => document.querySelector("#settings-cloud-result")?.textContent === "",
+        );
+        await page.waitForSelector("#settings-cloud-standing:has-text('Signed in to Codex')");
       });
     },
     UI_TIMEOUT,

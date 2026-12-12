@@ -22,7 +22,8 @@ import { row } from "./rows.ts";
 
 /**
  * The row: the standing, read when it is drawn and again after each Test, and the Test button.
- * `refresh` reads the standing again, for a page that saved one of the cloud settings.
+ * `refresh` reads the standing again and clears the last Test's line, for a page that saved one
+ * of the cloud settings.
  */
 export function cloudRow(
   t: Transport,
@@ -43,7 +44,12 @@ export function cloudRow(
   const refresh = async () => {
     replace(standing, "Checking...");
     standing.className = "pg-help";
-    const r = await t.request<CloudStatus>("GET", "/cloud");
+    const r = await t.request<CloudStatus>("GET", "/cloud").catch((err: Error) => err);
+    if (r instanceof Error) {
+      standing.className = "issue";
+      replace(standing, `the cloud's standing could not be read: ${r.message}`);
+      return;
+    }
     if (r.status !== 200 || !r.body) {
       standing.className = "issue";
       replace(
@@ -81,6 +87,9 @@ export function cloudRow(
               ),
             );
             void refresh();
+          } catch (err) {
+            result.className = "issue";
+            replace(result, `the test could not run: ${(err as Error).message}`);
           } finally {
             test.disabled = false;
           }
@@ -93,5 +102,12 @@ export function cloudRow(
   // The help, the standing and the Test's line, under the label.
   out.querySelector(".pg-lbl")?.append(help, standing, result);
   void refresh();
-  return { row: out, refresh };
+  return {
+    row: out,
+    // A saved cloud setting makes the last Test's line stale.
+    refresh: () => {
+      replace(result, "");
+      return refresh();
+    },
+  };
 }
