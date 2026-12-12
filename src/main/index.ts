@@ -3435,8 +3435,10 @@ export class AkouApp implements ApiApp {
    * `cloudCodex`, waiting for harness discovery rather than a login shell here. Null: none found.
    * The `api` route never needs it.
    */
-  private async cloudCodexFound(): Promise<readonly string[] | null> {
-    if (this.cfg.settings["asr.cloud.route"] === "api") return null;
+  private async cloudCodexFound(
+    s: LoadedConfig["settings"] = this.cfg.settings,
+  ): Promise<readonly string[] | null> {
+    if (s["asr.cloud.route"] === "api") return null;
     if (this.o.cloudCodex) return this.o.cloudCodex;
     // No Codex found by the last look: look again, at most every 30 s, so one installed since
     // counts without a restart.
@@ -3491,8 +3493,10 @@ export class AkouApp implements ApiApp {
       name: "cloud",
       decode: (samples, o) => {
         // One recording at a time: the kept engine's settings and its Codex stay this recording's
-        // until its last piece is back.
-        const run = this.cloudClips.then(() => this.cloudClip(samples, o));
+        // until its last piece is back. The settings are the ones at the release, even when the
+        // recording waits behind another while a save changes them.
+        const at = { ...this.cfg.settings };
+        const run = this.cloudClips.then(() => this.cloudClip(samples, o, at));
         this.cloudClips = run.catch(() => {});
         return run;
       },
@@ -3503,10 +3507,10 @@ export class AkouApp implements ApiApp {
   private async cloudClip(
     samples: Float32Array,
     o: Parameters<DictationEngine["decode"]>[1],
+    s: LoadedConfig["settings"],
   ): Promise<Awaited<ReturnType<DictationEngine["decode"]>>> {
-    const s = this.cfg.settings;
     const ctx = this.cloudContext();
-    const codex = await this.cloudCodexFound();
+    const codex = await this.cloudCodexFound(s);
     const spec = cloudSpec(s, { ...ctx, codex, version: this.version });
     let why = cloudRefusal(s, ctx) ?? "the cloud engine is off";
     if (spec) {

@@ -1179,8 +1179,8 @@ export class DictationPage {
     const engine = String(this.settings[ENGINE_KEY] ?? "auto");
     const resolved = this.dictation?.final;
     // The cloud engine is none of the local choices: none is checked, so a pick of any saves it
-    // and turns the cloud off.
-    const cloud = engine === "cloud" || resolved === "cloud";
+    // and turns the cloud off. The setting decides, not the status read before that save.
+    const cloud = engine === "cloud";
     const now = cloud
       ? "cloud"
       : resolved === "parakeet" || resolved === "qwen" || resolved === "live"
