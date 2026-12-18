@@ -58,8 +58,7 @@ export function fixLastDefault(hotkey: string): string {
  * (`Control+Shift+Space`).
  */
 export type DictationHotkey =
-  | { kind: "modifier"; key: string; with: string[] }
-  | { kind: "chord"; key: string };
+  { kind: "modifier"; key: string; with: string[] } | { kind: "chord"; key: string };
 
 /**
  * Reads a dictation binding by the helper's rules (`parseBinding`, held to the Rust tables), plus

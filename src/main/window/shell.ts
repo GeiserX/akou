@@ -204,11 +204,7 @@ export function titleBarStyle(platform: string): "hiddenInset" | "default" {
 
 /** One native step of the window's raise (DK-M9); `native.ts` runs them in order. */
 export type RaiseStep =
-  | "restore"
-  | "restoreNoActivate"
-  | "joinAllSpaces"
-  | "showInactive"
-  | "leaveAllSpaces";
+  "restore" | "restoreNoActivate" | "joinAllSpaces" | "showInactive" | "leaveAllSpaces";
 
 /**
  * How each OS puts the main window in front without taking the keyboard (DK-M9), from the

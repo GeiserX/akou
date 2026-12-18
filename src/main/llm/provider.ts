@@ -79,8 +79,7 @@ export interface CompleteResult {
 }
 
 export type Availability =
-  | { ok: true; detail: string }
-  | { ok: false; reason: string; kind: ProviderErrorKind };
+  { ok: true; detail: string } | { ok: false; reason: string; kind: ProviderErrorKind };
 
 export interface Provider {
   readonly id: ProviderId;

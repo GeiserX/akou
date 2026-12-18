@@ -469,8 +469,7 @@ export const DRAFT_REASONS: ReadonlySet<string> = new Set([
 
 /** How an insert the app asked for outside a session ended (the draft box's, DC-S1). */
 export type InsertOutcome =
-  | { ok: true; method: string; receipt_ms: number }
-  | { ok: false; reason: string };
+  { ok: true; method: string; receipt_ms: number } | { ok: false; reason: string };
 
 /** An insert the app asked for outside a session: the dictation it logs to, if any. */
 interface Explicit {

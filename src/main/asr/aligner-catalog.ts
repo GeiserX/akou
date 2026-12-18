@@ -127,9 +127,7 @@ export const ALIGNER_CATALOG: readonly CatalogEntry[] = [
 
 /** Where the aligner's CrispASR comes from here, or why the aligner cannot run. */
 export type AlignerPlan =
-  | { command: readonly string[] }
-  | { build: CatalogEntry }
-  | { why: string };
+  { command: readonly string[] } | { build: CatalogEntry } | { why: string };
 
 /**
  * The aligner on this machine, by the backend Qwen's llama-server runs (`accelerator`): only Metal
