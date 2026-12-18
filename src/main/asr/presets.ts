@@ -28,8 +28,7 @@ export function isPreset(name: string): name is Preset {
 
 /** The model ids a preset needs, or why it has none in this version. */
 export type PresetModels =
-  | { preset: Preset; models: readonly string[] }
-  | { preset: Preset; unavailable: string };
+  { preset: Preset; models: readonly string[] } | { preset: Preset; unavailable: string };
 
 const WAITS_FOR_ENGINES = "its engines wait for the engine design";
 

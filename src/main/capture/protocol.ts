@@ -210,14 +210,7 @@ export interface StoppedMsg {
 }
 
 export type HelperMessage =
-  | HelloMsg
-  | CapturingMsg
-  | FirstAudioMsg
-  | LevelMsg
-  | HealthMsg
-  | DeviceMsg
-  | WarnMsg
-  | StoppedMsg;
+  HelloMsg | CapturingMsg | FirstAudioMsg | LevelMsg | HealthMsg | DeviceMsg | WarnMsg | StoppedMsg;
 
 /** A stderr line: a protocol message, or text that only goes to the capture log. */
 export type StderrLine = { kind: "msg"; msg: HelperMessage } | { kind: "text"; line: string };
@@ -316,12 +309,7 @@ export class LineSplitter {
  * (ingest.ts).
  */
 export type HelperCommand =
-  | "probe_call"
-  | "rebuild_call"
-  | "rebuild_mic"
-  | "stop"
-  | "pause"
-  | "resume";
+  "probe_call" | "rebuild_call" | "rebuild_mic" | "stop" | "pause" | "resume";
 
 /** sysexits codes the helper exits with (DESIGN 2.4). */
 export const EXIT = {

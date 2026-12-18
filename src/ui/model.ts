@@ -70,13 +70,7 @@ export function formatDuration(seconds: number): string {
 // The state label (hark-viewer's states, with "offline" split by what actually happened)
 
 export type StateClass =
-  | "ready"
-  | "recording"
-  | "paused"
-  | "saved"
-  | "offline"
-  | "failed"
-  | "other";
+  "ready" | "recording" | "paused" | "saved" | "offline" | "failed" | "other";
 
 export interface StateLabel {
   cls: StateClass;

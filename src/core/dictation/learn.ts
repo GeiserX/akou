@@ -99,9 +99,7 @@ function tokens(s: string): Tok[] {
 }
 
 type Op =
-  | { kind: "same"; a: number; b: number }
-  | { kind: "del"; a: number }
-  | { kind: "ins"; b: number };
+  { kind: "same"; a: number; b: number } | { kind: "del"; a: number } | { kind: "ins"; b: number };
 
 /** The word-level LCS diff of two token lists, compared by key. */
 function diff(a: readonly Tok[], b: readonly Tok[]): Op[] {

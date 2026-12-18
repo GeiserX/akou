@@ -43,13 +43,7 @@ import { checkDictationHotkey, checkExtraHotkey } from "../window/hotkey.ts";
 import { KEY_TEXT } from "./secrets.ts";
 
 export type SettingType =
-  | "integer"
-  | "number"
-  | "boolean"
-  | "string"
-  | "string[]"
-  | "hooks"
-  | "apps";
+  "integer" | "number" | "boolean" | "string" | "string[]" | "hooks" | "apps";
 
 /** What a dictation inserts with, and the key pressed after it (DC-N6, DC-S2). */
 export const DICTATION_INSERTS = ["paste", "type", "clipboard"] as const;
@@ -141,12 +135,7 @@ export interface SettingSpec {
 }
 
 export type SettingValue =
-  | number
-  | boolean
-  | string
-  | readonly string[]
-  | readonly HookConfig[]
-  | readonly AppRule[];
+  number | boolean | string | readonly string[] | readonly HookConfig[] | readonly AppRule[];
 
 const home = homedir();
 

@@ -17,14 +17,7 @@
  */
 
 export type CallStatus =
-  | "idle"
-  | "starting"
-  | "recording"
-  | "paused"
-  | "stopping"
-  | "ended"
-  | "failed"
-  | "interrupted";
+  "idle" | "starting" | "recording" | "paused" | "stopping" | "ended" | "failed" | "interrupted";
 
 export const TRANSITIONS: { readonly [S in CallStatus]: readonly CallStatus[] } = {
   idle: ["starting"],

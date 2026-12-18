@@ -209,8 +209,7 @@ export interface AskOptions {
 
 /** Where a user's question went (the `routed` server-sent event). */
 export type AskRouted =
-  | { to: "agent"; clients: string[]; waitSeconds: number }
-  | { to: "provider"; why: string };
+  { to: "agent"; clients: string[]; waitSeconds: number } | { to: "provider"; why: string };
 
 /** The parts of the call that match the question: BM25 hits, else the newest lines of the pack. */
 export function excerptsFor(q: CallQuery, question: string, pack: ContextPack): ExcerptBlock[] {

@@ -71,8 +71,7 @@ export function isModifier(name: string): boolean {
 
 /** One modifier alone (`RightCommand`), or modifiers held while a key goes down. */
 export type Hotkey =
-  | { kind: "modifier"; key: string }
-  | { kind: "chord"; mods: [Mod, Side][]; key: string };
+  { kind: "modifier"; key: string } | { kind: "chord"; mods: [Mod, Side][]; key: string };
 
 /** `Mouse1` to `Mouse5` as a button number; anything else is null. */
 function mouseButton(name: string): number | null {
