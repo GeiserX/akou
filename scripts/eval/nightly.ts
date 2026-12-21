@@ -152,6 +152,12 @@ export const FLEURS = {
  * through pyannote's fork at a pinned commit), whose scoring region is the whole recording.
  */
 export const AMI = {
+  /**
+   * Our copy of the four headset mixes the nightly reads (these two and the silence set's), the
+   * same bytes as the Edinburgh mirror's. The mirror is the only other host, and it answered 503
+   * for a whole night, so the night asks the release first and the mirror only after it.
+   */
+  release: "https://github.com/GeiserX/akou/releases/download/eval-data-ami-1",
   audio: "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus",
   rttm: "https://raw.githubusercontent.com/pyannote/AMI-diarization-setup/67c2d539286e89f68952d5dcf83912bd9f01dfae/only_words/rttms/test",
   licence:
@@ -169,6 +175,11 @@ export const AMI = {
     },
   ],
 } as const;
+
+/** Where one meeting's headset mix is fetched from, in the order it is asked. */
+export function amiMix(id: string): string[] {
+  return [`${AMI.release}/${id}.Mix-Headset.wav`, `${AMI.audio}/${id}/audio/${id}.Mix-Headset.wav`];
+}
 
 /** The replay floor (DESIGN 5.4): below it, embeddings are needed. */
 export const REPLAY_FLOOR = 0.85;
@@ -217,23 +228,44 @@ async function get(
 /**
  * A file fetched once into `path` and checked by SHA-256 every time it is used. A fresh download
  * reaches `path` only after its hash matches, so a truncated fetch never sits in the cache.
- * `waits` are the pauses before each retry of the fetch (tests pass zeros).
+ * `url` may be a list of sources holding the same bytes: each is asked in turn, with its own
+ * retries, and one that fails or serves other bytes passes the file to the next, so one host's
+ * outage does not fail the night. `waits` are the pauses before each retry of a fetch (tests pass
+ * zeros).
  */
 export async function pinned(
-  url: string,
+  url: string | readonly string[],
   path: string,
   sha: string,
   waits: readonly number[] = RETRY_WAITS_MS,
 ): Promise<Uint8Array> {
-  const fresh = !existsSync(path);
-  const b = fresh ? await get(url, {}, waits) : new Uint8Array(readFileSync(path));
-  const got = sha256(b);
-  if (got !== sha) throw new Error(`${url}: SHA-256 ${got}, pinned ${sha}`);
-  if (fresh) {
-    writeFileSync(`${path}.part`, b);
-    renameSync(`${path}.part`, path);
+  if (existsSync(path)) {
+    const b = new Uint8Array(readFileSync(path));
+    const got = sha256(b);
+    if (got !== sha) throw new Error(`${path}: SHA-256 ${got}, pinned ${sha}`);
+    return b;
   }
-  return b;
+  const urls = typeof url === "string" ? [url] : url;
+  const failed: string[] = [];
+  for (const [i, u] of urls.entries()) {
+    let why: string;
+    try {
+      const b = await get(u, {}, waits);
+      const got = sha256(b);
+      if (got === sha) {
+        writeFileSync(`${path}.part`, b);
+        renameSync(`${path}.part`, path);
+        return b;
+      }
+      why = `${u}: SHA-256 ${got}, pinned ${sha}`;
+    } catch (e) {
+      why = e instanceof Error ? e.message : String(e);
+    }
+    failed.push(why);
+    const next = urls[i + 1];
+    if (next) console.error(`${why}; trying ${next}`);
+  }
+  throw new Error(failed.join("; "));
 }
 
 /**
@@ -354,7 +386,7 @@ async function ami(dataDir: string): Promise<Conversation[]> {
   const out: Conversation[] = [];
   for (const m of AMI.meetings) {
     const wav = join(dir, `${m.id}.wav`);
-    await pinned(`${AMI.audio}/${m.id}/audio/${m.id}.Mix-Headset.wav`, wav, m.wavSha256);
+    await pinned(amiMix(m.id), wav, m.wavSha256);
     const rttm = await pinned(`${AMI.rttm}/${m.id}.rttm`, join(dir, `${m.id}.rttm`), m.rttmSha256);
     out.push({ id: m.id, wav, ref: parseRttm(new TextDecoder().decode(rttm)) });
   }
@@ -458,9 +490,7 @@ async function silence(dataDir: string): Promise<Float32Array[]> {
   const out: Float32Array[] = [];
   for (const m of SILENCE.meetings) {
     const wav = join(dir, `${m.id}.wav`);
-    const x = readWav(
-      await pinned(`${AMI.audio}/${m.id}/audio/${m.id}.Mix-Headset.wav`, wav, m.wavSha256),
-    );
+    const x = readWav(await pinned(amiMix(m.id), wav, m.wavSha256));
     for (const [start, end] of m.stretches)
       out.push(x.slice(Math.floor(start * ASR_RATE), Math.floor(end * ASR_RATE)));
   }
