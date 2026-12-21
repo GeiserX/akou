@@ -228,9 +228,9 @@ async function get(
 /**
  * A file fetched once into `path` and checked by SHA-256 every time it is used. A fresh download
  * reaches `path` only after its hash matches, so a truncated fetch never sits in the cache.
- * `url` may be a list of sources holding the same bytes: each is asked in turn, with its own
- * retries, and one that fails or serves other bytes passes the file to the next, so one host's
- * outage does not fail the night. `waits` are the pauses before each retry of a fetch (tests pass
+ * `url` may be a list of sources holding the same bytes: each is asked in turn, and one that
+ * fails or serves other bytes passes the file to the next, so one host's outage does not fail the
+ * night. Every source but the last gets one retry; the last gets them all. `waits` are the pauses before each retry of a fetch (tests pass
  * zeros).
  */
 export async function pinned(
@@ -248,18 +248,24 @@ export async function pinned(
   const urls = typeof url === "string" ? [url] : url;
   const failed: string[] = [];
   for (const [i, u] of urls.entries()) {
+    // A source with another after it gets one retry, not all of them, so a failing first source
+    // costs seconds and the fallback still has the job's time.
+    const tries = i < urls.length - 1 ? waits.slice(0, 1) : waits;
+    let b: Uint8Array | undefined;
     let why: string;
     try {
-      const b = await get(u, {}, waits);
+      b = await get(u, {}, tries);
       const got = sha256(b);
-      if (got === sha) {
-        writeFileSync(`${path}.part`, b);
-        renameSync(`${path}.part`, path);
-        return b;
-      }
       why = `${u}: SHA-256 ${got}, pinned ${sha}`;
+      if (got !== sha) b = undefined;
     } catch (e) {
       why = e instanceof Error ? e.message : String(e);
+    }
+    // Written outside the fetch's handler: a disk error is not a source failure and stops here.
+    if (b) {
+      writeFileSync(`${path}.part`, b);
+      renameSync(`${path}.part`, path);
+      return b;
     }
     failed.push(why);
     const next = urls[i + 1];

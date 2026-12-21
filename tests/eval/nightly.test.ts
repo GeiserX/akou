@@ -168,13 +168,14 @@ describe("a pinned download", () => {
     try {
       const path = join(dir, "f");
       // The positive control: with no source holding the bytes, both reasons are given, no file.
-      const none = await pinned([url("down"), url("other")], path, sha, [0]).catch((e) => e);
+      const none = await pinned([url("down"), url("other")], path, sha, [0, 0]).catch((e) => e);
       expect(String(none)).toContain("HTTP 503");
       expect(String(none)).toContain("pinned");
       expect(readdirSync(dir)).toEqual([]);
       asked.length = 0;
-      expect(await pinned([url("down"), url("other"), url("good")], path, sha, [0])).toEqual(good);
-      // The first source keeps its retry, then each next one is asked once.
+      const order = [url("down"), url("other"), url("good")];
+      expect(await pinned(order, path, sha, [0, 0, 0])).toEqual(good);
+      // A source with another after it gets one retry of the three, then the next is asked.
       expect(asked).toEqual(["down", "down", "other", "good"]);
       expect(readdirSync(dir)).toEqual(["f"]);
     } finally {
