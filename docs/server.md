@@ -268,12 +268,13 @@ To start it at boot, with no one logged in, save this as `/Library/LaunchDaemons
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/akou-serve.log</string>
 </dict>
 </plist>
 ```
 
-`MallocLargeCache` set to `0` turns off macOS's large-allocation cache, which otherwise keeps about 550 MB of a released model in the server's memory after every unload; the desktop app sets the same in its `Info.plist` and its login item. A server started without it, by an older plist or from a shell, starts itself again once with it, on the same pid. `KeepAlive` starts it again if it stops; `sudo launchctl bootout system/io.github.geiserx.akou.serve` stops it for good. Started this way, with no one logged in, it still runs `best` on Metal: `GET /v1/server` shows `accelerator.active` as `metal`. After a reboot, check it came back with:
+`MallocLargeCache` set to `0` turns off macOS's large-allocation cache, which otherwise keeps about 550 MB of a released model in the server's memory after every unload; the desktop app sets the same in its `Info.plist` and its login item. A server started without it, by an older plist or from a shell, starts itself again once with it, on the same pid. `ProcessType` `Interactive` keeps it at normal priority. Without it, launchd caps a daemon at a lower CPU priority with throttled disk access, and model loads slow down while builds use the same disk. `KeepAlive` starts it again if it stops; `sudo launchctl bootout system/io.github.geiserx.akou.serve` stops it for good. Started this way, with no one logged in, it still runs `best` on Metal: `GET /v1/server` shows `accelerator.active` as `metal`. After a reboot, check it came back with:
 
 ```sh
 curl -s http://127.0.0.1:8476/healthz
