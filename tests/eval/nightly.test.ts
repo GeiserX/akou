@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineLatency } from "../../scripts/eval/dictation-latency.ts";
 import {
+  AMI,
+  amiMix,
   exitCode,
   failureVerdicts,
   memoryMb,
@@ -147,6 +149,46 @@ describe("a pinned download", () => {
       server.stop(true);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+  test("[T4.34] a source that stays down or serves other bytes passes the file to the next", async () => {
+    const good = new TextEncoder().encode("the pinned bytes");
+    const sha = createHash("sha256").update(good).digest("hex");
+    const asked: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const name = new URL(req.url).pathname.slice(1);
+        asked.push(name);
+        if (name === "down") return new Response("no", { status: 503 });
+        return new Response(name === "good" ? good : "other bytes");
+      },
+    });
+    const dir = mkdtempSync(join(tmpdir(), "akou-pinned-"));
+    const url = (name: string) => `http://127.0.0.1:${server.port}/${name}`;
+    try {
+      const path = join(dir, "f");
+      // The positive control: with no source holding the bytes, both reasons are given, no file.
+      const none = await pinned([url("down"), url("other")], path, sha, [0, 0]).catch((e) => e);
+      expect(String(none)).toContain("HTTP 503");
+      expect(String(none)).toContain("pinned");
+      expect(readdirSync(dir)).toEqual([]);
+      asked.length = 0;
+      const order = [url("down"), url("other"), url("good")];
+      expect(await pinned(order, path, sha, [0, 0, 0])).toEqual(good);
+      // A source with another after it gets one retry of the three, then the next is asked.
+      expect(asked).toEqual(["down", "down", "other", "good"]);
+      expect(readdirSync(dir)).toEqual(["f"]);
+    } finally {
+      server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("every AMI meeting the night reads comes from our release first, the mirror after", () => {
+    const [ours, mirror] = amiMix("ES2004a");
+    expect(ours).toBe(`${AMI.release}/ES2004a.Mix-Headset.wav`);
+    expect(ours).toStartWith("https://github.com/GeiserX/akou/releases/download/");
+    expect(mirror).toBe(`${AMI.audio}/ES2004a/audio/ES2004a.Mix-Headset.wav`);
   });
 });
 
