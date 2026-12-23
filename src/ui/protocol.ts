@@ -153,6 +153,13 @@ export interface QuitQuestion {
   confirm: string;
 }
 
+/** The quit question (DK-M3), asked in the window; Cancel is the default. */
+export const QUIT_QUESTION: Omit<QuitQuestion, "id"> = {
+  message: "A call is recording. Stop it and quit?",
+  detail: "Everything recorded so far is kept.",
+  confirm: "Stop and quit",
+};
+
 /** The parts of `GET /status` the window reads. */
 export interface AppStatus {
   app: {
@@ -162,6 +169,8 @@ export interface AppStatus {
     platform?: string;
     /** The global hotkey that starts and stops a call; null where no shell registers one. */
     hotkey?: string | null;
+    /** Why no global hotkey can work on this desktop at all (`wayland`), or null. */
+    hotkeyBlocked?: "wayland" | null;
   };
   live: {
     call: string;

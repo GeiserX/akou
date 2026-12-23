@@ -647,7 +647,25 @@ describe("the compiled CLI starts the installed app, never itself", () => {
       defaultLaunch({ ...compiled, platform: "darwin", exists: (p) => p === userApp }),
     ).toEqual(["/usr/bin/open", "-g", "-j", "-a", userApp, "--env", "AKOU_HEADLESS=1"]);
     expect(defaultLaunch({ ...compiled, platform: "darwin", exists: () => false })).toBeNull();
-    expect(defaultLaunch({ ...compiled, platform: "linux", exists: () => true })).toBeNull();
+    const desktop = { DISPLAY: ":0" };
+    // The Linux CLI tarball has no app beside it, wherever it was unpacked.
+    const tarball = { ...compiled, platform: "linux", execPath: "/usr/local/bin/akou" };
+    expect(defaultLaunch({ ...tarball, env: desktop, exists: () => true })).toBeNull();
+  });
+
+  test("the CLI in the Linux package starts that package's launcher, and only on a desktop", () => {
+    const launcher = "/usr/lib/akou/bin/launcher";
+    const o = {
+      dir: "/$bunfs/root",
+      platform: "linux",
+      execPath: "/usr/lib/akou/Resources/app/bun/akou",
+      exists: (p: string) => p === launcher,
+    };
+    expect(defaultLaunch({ ...o, env: { DISPLAY: ":0" } })).toEqual([launcher]);
+    expect(defaultLaunch({ ...o, env: { WAYLAND_DISPLAY: "wayland-0" } })).toEqual([launcher]);
+    // Over ssh there is no display to open a window or a tray on.
+    expect(defaultLaunch({ ...o, env: {} })).toBeNull();
+    expect(defaultLaunch({ ...o, env: { DISPLAY: ":0" }, exists: () => false })).toBeNull();
   });
 });
 
@@ -832,7 +850,17 @@ describe("[WFS-2] the workflows keep no token, publish nothing from a cache, and
   test("a job whose build is published restores no cache; only the unpublished desktop build may", () => {
     const wf = releaseWorkflow();
     expect([...publishing(wf)].sort()).toEqual(
-      ["app", "cask", "cli", "image", "image-manifest", "release", "version"].sort(),
+      [
+        "app",
+        "app-linux",
+        "cask",
+        "cli",
+        "image",
+        "image-manifest",
+        "linux-distros",
+        "release",
+        "version",
+      ].sort(),
     );
     expect(cachesInPublishing(wf)).toEqual([]);
     // Positive control: setup-bun's own cache, and an actions/cache step, in the release job.

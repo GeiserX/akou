@@ -35,11 +35,11 @@
 import { join } from "node:path";
 import type { DraftOpen, DraftRpc } from "../../ui/dictation-protocol.ts";
 import type { Chip, ChipAnswer } from "../../ui/pill-protocol.ts";
-import type { AppStatus, QuitQuestion } from "../../ui/protocol.ts";
+import { type AppStatus, QUIT_QUESTION } from "../../ui/protocol.ts";
 import type { DraftWindow } from "../dictation/draft.ts";
 import type { AkouApp, Announcement, WindowShell } from "../index.ts";
 import type { Bridge } from "./bridge.ts";
-import { hotkeyFor, hotkeyLabel } from "./hotkey.ts";
+import { hotkeyFor, hotkeyLabel, TOGGLE_COMMAND } from "./hotkey.ts";
 import { type IndicatorRpcHandlers, type IndicatorSend, indicatorRpc } from "./indicator.ts";
 import { type InstallOutcome, installMessage } from "./install-cli.ts";
 import { DEDUP_MS, type NotifyEvent, notifyFor, originOf } from "./notify.ts";
@@ -48,7 +48,7 @@ import { type PillDictation, type PillRpcHandlers, type PillSend, pillRpc } from
 import { Refit } from "./refit.ts";
 import { type WindowRpc, type WindowSend, windowRpc } from "./rpc.ts";
 
-export { hotkeyFor };
+export { hotkeyFor, QUIT_QUESTION };
 
 export const WINDOW_URL = "views://main/index.html";
 export const INDICATOR_URL = "views://indicator/index.html";
@@ -402,6 +402,8 @@ export function appForShell(app: AkouApp): ShellApp {
 
 export interface ShellOptions {
   platform: string;
+  /** The session is Wayland, where no global hotkey can work (`waylandSession`). */
+  wayland?: boolean;
   /** Turns the login item on or off (`login-item.ts`). */
   setLoginItem(enabled: boolean): Promise<unknown>;
   onLog?(level: "info" | "warn" | "error", msg: string): void;
@@ -414,13 +416,6 @@ export interface ShellOptions {
   /** How often the shell asks whether the window is minimized during a call. Tests pass their own. */
   minimizedPollMs?: number;
 }
-
-/** The quit question (DK-M3), asked in the window; Cancel is the default. */
-export const QUIT_QUESTION: Omit<QuitQuestion, "id"> = {
-  message: "A call is recording. Stop it and quit?",
-  detail: "Everything recorded so far is kept.",
-  confirm: "Stop and quit",
-};
 
 /**
  * How often, while a call's indicator and the main window are both open, the shell asks whether
@@ -991,6 +986,11 @@ export class Shell implements WindowShell {
     return this.hotkey;
   }
 
+  /** Why no hotkey can be held here at all, or null: `wayland`. */
+  hotkeyBlocked(): "wayland" | null {
+    return this.o.wayland ? "wayland" : null;
+  }
+
   /** Is the main window open? Read by the watchdog, which reopens the app only if it was. */
   isOpen(): boolean {
     return this.window !== null;
@@ -1004,7 +1004,13 @@ export class Shell implements WindowShell {
     const menu = appMenu(this.o.platform);
     if (menu) this.ui.setApplicationMenu(menu, (a) => void this.onMenu(a));
     const accel = hotkeyFor(String(s["app.hotkey"] ?? ""), this.o.platform);
-    if (this.ui.registerShortcut(accel, () => void this.toggle("hotkey"))) this.hotkey = accel;
+    // Wayland: the SDK would report a grab that never fires, so none is made and none is shown.
+    if (this.o.wayland)
+      this.o.onLog?.(
+        "warn",
+        `Wayland gives akou no global hotkey; a keyboard shortcut of the desktop can run ${TOGGLE_COMMAND}`,
+      );
+    else if (this.ui.registerShortcut(accel, () => void this.toggle("hotkey"))) this.hotkey = accel;
     else this.o.onLog?.("warn", `the hotkey ${accel} is taken by another app`);
     // Set before it is applied, so one that fails is not tried again at every refresh.
     this.loginOn = s["app.openAtLogin"] === true;

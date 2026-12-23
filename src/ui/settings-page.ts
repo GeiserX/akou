@@ -22,7 +22,7 @@
 import { QWEN_LANGUAGE_CODES } from "../main/asr/llama-catalog.ts";
 import { everyText, liveModelName } from "../main/asr/model-text.ts";
 import type { AudioApp } from "../main/capture/devices.ts";
-import { hotkeyFor } from "../main/window/hotkey.ts";
+import { hotkeyFor, TOGGLE_COMMAND } from "../main/window/hotkey.ts";
 import { cloudRow } from "./cloud-card.ts";
 import { LanguageList, languageName } from "./dictation-languages.ts";
 import { type CaptureInput, readMics } from "./dictation-mic.ts";
@@ -401,6 +401,9 @@ interface SearchItem {
   go: () => void;
 }
 
+/** Where the Linux packages of the newest release are; the package never updates itself. */
+export const RELEASES_URL = "https://github.com/GeiserX/akou/releases/latest";
+
 export interface SettingsPageHooks {
   /** The workspaces the calls list knows, for the Workspaces row. */
   workspaces?: () => string[];
@@ -415,6 +418,8 @@ export interface SettingsPageHooks {
    * pages, nothing of the recorder, and no config file to open, since it is on the server.
    */
   server?: Layout;
+  /** Quits akou, after the question when a call is live (DK-T6). */
+  quit?: () => void;
   /** Reopens the first-run setup; absent, the page has no "Run the setup again". */
   runSetup?: () => void;
   /**
@@ -799,7 +804,14 @@ export class SettingsPage {
       if (this.apps && "unavailable" in this.apps) help = `${capital(this.apps.unavailable)}.`;
     } else if (key === "capture.mic") controls = [this.micControl(id, String(value ?? ""))];
     else if (key === "asr.languages") controls = [this.languagesControl(id, value)];
-    else if (key === "app.hotkey") controls = this.hotkeyControls(id, String(value ?? ""));
+    else if (key === "app.hotkey" && this.status.app?.hotkeyBlocked === "wayland") {
+      // No shortcut akou could hold: the desktop's own, which runs the command line, is the way.
+      help =
+        "Wayland does not let akou listen for a shortcut while you are in another app. In your desktop's keyboard settings, add a shortcut that runs this command. It starts a recording, or stops the one that is running.";
+      controls = [
+        h("code", { id: "settings-hotkey-command", class: "pg-command" }, TOGGLE_COMMAND),
+      ];
+    } else if (key === "app.hotkey") controls = this.hotkeyControls(id, String(value ?? ""));
     else if (key === "share.bind") controls = [this.bindControl(id, String(value ?? ""))];
     else if (key === SERVER_ENGINE_KEY)
       controls = [serverEngineControl(id, String(value ?? "auto"), this.models)];
@@ -1600,6 +1612,7 @@ export class SettingsPage {
         ? button("Open Models", () => this.hooks.openModels?.(), "settings-get-models")
         : null,
       h("span", { class: "grow" }),
+      ...this.linuxFoot(),
       h(
         "button",
         {
@@ -1617,6 +1630,20 @@ export class SettingsPage {
       ),
       this.sub ? this.openConfigButton() : null,
     );
+  }
+
+  /**
+   * The akou window on Linux: GNOME shows no tray, so Quit is here too (DK-T6), and the package
+   * does not update itself, so the newest release is a link away (DK-U4).
+   */
+  private linuxFoot(): HTMLElement[] {
+    if (this.t.kind !== "window" || this.platform !== "linux") return [];
+    const link = (id: string, label: string, click: () => void) =>
+      h("button", { type: "button", class: "pg-foot-link", id, on: { click } }, label);
+    return [
+      link("settings-releases", "New versions", () => void this.t.openExternal?.(RELEASES_URL)),
+      ...(this.hooks.quit ? [link("settings-quit", "Quit akou", () => this.hooks.quit?.())] : []),
+    ];
   }
 
   // -------------------------------------------------------------------------

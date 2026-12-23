@@ -18,6 +18,19 @@ import { modifier, parseBinding } from "../../core/dictation/activation.ts";
 export const MAC_HOTKEY = "Alt+Command+R";
 export const DEFAULT_HOTKEY = "Control+Shift+F9";
 
+/**
+ * Whether the session is Wayland, where akou can hold no global shortcut: ElectroBun runs its
+ * windows through XWayland and grabs keys the X11 way, which sees a key only while an X11 window
+ * has the keyboard, and the SDK reports the grab as done all the same.
+ */
+export function waylandSession(platform: string, env: Record<string, string | undefined>): boolean {
+  if (platform !== "linux") return false;
+  return !!env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === "wayland";
+}
+
+/** What a desktop's own keyboard shortcut runs to start a call, or stop the one that is live. */
+export const TOGGLE_COMMAND = 'sh -c "akou stop || akou start"';
+
 /** The hotkey from the settings, or the platform's default. */
 export function hotkeyFor(setting: string, platform: string): string {
   if (setting.trim() !== "") return setting.trim();

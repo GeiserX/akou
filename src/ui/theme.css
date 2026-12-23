@@ -3287,6 +3287,15 @@ p.pop-note {
   font-weight: 500;
   font-size: 13px;
 }
+.pg-command {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 12px;
+  user-select: all;
+  -webkit-user-select: all;
+}
 .pg-help {
   display: block;
   margin-top: 1px;

@@ -62,7 +62,14 @@ import { recordBlocked } from "./models-text.ts";
 import { message, NotepadPane } from "./notepad.ts";
 import { Pages } from "./pages.ts";
 import { Player } from "./player.ts";
-import type { AppStatus, Levels, QuitQuestion, Reply, Transport } from "./protocol.ts";
+import {
+  type AppStatus,
+  type Levels,
+  QUIT_QUESTION,
+  type QuitQuestion,
+  type Reply,
+  type Transport,
+} from "./protocol.ts";
 import { ReviewPane } from "./review.ts";
 import { SettingsPage } from "./settings-page.ts";
 import { SetupWizard } from "./setup-wizard.ts";
@@ -321,6 +328,7 @@ class App {
       openModels,
       openDictionary: openWords,
       runSetup,
+      quit: () => void this.quit(),
     });
     const models = new ModelsPage(t, false);
     this.pages = new Pages(byId("pages"), { settings, models, dictation }, () => {
@@ -671,6 +679,19 @@ class App {
     ]
       .filter(Boolean)
       .join("\n");
+  }
+
+  /**
+   * Quit from the window, for a desktop with no tray (DK-T6): the tray's own question while a call
+   * is live, and while the status is unknown, then the one quit path.
+   */
+  private async quit(): Promise<void> {
+    const st = await this.t.request<AppStatus>("GET", "/status").catch(() => null);
+    const idle = st?.status === 200 && !st.body.live;
+    if (!idle && !(await askQuit(QUIT_QUESTION))) return;
+    const r = await this.t.request("POST", "/quit").catch(() => null);
+    // No answer is the app gone, which is what was asked.
+    if (r && r.status >= 400) toast(message(r.body, "akou did not quit"));
   }
 
   /**

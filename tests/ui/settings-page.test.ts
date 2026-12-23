@@ -643,6 +643,67 @@ describe("the Settings page", () => {
   );
 });
 
+describe("the Settings page on a Linux desktop", () => {
+  test(
+    "[DK-T6] No tray: the window quits akou, and asks first while a call records; on macOS it leaves that to the menu",
+    async () => {
+      await withRig({}, async (rig) => {
+        const mac = await windowPage(rig, { platform: "darwin" });
+        await openSettings(mac.page);
+        expect(await mac.page.$("#settings-quit")).toBeNull();
+        expect(await mac.page.$("#settings-releases")).toBeNull();
+        await mac.page.close();
+
+        const w = await windowPage(rig, { platform: "linux", call: true });
+        await openSettings(w.page);
+        expect(await w.page.textContent("#settings-releases")).toBe("New versions");
+        // A call records: Cancel keeps it and nothing is sent.
+        await w.page.click("#settings-quit");
+        await w.page.waitForSelector("#quit-question[open]");
+        await w.page.click("#quit-cancel");
+        await w.page.waitForSelector("#quit-question", { state: "detached" });
+        expect(w.quits()).toBe(0);
+        await w.page.click("#settings-quit");
+        await w.page.click("#quit-go");
+        await until(() => w.quits() === 1, 5000, "the quit sent");
+        await w.page.close();
+
+        // No call: it quits with no question.
+        const idle = await windowPage(rig, { platform: "linux" });
+        await openSettings(idle.page);
+        await idle.page.click("#settings-quit");
+        await until(() => idle.quits() === 1, 5000, "the idle quit sent");
+        expect(await idle.page.$("#quit-question")).toBeNull();
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "[DK-K8] A hotkey Wayland never delivers: the row says so and gives the command a desktop shortcut runs",
+    async () => {
+      await withRig({}, async (rig) => {
+        const row = ".pg-row[data-key='app.hotkey']";
+        const x11 = await windowPage(rig, { platform: "linux" });
+        await openSettings(x11.page);
+        expect(await x11.page.$(`${row} button.record-key`)).not.toBeNull();
+        expect(await x11.page.$("#settings-hotkey-command")).toBeNull();
+        await x11.page.close();
+
+        const w = await windowPage(rig, { platform: "linux", hotkeyBlocked: "wayland" });
+        await openSettings(w.page);
+        expect(await w.page.$(`${row} button.record-key`)).toBeNull();
+        expect(await w.page.textContent("#settings-hotkey-command")).toBe(
+          'sh -c "akou stop || akou start"',
+        );
+        expect(await w.page.textContent(row)).toContain("Wayland does not let akou listen");
+        expect(w.configPatches).toEqual([]);
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
 const KEY = "sk-ant-ui-7d31b0";
 
 describe("the assistant on the Settings page", () => {

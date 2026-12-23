@@ -18,6 +18,7 @@ import { systemSecrets } from "../config/secrets.ts";
 import { type AkouApp, AlreadyRunningError, startApp } from "../index.ts";
 import { installTrust } from "../tls-trust.ts";
 import { Bridge } from "./bridge.ts";
+import { waylandSession } from "./hotkey.ts";
 import { BUNDLED_CLI, installCli, nodeOps } from "./install-cli.ts";
 import { loginProgram, setLoginItem } from "./login-item.ts";
 import { electrobunUi } from "./native.ts";
@@ -33,6 +34,7 @@ async function ensureShell(app: AkouApp): Promise<Shell> {
   if (shell) return shell;
   const s = new Shell(appForShell(app), new Bridge(app), ui, {
     platform: process.platform,
+    wayland: waylandSession(process.platform, process.env),
     setLoginItem: (enabled) =>
       setLoginItem(enabled, {
         platform: process.platform,

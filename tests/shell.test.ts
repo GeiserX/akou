@@ -21,6 +21,7 @@ import { png, trayIconFiles } from "../scripts/tray-icons.ts";
 import type { LogEvent } from "../src/core/log/events.ts";
 import { BUNDLE_ID } from "../src/main/app-info.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
+import { waylandSession } from "../src/main/window/hotkey.ts";
 import {
   autostartDesktop,
   isLoginItem,
@@ -305,6 +306,32 @@ describe("the desktop shell over a fake NativeUi", () => {
     expect(hotkeyFor("", "darwin")).toBe("Alt+Command+R");
     expect(hotkeyFor("", "linux")).toBe("Control+Shift+F9");
     expect(hotkeyFor(" Control+Shift+K ", "win32")).toBe("Control+Shift+K");
+  });
+
+  test("[DK-K8] A hotkey Wayland never delivers: none is registered or shown, and the log names the way that works", async () => {
+    expect(waylandSession("linux", { WAYLAND_DISPLAY: "wayland-0" })).toBe(true);
+    expect(waylandSession("linux", { XDG_SESSION_TYPE: "wayland", DISPLAY: ":0" })).toBe(true);
+    expect(waylandSession("linux", { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" })).toBe(false);
+    expect(waylandSession("darwin", { WAYLAND_DISPLAY: "wayland-0" })).toBe(false);
+    for (const wayland of [true, false]) {
+      const f = fakeUi({ platform: "linux" });
+      const a = fakeApp();
+      const lines: string[] = [];
+      const shell = new Shell(a.app, bridgeStub, f.ui, {
+        platform: "linux",
+        wayland,
+        setLoginItem: async () => {},
+        onLog: (_level, msg) => lines.push(msg),
+      });
+      a.bind(shell);
+      await shell.start();
+      // The fake's grab always succeeds, as the SDK's does: X11 is the control that takes it.
+      expect([...f.shortcuts.keys()]).toEqual(wayland ? [] : ["Control+Shift+F9"]);
+      expect(shell.registeredHotkey()).toBe(wayland ? null : "Control+Shift+F9");
+      expect(shell.hotkeyBlocked()).toBe(wayland ? "wayland" : null);
+      expect(lines.some((l) => l.includes('sh -c "akou stop || akou start"'))).toBe(wayland);
+      await shell.close();
+    }
   });
 
   test("[T3.6] Minutes to start: the hotkey and the tray start a call directly, and stop it", async () => {
