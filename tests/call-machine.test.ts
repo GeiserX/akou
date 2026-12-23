@@ -427,6 +427,27 @@ describe("[#491] a start's folder stage waits on the disk without holding the ap
     expect(s.mgr.live()).toBeNull();
   });
 
+  test("[DK-T6] a quit accepted during the folder stage: no helper, and the call is a failed start", async () => {
+    const s = setup({}, { folderStall: slowDisk(200) });
+    s.engine.onStart = (x) => x.capturing();
+    const p = s.mgr.start({ workspace: "work", title: "A" });
+    await flush(1);
+    s.mgr.close();
+    expect(await p).toMatchObject({ ok: false, status: 503, code: "quitting" });
+    await s.mgr.quit();
+    expect(s.engine.sessions).toHaveLength(0);
+    expect([s.mgr.live(), s.mgr.calls()]).toEqual([null, []]);
+    const [failed, ...more] = s.mgr.calls({ failed: true });
+    expect(more).toEqual([]);
+    const dir = failed?.dir as string;
+    expect(types(await logOf(dir))).toEqual(["call.created", "call.failed"]);
+    expect(existsSync(join(dir, LOCK_FILE))).toBe(false);
+    // The next run finds nothing to recover, and lists no call.
+    const next = new CallManager({ root: s.root, engine: s.engine, clock: s.clock, tz: TZ });
+    expect(await next.init()).toEqual([]);
+    expect(next.calls()).toEqual([]);
+  });
+
   test("[#491] a restart of an older call during another start's folder stage is 409, as a start is", async () => {
     let stall = 0;
     const s = setup({}, { folderStall: () => Bun.sleep(stall) });

@@ -515,6 +515,11 @@ export class CallManager {
           by: req.by ?? "user",
         });
       });
+      // A quit accepted during the folder stage: a failed start, with no helper spawned.
+      if (this.closing) {
+        c.giveUp("folder", QUITTING.error);
+        return QUITTING;
+      }
       // `begin` makes the call `starting` before its first await, so it is live once the stage
       // ends.
       return this.track(id, c.begin());

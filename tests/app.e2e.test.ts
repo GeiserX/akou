@@ -197,6 +197,7 @@ describe("[T2.51] Quit untested / [spike] Signals swallowed by the shell", () =>
     ["restart", "before"],
     ["start", "after"],
     ["start", "before"],
+    ["start", "in its folder stage before"],
   ] as const) {
     test(
       `[DK-T6] a ${what} asked for ${when} the quit is refused, and opens no part`,
@@ -221,19 +222,22 @@ describe("[T2.51] Quit untested / [spike] Signals swallowed by the shell", () =>
         };
         const asked = gate();
         let held = false;
-        if (when === "before") {
+        if (when !== "after") {
           const hold = async () => {
             held = true;
             await asked.shut;
           };
-          if (what === "start") (rig.app as unknown as { loadVocab: unknown }).loadVocab = hold;
+          if (when !== "before")
+            (rig.app.manager as unknown as { o: { folderStall: unknown } }).o.folderStall = hold;
+          else if (what === "start")
+            (rig.app as unknown as { loadVocab: unknown }).loadVocab = hold;
           else (rig.app.manager.controller(id) as unknown as { settled: unknown }).settled = hold;
         }
         const ask = () =>
           what === "start"
             ? rig.api("POST", "/calls", { workspace: "work", title: "Late" })
             : rig.api("POST", `/calls/${id}/restart`, {});
-        const early = when === "before" ? ask() : null;
+        const early = when === "after" ? null : ask();
         if (early) await until(() => held, 5000, `the ${what} held`);
         expect((await rig.api("POST", "/quit")).status).toBe(202);
         asked.open();
