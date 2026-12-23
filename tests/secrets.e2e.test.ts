@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { keychainStore, type SecretStore } from "../src/main/config/secrets.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
+import { until } from "./capture-helpers.ts";
 import { concat, silence, speak } from "./fixtures/asr-fake.ts";
 import { monoWav } from "./fixtures/audio.ts";
 import { tempDir } from "./helpers.ts";
@@ -521,6 +522,131 @@ describe("the start does not wait for the Keychain", () => {
       cloud.stop(true);
     }
   }, 40_000);
+
+  for (const [what, value, after] of [
+    ["replaced", "sk-cloud-2", "Bearer sk-cloud-2"],
+    ["cleared", null, null],
+  ] as const)
+    test(`two clips queued before the key is read both go with it, though it is ${what} meanwhile`, async () => {
+      const seen: (string | null)[] = [];
+      const first = Promise.withResolvers<void>();
+      const cloud = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        async fetch(req) {
+          seen.push(req.headers.get("authorization"));
+          // The first clip is still on its way when the save lands, the second behind it.
+          if (seen.length === 1) await first.promise;
+          return Response.json({
+            choices: [{ message: { role: "assistant", content: "Hola, mundo." } }],
+          });
+        },
+      });
+      const kc = heldStore({ "asr.cloud.apiKey": "sk-cloud-1" });
+      const rig = await appRig({
+        settings: {
+          "asr.cloud.route": "api",
+          "asr.cloud.url": `http://127.0.0.1:${cloud.port}/v1`,
+          "asr.cloud.model": "m",
+          "asr.cloud.fallback": "error",
+        },
+        secrets: kc.store,
+      });
+      try {
+        const dictate = async () => {
+          const form = new FormData();
+          const wav = monoWav(concat(silence(0.6), speak(["hello"]), silence(1)));
+          form.append("file", new Blob([wav]), "clip.wav");
+          form.append("engine", "cloud");
+          const r = await fetch(`http://127.0.0.1:${rig.port}/v1/dictations`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${rig.token}`, "x-akou-client": "test" },
+            body: form,
+          });
+          return r.status;
+        };
+        const clips = [dictate(), dictate()];
+        expect(await within(Promise.race(clips), 500)).toBe(false);
+        const save = rig.api("PATCH", "/config", { "asr.cloud.apiKey": value });
+        kc.open();
+        expect((await save).status).toBe(200);
+        await until(() => seen.length === 1, 10_000, "the first clip's request");
+        first.resolve();
+        expect(await Promise.all(clips)).toEqual([200, 200]);
+        expect(seen).toEqual(["Bearer sk-cloud-1", "Bearer sk-cloud-1"]);
+        // Control: a clip after the save goes with what was saved.
+        const later = await dictate();
+        if (after) expect([later, seen[2]]).toEqual([200, after]);
+        else expect([later === 200, seen.length]).toEqual([false, 2]);
+      } finally {
+        kc.open();
+        first.resolve();
+        await rig.close();
+        cloud.stop(true);
+      }
+    }, 40_000);
+
+  test("the status waits for the key only with a provider that uses it", async () => {
+    for (const [kind, waits] of [
+      ["none", false],
+      ["command", false],
+      ["anthropic", true],
+    ] as const) {
+      const kc = heldStore({ "provider.apiKey": "sk-old-1" });
+      const rig = await appRig({ settings: { "provider.kind": kind }, secrets: kc.store });
+      try {
+        // It waits 1 s at most.
+        expect([kind, await within(rig.app.providerStatus(), 500)]).toEqual([kind, !waits]);
+      } finally {
+        kc.open();
+        await rig.close();
+      }
+    }
+  });
+
+  test("a job deleted while it waits for the key leaves its slot at once, and a quit does not wait for it", async () => {
+    const kc = heldStore({ "asr.cloud.apiKey": "sk-cloud-1" });
+    const rig = await appRig({
+      settings: {
+        "asr.cloud.route": "api",
+        "asr.cloud.url": "http://127.0.0.1:9/v1",
+        "asr.cloud.model": "m",
+        "server.concurrency": 1,
+      },
+      secrets: kc.store,
+    });
+    let closed = false;
+    try {
+      const submit = async (preset: string) => {
+        const form = new FormData();
+        const wav = monoWav(concat(silence(0.6), speak(["hello"]), silence(1)));
+        form.append("file", new Blob([wav]), "clip.wav");
+        form.append("preset", preset);
+        const r = await fetch(`http://127.0.0.1:${rig.port}/v1/jobs`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${rig.token}`, "x-akou-client": "test" },
+          body: form,
+        });
+        expect(r.status).toBe(202);
+        return ((await r.json()) as { id: string }).id;
+      };
+      const held = await submit("cloud");
+      const next = await submit("fast");
+      const state = async (id: string) => (await rig.api("GET", `/jobs/${id}`)).body.status;
+      await until(async () => (await state(held)) === "running", 5000, "the job in its slot");
+      expect(await state(next)).toBe("queued");
+      expect((await rig.api("DELETE", `/jobs/${held}`)).status).toBe(200);
+      // The key is still being read, and the one slot runs the next job.
+      expect((await rig.api("GET", `/jobs/${next}?wait=10`)).body.status).toBe("done");
+      const last = await submit("cloud");
+      await until(async () => (await state(last)) === "running", 5000, "the job in its slot");
+      expect(await within(rig.close(), 5000)).toBe(true);
+      closed = true;
+    } finally {
+      kc.open();
+      if (!closed) await rig.close();
+    }
+  }, 30_000);
 });
 
 describe("server mode", () => {
