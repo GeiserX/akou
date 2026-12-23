@@ -1112,6 +1112,7 @@ describe("DC-O1: the pill's window", () => {
       pauseLive: async () => {},
       resumeLive: async () => {},
       quit: async () => {},
+      quitUnlessLive: async () => null,
       openSettingsPane: async () => false,
       openWindow: async () => {},
       onAnnounce: () => () => {},

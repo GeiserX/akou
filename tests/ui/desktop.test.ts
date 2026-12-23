@@ -394,7 +394,8 @@ describe("[DK-M3] the quit question is asked in the window", () => {
         main = await question();
         await main.click("#quit-go");
         await until(() => rig.exits() === 1, 5000, "the exit");
-        expect(quits).toBe(1);
+        // The quit, and the wait for its end, which the real one shares.
+        expect(quits).toBe(2);
       });
     },
     UI_TIMEOUT,

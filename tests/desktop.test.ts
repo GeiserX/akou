@@ -19,6 +19,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { BUILT, builtCopies, MAIN_OUT } from "../electrobun.config.ts";
 import type { EventDraft, LogEvent } from "../src/core/log/events.ts";
+import { fail } from "../src/main/call/state.ts";
 import type { Announcement } from "../src/main/index.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
 import { DEFAULT_HOTKEY, hotkeyWarning } from "../src/main/window/hotkey.ts";
@@ -67,7 +68,11 @@ const LONG = 30_000;
 function fakeApp(o: { live?: boolean; settings?: Record<string, unknown> } = {}) {
   const state = {
     live: o.live ?? false,
+    /** The call that records while `live`. */
+    call: "c1",
     quits: 0,
+    /** The call the quit stopped, or null when none recorded. */
+    stopped: undefined as string | null | undefined,
     windows: 0,
     stops: 0,
     openedOn: undefined as string | undefined,
@@ -76,7 +81,7 @@ function fakeApp(o: { live?: boolean; settings?: Record<string, unknown> } = {})
   let announce: (a: Announcement) => void = () => {};
   const app: ShellApp = {
     status: async () => ({
-      live: state.live ? { call: "c1", state: "recording" } : null,
+      live: state.live ? { call: state.call, state: "recording" } : null,
       share: { active: false },
     }),
     start: async () => {
@@ -94,7 +99,12 @@ function fakeApp(o: { live?: boolean; settings?: Record<string, unknown> } = {})
     resumeLive: async () => {},
     quit: async () => {
       state.quits++;
+      state.stopped = state.live ? state.call : null;
     },
+    quitUnlessLive: async (live) =>
+      state.live && state.call !== live
+        ? fail(409, "live_call", "a call is recording", { call: state.call })
+        : null,
     openSettingsPane: async () => false,
     openWindow: async (call) => {
       state.windows++;
@@ -397,10 +407,81 @@ describe("[DK-M3] quitting during a recording asks first", () => {
     shell.show();
     await f.boot();
     broken = true;
+    // Even a start that does not settle cannot hold a quit with a yes and no call to name.
+    a.app.quitUnlessLive = async () => fail(409, "call_starting", "a recording is still starting");
     f.answer = () => true;
     f.quitRequested();
     await until(() => f.log.includes("quit"), 1000, "the quit");
+    // The yes was to stopping whatever records: it is not asked again.
     expect(f.questions).toHaveLength(1);
+    expect(a.state).toMatchObject({ quits: 1, stopped: "c1" });
+    await shell.close();
+  });
+
+  test("a call that replaced the one asked about is asked about too, and Cancel keeps it", async () => {
+    const { f, a, shell } = await asking();
+    f.quitRequested();
+    await until(() => f.questions.length === 1, 1000, "the question");
+    a.state.call = "c2";
+    await f.answerQuit(true);
+    await until(() => f.questions.length === 2, 1000, "asked about the new call");
+    await f.answerQuit(false);
+    await Bun.sleep(50);
+    expect(a.state).toMatchObject({ live: true, quits: 0 });
+    // The next Quit asks about the call that is live now, and a yes stops that one.
+    f.tray("quit");
+    await until(() => f.questions.length === 3, 1000, "asked again");
+    await f.answerQuit(true);
+    await until(() => f.log.includes("quit"), 1000, "the quit");
+    expect(a.state).toMatchObject({ quits: 1, stopped: "c2" });
+    await shell.close();
+  });
+
+  test("a call that starts when nothing was asked is asked about before the quit stops it", async () => {
+    const { f, a, shell } = await asking();
+    a.state.live = false;
+    const status = a.app.status;
+    a.app.status = async () => {
+      const s = await status();
+      a.state.live = true;
+      return s;
+    };
+    f.quitRequested();
+    await until(() => f.questions.length === 1, 1000, "the question");
+    expect(a.state.quits).toBe(0);
+    await f.answerQuit(true);
+    await until(() => f.log.includes("quit"), 1000, "the quit");
+    expect(a.state).toMatchObject({ quits: 1, stopped: "c1" });
+    await shell.close();
+  });
+
+  test("a start that does not settle refuses the quit in a notification, and a later Quit works", async () => {
+    const { f, a, shell } = await asking();
+    a.state.live = false;
+    const settled = a.app.quitUnlessLive;
+    let waits = 0;
+    let refuse = () => {};
+    a.app.quitUnlessLive = () => {
+      waits++;
+      return new Promise((r) => {
+        refuse = () => r(fail(409, "call_starting", "a recording is still starting"));
+      });
+    };
+    f.quitRequested();
+    await until(() => waits === 1, 1000, "the quit waits for the start");
+    // A second Quit meanwhile is held too, and starts neither a question nor another quit.
+    expect(f.quitRequested()).toBe(true);
+    f.tray("quit");
+    await Bun.sleep(50);
+    expect([waits, f.questions.length, a.state.quits]).toEqual([1, 0, 0]);
+    refuse();
+    await until(() => f.notices.length === 1, 1000, "the notification");
+    expect(f.notices[0]?.body).toBe("a recording is still starting");
+    expect(a.state.quits).toBe(0);
+    expect(f.log).not.toContain("quit");
+    a.app.quitUnlessLive = settled;
+    expect(f.quitRequested()).toBe(true);
+    await until(() => f.log.includes("quit"), 1000, "the quit");
     expect(a.state.quits).toBe(1);
     await shell.close();
   });
