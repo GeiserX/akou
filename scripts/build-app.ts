@@ -1,6 +1,6 @@
 /**
  * Builds the desktop app, ad-hoc signed unless a Developer ID is given, into `dist/release/` (docs/DESIGN.md section 9, docs/getting-started.md),
- * on macOS arm64, Windows x64 or Linux x64, each on its own machine (ElectroBun cannot cross-compile):
+ * on macOS arm64, Windows x64, Linux x64 or Linux arm64, each on its own machine (ElectroBun cannot cross-compile):
  *
  *   bun scripts/build-app.ts [--allow-missing-helper]
  *
@@ -87,6 +87,7 @@ export const DESKTOP_PLATFORMS: Readonly<Record<string, string>> = {
   "darwin-arm64": "macos-arm64",
   "win32-x64": "windows-x64",
   "linux-x64": "linux-x64",
+  "linux-arm64": "linux-arm64",
 };
 
 /** Hutch's name for this machine, or null where no desktop app is built. */

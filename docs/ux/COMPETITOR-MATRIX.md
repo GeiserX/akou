@@ -67,7 +67,7 @@ The **Owner** column says where the item lives:
 | SYS-06 | `akou://` links open the call. The scheme is macOS only in ElectroBun 2.0.1 and registers only for an app in `/Applications` | hark-viewer, REQUIREMENTS | PG-U1 |
 | SYS-07 | `akou://start`, `stop`, `ask` for Shortcuts, Raycast and Stream Deck | Superwhisper | parked (PG-U2) |
 | SYS-08 | Update notice and in-place update, never while recording; opt-in | ElectroBun Updater, Granola beta channel | DK-U1, with DK-U2 and CI-23 |
-| SYS-09 | Beta channel toggle | Granola, anarlog | DK-U4 |
+| SYS-09 | Beta channel toggle | Granola, anarlog | DK-U5 |
 | SYS-10 | Crash notice on next launch and a "Report a problem" bundle with no call content | Meetily, heed | DK-O5 |
 | SYS-11 | Linux without a tray (stock GNOME) | GNOME, XDG Background portal | DK-T6 |
 | SYS-12 | Lid-closed microphone awareness | VoiceInk | here |

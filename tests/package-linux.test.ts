@@ -34,6 +34,7 @@ describe("the Linux packages", () => {
   test("a prerelease sorts before its release in both package managers", () => {
     expect(packageVersion("1.9.0")).toBe("1.9.0");
     expect(packageVersion("1.9.0-rc.1")).toBe("1.9.0~rc.1");
+    expect(packageVersion("1.9.0-rc-1.x-2")).toBe("1.9.0~rc.1.x.2");
   });
 
   test("[M4-1] A package that does not ask for the browser engine: both name every library the window links", () => {
@@ -114,24 +115,31 @@ describe("[CI-31] the release builds one Linux app and tries it before it is pub
       {
         needs?: string | string[];
         steps: Step[];
-        strategy?: { matrix: { include: { image: string; package: string }[] } };
+        strategy?: { matrix: { include: Record<string, string>[] } };
       }
     >;
   };
-  const uploads = wf.jobs["app-linux"]?.steps.find((s) => s.with?.name === "release-linux-x64");
+  const ARTIFACT = "release-linux-${{ matrix.arch }}";
+  const uploads = wf.jobs["app-linux"]?.steps.find((s) => s.with?.name === ARTIFACT);
 
-  test("the four distributions are tried on the very files the release publishes", () => {
+  test("each architecture is built once, and its files are the ones tried and published", () => {
+    expect(wf.jobs["app-linux"]?.strategy?.matrix.include).toEqual([
+      { arch: "x64", runner: "ubuntu-24.04" },
+      { arch: "arm64", runner: "ubuntu-24.04-arm" },
+    ]);
     expect(wf.jobs["linux-distros"]?.strategy?.matrix.include).toEqual([
-      { image: "ubuntu:24.04", package: "deb" },
-      { image: "ubuntu:26.04", package: "deb" },
-      { image: "debian:13", package: "deb" },
-      { image: "fedora:45", package: "rpm" },
+      { arch: "x64", image: "ubuntu:24.04", package: "deb" },
+      { arch: "x64", image: "ubuntu:26.04", package: "deb" },
+      { arch: "x64", image: "debian:13", package: "deb" },
+      { arch: "x64", image: "fedora:45", package: "rpm" },
+      { arch: "arm64", image: "ubuntu:24.04", package: "deb" },
+      { arch: "arm64", image: "fedora:45", package: "rpm" },
     ]);
     const get = wf.jobs["linux-distros"]?.steps.find((s) =>
       s.uses?.startsWith("actions/download-artifact@"),
     );
-    expect(get?.with?.name).toBe("release-linux-x64");
-    // The release takes every `release-*` artifact, and only the two packages are in this one.
+    expect(get?.with?.name).toBe(ARTIFACT);
+    // The release takes every `release-*` artifact, and only the two packages are in these.
     expect(uploads?.with?.path?.trim().split(/\s+/)).toEqual([
       "dist/release/*.deb",
       "dist/release/*.rpm",

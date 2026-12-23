@@ -24,7 +24,7 @@ akou is a desktop app for macOS and Linux that records your calls on your own co
 - Keeps a timestamped notepad while the call runs; every note carries the time it was written.
 - Answers a question about the call while it runs, with the Claude Code or Codex you already pay for, a local model, or your own API key. With none, Ask becomes a search of the call.
 - Lets your agent start, follow, question and annotate a call from the terminal, over a local API or MCP.
-- Types what you dictate into any app when you hold a key, and learns a word you fix only if you say yes.
+- Types what you dictate into any app when you hold a key, and learns a word you fix only if you say yes (macOS only).
 - Fixes names and product terms across calls from one word list you own.
 - Hands a finished call to your own vault or repository as Markdown, an event log and the audio, through an export folder, hooks, a signed webhook or the API.
 - Runs as a transcription server in Docker, with file jobs, an OpenAI-compatible endpoint, and Wyoming (Home Assistant Assist) and Bazarr's `/asr` endpoints, each one setting away.
@@ -42,15 +42,15 @@ The first window asks what you will use akou for and downloads the speech models
 On Linux, download the `.deb` (Ubuntu 24.04 or newer, Debian 13) or the `.rpm` (Fedora) from the [releases page](https://github.com/GeiserX/akou/releases) and open it, or install it from a terminal:
 
 ```sh
-sudo apt install ./akou-<version>-linux-x64.deb   # Ubuntu, Debian
-sudo dnf install ./akou-<version>-linux-x64.rpm   # Fedora
+sudo apt install ./akou-*-linux-x64.deb   # Ubuntu, Debian
+sudo dnf install ./akou-*-linux-x64.rpm   # Fedora
 ```
 
-It needs a 64-bit Intel or AMD computer. [Getting started on Linux](https://geiserx.github.io/akou/getting-started/#linux) says what has been tested and what has not.
+Run it in the folder you downloaded the file to. On an ARM computer, take the `linux-arm64` file. [Getting started on Linux](https://geiserx.github.io/akou/getting-started/#linux) says what has been tested and what has not.
 
 ## Status
 
-1.0.0 is the first stable release. The 0.x releases were prereleases. The app runs on macOS on Apple silicon, signed with a Developer ID and notarized since 0.6.1. The first release after 1.8.3 adds the Linux app for x64, tested so far only in containers, not on a real desktop. There is no Windows app yet. The `akou-cli` archives are the command line alone: they manage models and settings and drive a remote akou, but cannot record. Each release's [changelog entry](CHANGELOG.md) lists its known limitations.
+1.0.0 is the first stable release. The 0.x releases were prereleases. The app runs on macOS on Apple silicon, signed with a Developer ID and notarized since 0.6.1. The first release after 1.8.3 adds the Linux app for x64 and arm64, tested so far only in containers, not on a real desktop. There is no Windows app yet. The `akou-cli` archives are the command line alone: they manage models and settings and drive a remote akou, but cannot record. Each release's [changelog entry](CHANGELOG.md) lists its known limitations.
 
 ## Documentation
 
