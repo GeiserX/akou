@@ -674,7 +674,7 @@
         "tags": [
           "app"
         ],
-        "description": "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. A start under way is waited for first.",
+        "description": "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. With `live`, a start under way is waited for first, for a little longer than a start may take, then the quit is refused: 409 `call_starting`. Without `live`, a start that has not begun its recording is refused.",
         "requestBody": {
           "required": false,
           "content": {
@@ -712,7 +712,7 @@
             "$ref": "#/components/responses/403.bad_host.browser_request.forbidden"
           },
           "409": {
-            "$ref": "#/components/responses/409.live_call"
+            "$ref": "#/components/responses/409.call_starting.live_call"
           },
           "413": {
             "$ref": "#/components/responses/413.body_too_large"
@@ -2213,7 +2213,7 @@
             "$ref": "#/components/responses/500.internal"
           },
           "503": {
-            "$ref": "#/components/responses/503.capture_failed"
+            "$ref": "#/components/responses/503.capture_failed.quitting"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -10248,6 +10248,30 @@
           }
         }
       },
+      "409.call_starting.live_call": {
+        "description": "Conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "call_starting",
+                        "live_call"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
       "409.call_word.locked.log_closed.vocab_file_invalid": {
         "description": "Conflict",
         "content": {
@@ -10487,29 +10511,6 @@
                         "log_closed",
                         "term_exists",
                         "vocab_file_invalid"
-                      ]
-                    }
-                  }
-                }
-              ]
-            }
-          }
-        }
-      },
-      "409.live_call": {
-        "description": "Conflict",
-        "content": {
-          "application/json": {
-            "schema": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/Error"
-                },
-                {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "live_call"
                       ]
                     }
                   }
@@ -11603,29 +11604,6 @@
           }
         }
       },
-      "503.capture_failed": {
-        "description": "Unavailable",
-        "content": {
-          "application/json": {
-            "schema": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/Error"
-                },
-                {
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "capture_failed"
-                      ]
-                    }
-                  }
-                }
-              ]
-            }
-          }
-        }
-      },
       "503.capture_failed.models_missing.quitting": {
         "description": "Unavailable",
         "content": {
@@ -11641,6 +11619,30 @@
                       "enum": [
                         "capture_failed",
                         "models_missing",
+                        "quitting"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "503.capture_failed.quitting": {
+        "description": "Unavailable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "capture_failed",
                         "quitting"
                       ]
                     }
@@ -11950,6 +11952,10 @@
           {
             "const": "busy",
             "description": "The call's files are being written or cannot move now; retry in a moment."
+          },
+          {
+            "const": "call_starting",
+            "description": "A recording is still starting, so akou did not quit; try again in a moment."
           },
           {
             "const": "call_word",

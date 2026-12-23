@@ -183,8 +183,8 @@ import { availableMemory, StartWarm, type WarmSetting } from "./asr/start-warm.t
 import { translateBackend } from "./asr/transcribe-cpp.ts";
 import type { CallController } from "./call/call.ts";
 import { partFile } from "./call/folder.ts";
-import { CallManager, type StartAnswer, type StartRequest } from "./call/manager.ts";
-import { fail, type Outcome } from "./call/state.ts";
+import { CallManager, QUITTING, type StartAnswer, type StartRequest } from "./call/manager.ts";
+import { fail, type Outcome, type Refusal } from "./call/state.ts";
 import { type CaptureDevices, queryDevices } from "./capture/devices.ts";
 import { type CaptureEngine, type Clock, realClock, withDeadline } from "./capture/engine.ts";
 import { AkouCaptureEngine, findHelper, locateHelper } from "./capture/helper.ts";
@@ -338,6 +338,8 @@ export const QUIT_FINAL_GRACE_MS = 5_000;
  * the quit goes on without it, so `runtime.json` always goes and the app always ends (#351).
  */
 export const QUIT_STEP_MS = 3_000;
+/** Past the longest healthy start, a quit that waits for one gives up this much later. */
+const QUIT_START_MARGIN_MS = 5_000;
 /** Stopping the live call: the stop budget, the kill grace and the live recognizer's flush. */
 const QUIT_CALLS_MS = 15_000;
 /** A Codex the last harness look missed is looked for again after this long (the cloud engine). */
@@ -524,6 +526,8 @@ export interface AppOptions {
   supervise?: boolean;
   /** How long one step of the quit may take before the quit goes on without it (#351). */
   quitStepMs?: number;
+  /** How long a quit that names its live call waits for a start under way, ms. Tests only. */
+  quitStartWaitMs?: number;
   /** The macOS bundle this app runs from, or null; by default read from the running program. */
   bundle?: string | null;
   /**
@@ -2570,7 +2574,7 @@ export class AkouApp implements ApiApp {
   }
 
   private async startCall(req: StartRequest): Promise<Outcome<StartAnswer>> {
-    if (this.quitting) return fail(503, "quitting", "akou is quitting");
+    if (this.quitting) return QUITTING;
     // An attach to the live call starts nothing, so the start checks below do not apply to it.
     if (req.attach) {
       const attached = await this.manager.attachLive();
@@ -4903,18 +4907,30 @@ export class AkouApp implements ApiApp {
   }
 
   /**
-   * The quit that may stop only the call `live` names, or none when it is empty. Another live call
-   * refuses it, and its id comes back. A start or a restart under way is waited for first, as long
-   * as its own limits let it take: until it settles nobody can say whether a call will record.
-   * Nothing awaits between the last look and the quit, so no start fits in between.
+   * The quit that may stop only the call `live` names, or none when it is empty; the refusal comes
+   * back. Another live call refuses it. A start or a restart under way is waited for first: until
+   * it settles nobody can say whether a call will record. One that outlasts a healthy start (a disk
+   * that does not answer) refuses the quit too, and akou runs on. Nothing awaits between the last
+   * look and the quit, so no start fits in between.
    */
-  async quitUnlessLive(live: string): Promise<string | null> {
+  async quitUnlessLive(live: string): Promise<Refusal | null> {
+    const wait = this.o.quitStartWaitMs ?? this.manager.startLimitMs + QUIT_START_MARGIN_MS;
+    const until = realClock.now() + wait;
     while (!this.quitting) {
       const other = this.manager.live();
-      if (other && other.id !== live) return other.id;
+      if (other && other.id !== live)
+        return fail(409, "live_call", "a call is recording; quitting would stop it", {
+          call: other.id,
+        });
       const starts = this.manager.startsSettled();
       if (!starts) break;
-      await starts;
+      const r = await withDeadline(realClock, starts, Math.max(0, until - realClock.now()));
+      if (!r.ok)
+        return fail(
+          409,
+          "call_starting",
+          "a recording is still starting, so akou did not quit; try again in a moment",
+        );
     }
     void this.quit();
     return null;
@@ -4926,6 +4942,7 @@ export class AkouApp implements ApiApp {
    * goes on, so it always removes `runtime.json` and resolves `closed` (#351).
    */
   quit(): Promise<void> {
+    this.manager.close();
     this.quitting ??= (async () => {
       this.appLog?.line("info", "quitting");
       // Let the answer to `POST /quit` go out first.

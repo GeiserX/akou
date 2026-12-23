@@ -50,6 +50,9 @@ import {
 } from "./recovery.ts";
 import { type CallBudgets, DEFAULT_BUDGETS, fail, type LiveBrief, type Outcome } from "./state.ts";
 
+/** What a start or a restart answers once a quit is accepted. */
+export const QUITTING = fail(503, "quitting", "akou is quitting");
+
 export interface CallManagerOptions {
   /** `~/Recordings/akou`, or a temporary folder in tests. */
   root: string;
@@ -147,6 +150,8 @@ export interface Trashed {
 export class CallManager {
   private readonly clock: Clock;
   private readonly budgets: CallBudgets;
+  /** See `close`. */
+  private closing = false;
   private readonly controllers = new Map<string, CallController>();
   /** Calls moving out of the trash, between the folder's move and their index entry. */
   private readonly restoring = new Set<string>();
@@ -274,6 +279,17 @@ export class CallManager {
   live(): CallController | null {
     for (const c of this.controllers.values()) if (c.live) return c;
     return null;
+  }
+
+  /** From the moment a quit is accepted, no start and no restart opens a part. */
+  close(): void {
+    this.closing = true;
+  }
+
+  /** The longest a healthy start or restart takes: the old capture's stop, then the new one's start. */
+  get startLimitMs(): number {
+    const b = this.budgets;
+    return b.stopMs + Math.max(b.warmStartMs, b.coldStartMs);
   }
 
   /** Counts a start or a restart as under way from its first step until it settles. */
@@ -414,6 +430,7 @@ export class CallManager {
     // nothing awaits, so two starts cannot both pass the check. A later start waits for the stage,
     // then finds this call live.
     while (this.folderStage) await this.folderStage;
+    if (this.closing) return QUITTING;
     const live = this.live();
     if (live) {
       if (req.attach) return this.attachTo(live);
@@ -604,6 +621,7 @@ export class CallManager {
     ref: CallRef,
     opts: { force?: boolean },
   ): Promise<Outcome<{ part: number }>> {
+    if (this.closing) return QUITTING;
     await this.init();
     if (this.folderStage) await this.folderSettled();
     const r = this.resolve(ref);
@@ -639,6 +657,8 @@ export class CallManager {
         });
       }
     }
+    // Nothing awaits between this look and the new part, so no quit is accepted in between.
+    if (this.closing) return QUITTING;
     return this.track(c.id, c.restart(opts));
   }
 

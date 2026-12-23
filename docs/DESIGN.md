@@ -715,7 +715,7 @@ Exit codes: 0 ok, 3 nothing live, 64 usage, 65 a vocabulary term fails validatio
 | `POST /share` · `DELETE /share` · `GET /share` | Sharing |
 | `GET /templates` · `GET /templates/{name}` · `GET /config` · `PATCH /config` | Settings |
 | `POST /window` `{call?}` | Shows the window on a call (`akou open`). With no window (headless), answers `{url}`: the window in a browser, with a one-time code (section 6.3 rule 8) |
-| `POST /quit` `{live?}` | Clean shutdown. With `live`, the call that may be stopped (empty for none), another live call answers `409 live_call`; a start under way is waited for first |
+| `POST /quit` `{live?}` | Clean shutdown. With `live`, the call that may be stopped (empty for none), another live call answers `409 live_call`, and a start under way is waited for first, up to a limit: then `409 call_starting` |
 
 `POST /calls` answers `201` only after `capturing`. A failed start never leaves a call that looks live.
 

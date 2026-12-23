@@ -974,6 +974,8 @@ export async function windowPage(
     hearing?: boolean;
     /** A call that started after the page read the status: a quit that does not name it is refused. */
     startsLate?: string;
+    /** A start that does not settle: a quit that names its live call is refused with this message. */
+    startStuck?: string;
     /** While it answers true, `GET /status` fails. */
     statusDown?: () => boolean;
     /** The streaming model and the resolved text inserted on `GET /dictation` (DC-E7). */
@@ -1018,6 +1020,8 @@ export async function windowPage(
       const named = (p.body as { live?: string } | undefined)?.live;
       if (o.startsLate && named !== undefined && named !== o.startsLate)
         return { status: 409, body: { error: "live_call", call: o.startsLate } };
+      if (o.startStuck && named !== undefined)
+        return { status: 409, body: { error: "call_starting", message: o.startStuck } };
       quits++;
       return { status: 202, body: { ok: true } };
     }

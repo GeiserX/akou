@@ -12,7 +12,7 @@ import type { AcceleratorState } from "../asr/accelerator.ts";
 import type { ModelsStatus } from "../asr/models.ts";
 import type { CallController } from "../call/call.ts";
 import type { CallManager, StartAnswer, StartRequest } from "../call/manager.ts";
-import type { Outcome } from "../call/state.ts";
+import type { Outcome, Refusal } from "../call/state.ts";
 import type { HookStage, LoadedConfig, SettingKey, SettingValue } from "../config/schema.ts";
 import type { ExportResult } from "../handoff/export.ts";
 import type { HookReport } from "../handoff/hooks.ts";
@@ -237,8 +237,8 @@ export interface ApiApp {
   openWindow(call?: string): Promise<{ shown: true } | { url: string }>;
   /** The clean shutdown, after the answer is sent. */
   quit(): void;
-  /** The same, unless a call other than `live` records or is about to: then its id, and no quit. */
-  quitUnlessLive(live: string): Promise<string | null>;
+  /** The same, unless a call other than `live` records or is about to: then the refusal, and no quit. */
+  quitUnlessLive(live: string): Promise<Refusal | null>;
   /** The API keys of server mode (SV-K2); none in app mode. */
   keys?(): KeyStore | null;
   /**

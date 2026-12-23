@@ -32,6 +32,7 @@ export const ERROR_CODES = {
   body_too_large: "The body is over its size limit.",
   browser_request: "A request from a browser, refused by the desktop app.",
   busy: "The call's files are being written or cannot move now; retry in a moment.",
+  call_starting: "A recording is still starting, so akou did not quit; try again in a moment.",
   call_word: "The term is the call's own word, not a vocabulary file's.",
   callback_not_allowed: "The callback URL's host is not on this key's callback host list.",
   cancelled: "The request or the work it waited on was stopped before it finished.",
