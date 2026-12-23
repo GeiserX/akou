@@ -13,8 +13,8 @@
  * start is the one that fails there. That figure is read while the call runs: a call on the
  * streaming model loads no Parakeet, and after the pass only the pass's leftovers would show.
  *
- * It needs macOS (`footprint`) and a models folder in `AKOU_LIVE_MODELS` with Parakeet, the VAD and
- * `nemotron-3.5-560`; without them it is skipped. It takes about three minutes:
+ * It needs macOS (`footprint`) and a models folder in `AKOU_LIVE_MODELS` with the models of `NEEDED`;
+ * without them it is skipped. It takes about three minutes:
  *
  *   AKOU_LIVE_MODELS=<models> bun test tests/idle-memory.e2e.test.ts
  */
@@ -32,7 +32,8 @@ import { tempDir } from "./helpers.ts";
 const DIR = process.env.AKOU_LIVE_MODELS;
 /** The streaming model a dictation in English and Spanish runs on. */
 const STREAM = "nemotron-3.5-560";
-const NEEDED = [RECOGNIZER, "silero-vad", STREAM];
+/** The app starts its recognizer only with the speaker models there too. */
+const NEEDED = [RECOGNIZER, "silero-vad", STREAM, "nemotron-3-diarization", "titanet-small"];
 const READY =
   process.platform === "darwin" &&
   !!DIR &&
@@ -76,7 +77,7 @@ function footprintMb(pid: number): number {
 
 describe("an idle app gives back what a call loaded", () => {
   test.skipIf(!READY)(
-    "a fresh start holds no Parakeet, a call loads it, and an idle minute after the call and a few dictations the app is back within 1000 MB of its fresh start (skipped off macOS, or without AKOU_LIVE_MODELS holding Parakeet, the VAD and nemotron-3.5-560)",
+    "a fresh start holds no Parakeet, a call loads it, and an idle minute after the call and a few dictations the app is back within 1000 MB of its fresh start (skipped off macOS, or without AKOU_LIVE_MODELS holding Parakeet, the VAD, nemotron-3.5-560 and the speaker models)",
     async () => {
       const home = tempDir("akou-idle-");
       // The call plays two-voices.wav on both sides, the call side 12 s behind, for its whole length.
@@ -161,13 +162,17 @@ describe("an idle app gives back what a call loaded", () => {
         await Bun.sleep(CALL_SECONDS * 1000);
         const inCall = footprintMb(child.pid);
         expect((await api("POST", "/calls/live/stop")).status).toBe(200);
+        type Final = { state: string; error?: string };
+        let final: Final | undefined;
         await until(
-          async () =>
-            (await api<{ final?: { state: string } }>("GET", `/calls/${call}`)).body.final
-              ?.state === "done",
+          async () => {
+            final = (await api<{ final?: Final }>("GET", `/calls/${call}`)).body.final;
+            return final?.state === "done" || final?.state === "failed";
+          },
           300_000,
           "the final pass",
         );
+        expect(final).toMatchObject({ state: "done" });
         // The Worker says what the call loaded once the call has ended.
         expect((await loads())[RECOGNIZER]).toBe(1);
 
