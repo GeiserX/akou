@@ -2,6 +2,16 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final pass, as on a Mac. It has been tested in containers of those systems, not yet on a real desktop.
+
+### Linux
+- **A `.deb` and an `.rpm` for x64.** Both have the app, the menu entry and the `akou` command. The package manager installs what the app needs. Before a release goes out, both packages are installed in clean Ubuntu 24.04, Ubuntu 26.04, Debian 13 and Fedora containers, where they record a call, transcribe it and quit ([getting started](docs/getting-started.md#linux)).
+- **`akou start` and `akou open` start the installed app** when it is closed, as on macOS.
+- **akou no longer shows a hotkey that cannot work.** On Wayland an app cannot listen for a shortcut the way akou does. Settings now says so, and gives a command for a keyboard shortcut of your desktop. `akou status --json` has the reason in `hotkeyBlocked`.
+- **Quit akou in Settings.** GNOME shows no tray icon by default, so the window can now quit akou. **New versions**, beside it, opens the latest release. The Linux app does not update itself.
+
 ## 1.8.3 — optional cloud transcription and dictation
 
 You can now transcribe files and dictate with a cloud model when you opt in. The new `cloud` preset uses `gpt-6.3-astra` through your own Codex sign-in by default, or an OpenAI-compatible API key. The Codex sign-in route works only in the desktop app, while server mode requires an API key. You can enable or disable tone notes per job with `--annotate` or `--plain`, use cloud dictation, and check status in Settings → Cloud transcription. If the cloud route is unavailable, akou falls back to local transcription by default. This release also fixes idle note timing and updates dependencies.

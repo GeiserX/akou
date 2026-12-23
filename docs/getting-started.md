@@ -1,13 +1,15 @@
 # Getting started
 
-akou runs on Macs with Apple silicon and macOS 14.4 or later. Every release on the [releases page](https://github.com/GeiserX/akou/releases) has these files:
+akou runs on Macs with Apple silicon and macOS 14.4 or later, and on [Linux](#linux) on 64-bit Intel and AMD computers. Every release on the [releases page](https://github.com/GeiserX/akou/releases) has these files:
 
 | File | What it is |
 |---|---|
 | `akou-<version>-macos-arm64.dmg` | The app, to drag into Applications |
 | `akou-<version>-macos-arm64.zip` | The same app, zipped |
+| `akou-<version>-linux-x64.deb` | The app for Ubuntu 24.04 or newer and Debian 13, from the first release after 1.8.3 |
+| `akou-<version>-linux-x64.rpm` | The app for Fedora, from the first release after 1.8.3 |
 | `akou-cli-<version>-darwin-arm64.tar.gz` | The `akou` command line for macOS |
-| `akou-cli-<version>-linux-x64.tar.gz`, `akou-cli-<version>-linux-arm64.tar.gz`, `akou-cli-<version>-windows-x64.zip` | The command line alone, for Linux and Windows. The app for those systems is not released yet, so these can manage models, the skill and the settings, but cannot record |
+| `akou-cli-<version>-linux-x64.tar.gz`, `akou-cli-<version>-linux-arm64.tar.gz`, `akou-cli-<version>-windows-x64.zip` | The command line alone, for Linux and Windows. It can manage models, the skill and the settings, but cannot record |
 | `akou-diarize-<version>-darwin-arm64.tar.gz` | The speaker-label helper on its own, for a server run from a source checkout on a Mac ([server.md](server.md#a-mac-as-the-server)) |
 | `SHA256SUMS` | A checksum for every file above |
 
@@ -30,6 +32,37 @@ Since 0.6.1 the app and the `akou` command line are signed with a Developer ID a
 
 - On macOS 14, Control-click akou in Applications, choose Open, then Open again.
 - On macOS 15 and later, open System Settings after the refusal, then Privacy & Security. Near the bottom it says akou was blocked. Click Open Anyway and confirm with your password.
+
+## Linux
+
+1. Download the `.deb` (Ubuntu, Debian) or the `.rpm` (Fedora) and open it with your software app. Or use a terminal:
+
+    ```sh
+    sudo apt install ./akou-<version>-linux-x64.deb
+    sudo dnf install ./akou-<version>-linux-x64.rpm
+    ```
+
+2. Open akou from the applications menu, or run `akou open`.
+
+The package manager installs what the app needs, WebKitGTK and GTK among it. The `akou` command comes with the package. Linux asks for no microphone or system audio permission.
+
+**Where it runs.** Ubuntu 24.04 or newer, Debian 13 and Fedora, on x64, with PipeWire or PulseAudio. Older systems, such as Debian 12 and Ubuntu 22.04, have an older C library, and their package manager refuses the package. There is no Linux app for arm64 yet.
+
+**What has been tested.** Every release is installed in clean containers of Ubuntu 24.04, Ubuntu 26.04, Debian 13 and Fedora. In each one the window opens, a call records the microphone and the call audio on their own sides, the live and the final transcript are right, and akou quits. The containers use a virtual display and virtual sound devices. akou has not been tested on a real Linux desktop, sound card or graphics card, or on a GNOME or KDE session. If something is wrong on yours, please [open an issue](https://github.com/GeiserX/akou/issues).
+
+**No icon in the top bar.** GNOME shows no tray icons by default. You can do everything from the window, and **Settings** has **Quit akou** at the bottom. To see the tray icon, install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Ubuntu includes it.
+
+**The record shortcut on Wayland.** On X11, `Ctrl+Shift+F9` starts and stops a recording from any app. Most current desktops use Wayland, where akou cannot listen for a shortcut. Settings says so there. Add a shortcut in your desktop's keyboard settings that runs this command:
+
+```sh
+sh -c "akou stop || akou start"
+```
+
+It starts a recording, or stops the one that is running. The akou window runs through XWayland, which these desktops install by default.
+
+**Updates.** The Linux app does not update itself. **New versions** at the bottom of Settings opens the latest release. Quit akou, then install the new package over the old one.
+
+**Dictation** is supported on macOS only. It has not been tested in the Linux app.
 
 ## The speech models
 
@@ -66,7 +99,7 @@ mv akou-cli-<version>-darwin-arm64/akou ~/.local/bin/
 akou --version
 ```
 
-On Linux it is the same with `linux-x64` in place of `darwin-arm64`. On Windows, unzip `akou-cli-<version>-windows-x64.zip` and move `akou.exe` into a folder on your `PATH`.
+On Linux the app's package already includes the command. For the command alone it is the same with `linux-x64` in place of `darwin-arm64`. On Windows, unzip `akou-cli-<version>-windows-x64.zip` and move `akou.exe` into a folder on your `PATH`.
 
 `~/.local/bin` must be on your `PATH`. The macOS binary is signed and notarized, so it runs even when a browser downloaded it. For 0.6.0 and older, which macOS refuses to run after a browser download, clear the download mark once:
 
@@ -74,7 +107,7 @@ On Linux it is the same with `linux-x64` in place of `darwin-arm64`. On Windows,
 xattr -d com.apple.quarantine ~/.local/bin/akou
 ```
 
-If the app is not running, a command that needs it opens `/Applications/akou.app` (or `~/Applications/akou.app`) in the background, with no window. `akou doctor` checks the setup: settings, the token, the models, the capture helper and the local API. The capture helper ships inside the app, so doctor asks the running app about it; with the app closed that line is a warning, not a failure.
+If the app is not running, a command that needs it opens `/Applications/akou.app` (or `~/Applications/akou.app`), or the installed Linux app, in the background, with no window. `akou doctor` checks the setup: settings, the token, the models, the capture helper and the local API. The capture helper ships inside the app, so doctor asks the running app about it; with the app closed that line is a warning, not a failure.
 
 To let Claude Code or Codex start, follow and question your calls, install the akou skill or the Claude Code plugin: see [Agents and the command line](agents.md).
 
@@ -93,6 +126,8 @@ akou also runs as a self-hosted transcription server in Docker. See [Server mode
    - `~/Library/Application Support/io.github.geiserx.akou`, if it is there: the app's unpacking and update folder.
 5. Your recordings are in `~/Recordings/akou` (or the folder you chose). Keep or delete them as you like.
 6. To remove the grants, open System Settings, then Privacy & Security, and remove akou from Microphone and from Screen & System Audio Recording.
+
+On Linux, turn off "Open at login", quit akou, and run `sudo apt remove akou` or `sudo dnf remove akou`. Then delete `~/.config/akou`, `~/.local/share/akou` (the speech models) and `~/.local/share/io.github.geiserx.akou`. Your recordings stay in `~/Recordings/akou`.
 
 ## Your first call
 

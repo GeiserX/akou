@@ -18,7 +18,7 @@ hide:
 
 ---
 
-**akou** is a desktop app for macOS that records your calls on your own computer, transcribes them on the machine, and answers questions about a call while it is still running. There is no bot in the meeting, no account and no cloud. Your own terminal agent, Claude Code, Codex or anything that speaks MCP, can follow and question the call, and the notes land in files you own. Start with [Getting started](getting-started.md), then [Usage](usage.md).
+**akou** is a desktop app for macOS and Linux that records your calls on your own computer, transcribes them on the machine, and answers questions about a call while it is still running. There is no bot in the meeting, no account and no cloud. Your own terminal agent, Claude Code, Codex or anything that speaks MCP, can follow and question the call, and the notes land in files you own. Start with [Getting started](getting-started.md), then [Usage](usage.md).
 
 <div class="grid cards" markdown>
 
@@ -107,7 +107,7 @@ flowchart LR
     OUT --> KB[Your vault, repo or wiki]
 ```
 
-- The app runs on Macs with Apple silicon and macOS 14.4 or later. The `akou` command line also runs on Linux and Windows, where it manages models and settings and drives a remote akou, but cannot record.
+- The app runs on Macs with Apple silicon and macOS 14.4 or later, and on x64 Linux: Ubuntu 24.04 or newer, Debian 13 and Fedora ([what was tested](getting-started.md#linux)). The `akou` command line also runs alone, on arm64 Linux and on Windows too, where it manages models and settings and drives a remote akou, but cannot record.
 - The speech models are one download of about 3.0 to 3.7 GB, by what the Mac runs, into Application Support, each file checked against a pinned SHA-256.
 - The final pass runs in its own worker and frees its memory when it ends; a long call does not leave the app large.
 - The server image is `drumsergio/akou`, on linux/amd64 and linux/arm64, with `-vulkan` and `-cuda` variants. There is no `latest` tag.
@@ -118,7 +118,7 @@ flowchart LR
 - It does not keep a knowledge base across calls: no search across meetings, no people directory. That belongs to the system you hand calls to.
 - It does not join a meeting as a bot, and it never sends anything to a meeting service.
 - It has no cloud, no account and no sync between machines.
-- The desktop app ships for macOS only today. Dictation is macOS only too.
+- There is no Windows app yet. Dictation is supported on macOS only.
 
 ## Privacy
 
