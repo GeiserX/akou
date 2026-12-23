@@ -116,6 +116,7 @@ export function windowRpc(
           followed("open");
           stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
             event: (e) => followed("event", e),
+            events: (batch) => followed("events", batch),
             partial: (p) => latest("partial", p),
             level: (l) => latest("level", l),
             read: (r) => followed("read", r),
