@@ -24,8 +24,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadFile, downloadModels, RECOGNIZER } from "../../src/main/asr/models.ts";
-import { readClip } from "../clip.ts";
+import { downloadModels, RECOGNIZER } from "../../src/main/asr/models.ts";
+import { downloadClip, readClip } from "../clip.ts";
 import { unpackApp } from "../smoke-app.ts";
 
 /**
@@ -50,18 +50,7 @@ if (!dir)
 // The download guard is off only here: `env` replaces the process environment, which has CI set.
 const allow = { env: {} };
 await downloadModels(dir, [RECOGNIZER], allow);
-const wav = join(dir, "smoke", "en.wav");
-await downloadFile(
-  "smoke",
-  {
-    name: "en.wav",
-    url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3/resolve/1a468a35cbba69418f126de829e75261dea4a4e4/test_wavs/en.wav",
-    sha256: "148b936b43ce7c546a866e64da059f0458aee2d65e617f16e9d94f06e8d99ed6",
-    size: 184608,
-  },
-  wav,
-  allow,
-);
+const wav = await downloadClip(dir);
 
 const work = mkdtempSync(join(tmpdir(), "akou-g2-"));
 try {

@@ -12,10 +12,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadFile, downloadModels, RECOGNIZER } from "../src/main/asr/models.ts";
+import { downloadModels, RECOGNIZER } from "../src/main/asr/models.ts";
 import { SherpaModels } from "../src/main/asr/sherpa.ts";
 import { DEFAULT_BOOST } from "../src/main/vocab/decode-list.ts";
-import { readClip } from "./clip.ts";
+import { downloadClip, readClip } from "./clip.ts";
 
 const dir = process.argv[2];
 if (!dir) throw new Error("usage: bun scripts/models-smoke.ts <models dir>");
@@ -27,18 +27,7 @@ await downloadModels(dir, [RECOGNIZER], allow);
 const downloadS = (performance.now() - t0) / 1000;
 
 // "Ask not what your country can do for you, ask what you can do for your country.", 24 kHz 16-bit.
-const clip = join(dir, "smoke", "en.wav");
-await downloadFile(
-  "smoke",
-  {
-    name: "en.wav",
-    url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3/resolve/1a468a35cbba69418f126de829e75261dea4a4e4/test_wavs/en.wav",
-    sha256: "148b936b43ce7c546a866e64da059f0458aee2d65e617f16e9d94f06e8d99ed6",
-    size: 184608,
-  },
-  clip,
-  allow,
-);
+const clip = await downloadClip(dir);
 
 const samples = readClip(clip);
 const runs = (["beam", "greedy"] as const).map((decoding) => {
