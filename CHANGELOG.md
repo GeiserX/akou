@@ -6,28 +6,28 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final pass, as on a Mac. It has been tested in containers of those systems, not yet on a real desktop.
 
+akou also needs less memory during a call and for its final transcript, opens sooner, and shows live words and dictated text faster.
+
 ### Linux
 - **A `.deb` and an `.rpm`, each for x64 and arm64.** Both have the app, the menu entry and the `akou` command. The package manager installs what the app needs. Before a release goes out, the `.deb` is installed in clean Ubuntu 24.04, Ubuntu 26.04 and Debian 13 containers and the `.rpm` in a Fedora one. In each, akou records a call, transcribes it and quits. The arm64 files are tried in Ubuntu 24.04 and Fedora ([getting started](docs/getting-started.md#linux)).
 - **`akou start` and `akou open` start the installed app** when it is closed, as on macOS.
 - **akou no longer shows a hotkey that cannot work.** On Wayland an app cannot listen for a shortcut the way akou does. Settings now says so, and gives a command for a keyboard shortcut of your desktop. `akou status --json` has the reason in `hotkeyBlocked`.
 - **Quit akou in Settings.** GNOME shows no tray icon by default, so the window can now quit akou. **New versions**, beside it, opens the latest release. The Linux app does not update itself.
 
-### Memory and start-up
-- **A call no longer loads a speech model it does not use.** A call whose live words come from Nemotron, reviewed by Qwen or with beam search on, loaded Parakeet as well, about 2 GB, only to list your vocabulary. It now loads Parakeet only when it decodes on it.
-- **The live speaker labels give their memory back when the call ends.** Their helper process used to stay for as long as akou kept its speech models, five minutes by default.
+### Memory
+- **A call loads only the speech models it uses.** A call with live words from Nemotron also loaded Parakeet, about 2 GB, even when nothing decoded on it. The live speaker labels now give their memory back when the call ends, not five minutes later.
 - **Room for the final transcript on a 16 GB computer.** With 16 GB of memory or less, akou lets go of the live speech models before a call's final transcript starts, and loads dictation's again when it is done. A computer with more memory does the same only when both would hold Parakeet. It never happens while you dictate or another call records. A dictation started while a final transcript is being written loads its model first, which can take a few seconds.
+
+### Faster
+- **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words four times a second. Now they get each change when it happens. A window that falls behind gets only the newest words.
+- **Dictated text arrives about a tenth of a second sooner.** akou no longer waits a fixed 100 ms after you let go of the key. The recorder says how much audio it sent, and akou starts writing once it has all of it.
 - **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording.
-- **Dictation opens the draft box only when you need it.** The box's window is made at the first draft instead of with dictation. If it cannot open, akou says so, and your words stay in the dictation history.
+- **`akou` commands start in less than half the time.** Each command now loads only its own code.
+- **A long call opens faster in the window**, which gets the call's history in batches.
 
-### Dictation
-- **Dictated text arrives about a tenth of a second sooner.** After you let go of the key, akou used to wait 100 ms in case more audio was still on its way. The recorder now says how much audio it sent, so akou starts writing as soon as the last of it is in. If some audio goes missing, the old wait still applies, so no last word is cut.
-
-### Live transcript
-- **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words four times a second. Now they get each change when it happens. A quiet call sends no more than before, and a window that falls behind gets only the newest words.
-- **A long call opens with far fewer messages.** The window now gets the call's history in batches, not one message per event.
-
-### Command line
-- **`akou` commands start in less than half the time.** Every command used to load the code of all the others first. Now each one loads only its own.
+### Fixes
+- **A second Quit no longer cuts the first one short.** Pressing `Cmd+Q` again while akou was stopping a call could end the app before the call was closed properly. akou now finishes first, then quits.
+- **The draft box for dictation is made when you first need it.** If it cannot open, akou says so, and your words stay in the dictation history.
 
 ## 1.8.3 — optional cloud transcription and dictation
 
