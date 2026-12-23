@@ -19,6 +19,9 @@ akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debia
 - **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording.
 - **Dictation opens the draft box only when you need it.** The box's window is made at the first draft instead of with dictation. If it cannot open, akou says so, and your words stay in the dictation history.
 
+### Dictation
+- **Dictated text arrives about a tenth of a second sooner.** After you let go of the key, akou used to wait 100 ms in case more audio was still on its way. The recorder now says how much audio it sent, so akou starts writing as soon as the last of it is in. If some audio goes missing, the old wait still applies, so no last word is cut.
+
 ## 1.8.3 — optional cloud transcription and dictation
 
 You can now transcribe files and dictate with a cloud model when you opt in. The new `cloud` preset uses `gpt-6.3-astra` through your own Codex sign-in by default, or an OpenAI-compatible API key. The Codex sign-in route works only in the desktop app, while server mode requires an API key. You can enable or disable tone notes per job with `--annotate` or `--plain`, use cloud dictation, and check status in Settings → Cloud transcription. If the cloud route is unavailable, akou falls back to local transcription by default. This release also fixes idle note timing and updates dependencies.

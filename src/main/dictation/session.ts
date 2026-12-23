@@ -485,6 +485,8 @@ interface Listening {
   toDraft: boolean;
   chunks: Float32Array[];
   samples: number;
+  /** Where the last packet read ends in the session's own numbering, in samples. */
+  at: number;
   /** Secure Input was on at the start, or the field is a password field (DC-N8). */
   secure: boolean;
   /**
@@ -492,8 +494,15 @@ interface Listening {
    * asked for; null for the others.
    */
   hold: { engine: DictationEngine; request: EngineHold; language: string | undefined } | null;
-  /** Set by `session.ended`: the reason, and the timer that waits for the pipe to drain. */
-  end: { reason: EndReason; timer: ReturnType<typeof setTimeout> } | null;
+  /**
+   * Set by `session.ended`: the reason, how many samples the helper sent (absent from an older
+   * helper), and the timer that waits for the pipe to drain.
+   */
+  end: {
+    reason: EndReason;
+    samples: number | undefined;
+    timer: ReturnType<typeof setTimeout>;
+  } | null;
   /** What the keys during the session, or while it transcribes, asked for (DC-A4). */
   asked: Asked;
   /** Tapped on rather than held: only such a session ends after silence (DC-A3). */
@@ -526,10 +535,12 @@ interface Listening {
 }
 
 /**
- * How long a session that ended waits after its last packet before it is transcribed. The helper
- * writes every packet of a session to stdout before `session.ended` goes to stderr, but those are
- * two pipes with no order between them, so the end can be read before the last packets. They are
- * already in the pipe by then, so a short quiet window collects them.
+ * How long a session that ended waits after its last packet before it is transcribed, when the
+ * helper's sample count does not settle it first (`complete`). The helper writes every packet of a
+ * session to stdout before `session.ended` goes to stderr, but those are two pipes with no order
+ * between them, so the end can be read before the last packets. The count says when they are all
+ * here; with a packet lost, or an older helper that sends no count, a short quiet window collects
+ * what is already in the pipe.
  */
 export const AUDIO_DRAIN_MS = 100;
 
@@ -542,14 +553,27 @@ export const AUDIO_DRAIN_MS = 100;
 interface Early {
   chunks: Float32Array[];
   samples: number;
+  /** Where the last of them ends, as `Listening.at`. */
+  at: number;
 }
+
+/** Where a packet ends in its session's audio, in samples: the helper numbers it from 0. */
+const endOf = (p: Packet) => Math.round(p.fileSeconds * CAPTURE_RATE) + p.samples.length;
+
+/**
+ * Whether every sample the helper counted for an ended session is here. The last packet read must
+ * be the session's own last one too: a packet left from the session before adds to the samples,
+ * and must not stand in for this one's last word.
+ */
+const complete = (c: Listening) =>
+  c.end?.samples !== undefined && c.samples >= c.end.samples && c.at === c.end.samples;
 
 export class DictationSession {
   state: SessionState = "starting";
   ready: Extract<HelperToApp, { type: "ready" }> | null = null;
   private cur: Listening | null = null;
   /** Audio read before its `session.started` line (see `Early`). */
-  private early: Early = { chunks: [], samples: 0 };
+  private early: Early = { chunks: [], samples: 0, at: 0 };
   /** macOS Secure Input, as the helper last reported it. */
   private secureInput = false;
   private secureKeyWorks: boolean | undefined;
@@ -868,6 +892,7 @@ export class DictationSession {
           toDraft: this.o.draftFocused?.() ?? false,
           chunks: [],
           samples: 0,
+          at: 0,
           secure: this.secureInput || m.target.field === "secure",
           hold: this.open(rule, chosen),
           end: null,
@@ -892,7 +917,8 @@ export class DictationSession {
         this.cur = c;
         c.stream = this.openStream(c);
         const early = this.early.chunks;
-        this.early = { chunks: [], samples: 0 };
+        c.at = this.early.at;
+        this.early = { chunks: [], samples: 0, at: 0 };
         this.set("listening");
         this.o.onCue?.("start");
         for (const chunk of early) this.take(c, chunk);
@@ -907,7 +933,9 @@ export class DictationSession {
         // The helper ends the app's `session.stop` as a tap: the log says why the app asked.
         const reason = c.stopping && m.reason === "tap" ? c.stopping : m.reason;
         // clock: the helper's last audio drains in real time.
-        c.end = { reason, timer: setTimeout(() => this.ended(c), AUDIO_DRAIN_MS) };
+        const timer = setTimeout(() => this.ended(c), AUDIO_DRAIN_MS);
+        c.end = { reason, samples: m.samples, timer };
+        if (complete(c)) this.ended(c);
         return;
       }
       case "inserted": {
@@ -1031,15 +1059,20 @@ export class DictationSession {
     if (!c) {
       // A session's first packet starts it again; a later one with none before it is the tail
       // of a session already transcribed.
-      if (p.fileSeconds === 0) this.early = { chunks: [], samples: 0 };
+      if (p.fileSeconds === 0) this.early = { chunks: [], samples: 0, at: 0 };
       else if (this.early.chunks.length === 0) return;
       this.early.chunks.push(p.samples);
       this.early.samples += p.samples.length;
+      this.early.at = endOf(p);
       return;
     }
+    c.at = endOf(p);
     this.take(c, p.samples);
-    // Audio read after the end: the pipe is still draining, so the quiet window starts again.
-    if (c.end) c.end.timer.refresh();
+    if (!c.end) return;
+    // Audio read after the end: the last of it ends the session now; before that the pipe is
+    // still draining, so the quiet window starts again.
+    if (complete(c)) this.ended(c);
+    else c.end.timer.refresh();
   }
 
   /**
@@ -1170,7 +1203,7 @@ export class DictationSession {
     const c = this.cur;
     this.cur = null;
     this.latest = null;
-    this.early = { chunks: [], samples: 0 };
+    this.early = { chunks: [], samples: 0, at: 0 };
     if (c?.end) clearTimeout(c.end.timer);
     c?.hold?.request.cancel();
     c?.stream?.cancel();

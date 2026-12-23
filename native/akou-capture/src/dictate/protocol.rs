@@ -18,7 +18,7 @@
 //! | `level` | `rms` (linear, 0 to 1), 20 per second while a session runs or `meter` is on |
 //! | `key` | `name`: `Escape`, `Enter` or `Shift+Enter` during a session and until its insert settles; the hotkey's name when it is pressed while a session is still transcribing; any key while `record_keys` is on |
 //! | `grant.lost` | `name` |
-//! | `session.ended` | `id`, `reason`: `release`, `tap`, `key` (Enter or Shift+Enter ended it), `cancel`, `silence`, `max`, `stop` |
+//! | `session.ended` | `id`, `reason`: `release`, `tap`, `key` (Enter or Shift+Enter ended it), `cancel`, `silence`, `max`, `stop`; `samples`: how many samples the session's packets carried in all (16 kHz), so the app knows when it has read them all |
 //! | `inserted` | `id`, `method` (`paste`, `type`, `clipboard`), `receipt_ms` (chord to the target's first read; 0 when nothing was pasted), and `reason` only when the helper chose clipboard-only for the user: `secure` (DC-N8) or `elevated` (a Windows admin window) |
 //! | `insert.failed` | `id`, `reason`: `focus-changed`, `not-editable`, `field-unknown` (DC-N9: the app opens the draft box; an insert into an unknown field that was refused, or a macOS paste into one the target never read before it settled), `no-receipt` (an editable field's target never read in 8 s), `clipboard-changed` (another writer took the clipboard before the target read), `no-v-key`, `no-inserter`, or the backend's error |
 //! | `edit` | `id`, `hunks: [{inserted, now, at}]`: each run of words the user changed in the field after the insert (`inserted` the words akou inserted there, `now` what the field holds there now, `at` the index of the hunk's first inserted word); empty when nothing changed (DC-L2) |
@@ -180,10 +180,16 @@ pub fn latched(id: &str) -> String {
     line("latched", vec![("id", Json::str(id))])
 }
 
-pub fn session_ended(id: &str, reason: &str) -> String {
+/// `samples`: how many the session's packets carried in all, at 16 kHz. They travel on stdout and
+/// this line on stderr, so the count tells the app when it has read them all.
+pub fn session_ended(id: &str, reason: &str, samples: u64) -> String {
     line(
         "session.ended",
-        vec![("id", Json::str(id)), ("reason", Json::str(reason))],
+        vec![
+            ("id", Json::str(id)),
+            ("reason", Json::str(reason)),
+            ("samples", Json::Int(samples as i64)),
+        ],
     )
 }
 
@@ -879,7 +885,7 @@ mod tests {
             Some("not-needed")
         );
         for (l, kind) in [
-            (session_ended("1", "release"), "session.ended"),
+            (session_ended("1", "release", 28_000), "session.ended"),
             (level(0.25), "level"),
             (key("Shift+Enter"), "key"),
             (mic(true), "mic"),
@@ -973,7 +979,7 @@ mod tests {
             mic(true),
         ];
         for reason in ["release", "tap", "key", "cancel", "silence", "max", "stop"] {
-            written.push(session_ended("1", reason));
+            written.push(session_ended("1", reason, 28_000));
         }
         written.extend([
             inserted("1", "paste", 12, None),

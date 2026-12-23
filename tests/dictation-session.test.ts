@@ -11,7 +11,7 @@ import type { KeyInput } from "../src/core/dictation/activation.ts";
 import type { Decoded } from "../src/main/asr/live-worker.ts";
 import { LiveAsr } from "../src/main/asr/live-worker.ts";
 import type { Packet } from "../src/main/capture/protocol.ts";
-import type { AppToHelper } from "../src/main/dictation/protocol.ts";
+import type { AppToHelper, EndReason } from "../src/main/dictation/protocol.ts";
 import { DictationService, type DictationServiceOptions } from "../src/main/dictation/service.ts";
 import {
   AUDIO_DRAIN_MS,
@@ -429,6 +429,121 @@ describe("the helper's stdout and stderr are two pipes", () => {
     s.onPacket(packet(320, 0.04));
     await until(() => got.length === 1, 2000, "the decode");
     expect(got).toEqual([960]);
+  });
+
+  /** Waits for the decode and says how long it took from `t0`, ms. */
+  const decodedIn = async (got: number[], t0: number): Promise<number> => {
+    await until(() => got.length === 1, 2000, "the decode");
+    return performance.now() - t0;
+  };
+  const started = (s: DictationSession, id = "1") =>
+    s.onMessage({ type: "session.started", id, target: TARGET, capture_ns: "0" });
+  const ended = (s: DictationSession, samples?: number, id = "1", reason: EndReason = "release") =>
+    s.onMessage({
+      type: "session.ended",
+      id,
+      reason,
+      ...(samples === undefined ? {} : { samples }),
+    });
+
+  test("a counted end read after the last packet is transcribed at once", () => {
+    const { s } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    s.onPacket(packet(320, 0.02));
+    ended(s, 640);
+    // No timer ran: the state moved on inside the call.
+    expect(s.state).toBe("transcribing");
+  });
+
+  test("a counted end read before the last packets waits for them, and no longer", async () => {
+    const { s, got } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    ended(s, 960);
+    expect(s.state).toBe("listening");
+    await wait(AUDIO_DRAIN_MS / 2);
+    s.onPacket(packet(320, 0.02));
+    expect(s.state).toBe("listening");
+    await wait(AUDIO_DRAIN_MS / 2);
+    s.onPacket(packet(320, 0.04));
+    expect(s.state).toBe("transcribing");
+    await until(() => got.length === 1, 2000, "the decode");
+    expect(got).toEqual([960]);
+  });
+
+  test("a counted end with a packet missing falls back to the quiet window and keeps the rest", async () => {
+    const { s, got } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    // The packet at 0.02 is lost; the last one still arrives.
+    const t0 = performance.now();
+    ended(s, 960);
+    s.onPacket(packet(320, 0.04));
+    expect(s.state).toBe("listening");
+    expect(await decodedIn(got, t0)).toBeGreaterThanOrEqual(AUDIO_DRAIN_MS - 5);
+    expect(got).toEqual([640]);
+  });
+
+  test("a stray packet of the last session never makes up the count of this one", async () => {
+    const { s, got } = session();
+    started(s, "2");
+    // 320 samples left from a session that lost a packet, then this session's own 640.
+    s.onPacket(packet(320, 1.5));
+    s.onPacket(packet(320, 0));
+    ended(s, 640, "2");
+    expect(s.state).toBe("listening");
+    s.onPacket(packet(320, 0.02));
+    expect(s.state).toBe("transcribing");
+    await until(() => got.length === 1, 2000, "the decode");
+    expect(got).toEqual([960]);
+  });
+
+  test("a counted session whose audio all came before its `session.started` ends at once", async () => {
+    const { s, got } = session();
+    s.onPacket(packet(320, 0));
+    s.onPacket(packet(320, 0.02));
+    started(s);
+    ended(s, 640);
+    expect(s.state).toBe("transcribing");
+    await until(() => got.length === 1, 2000, "the decode");
+    expect(got).toEqual([640]);
+  });
+
+  test("a counted end of zero samples ends at once, and the next session is its own", async () => {
+    const { s, got } = session();
+    started(s);
+    ended(s, 0);
+    expect(s.state).not.toBe("listening");
+    s.onPacket(packet(160, 0));
+    started(s, "2");
+    ended(s, 160, "2");
+    await until(() => got.includes(160), 2000, "the second decode");
+    expect(got.filter((n) => n > 0)).toEqual([160]);
+  });
+
+  test("a cancelled counted session waits for its audio, decodes nothing and keeps it all", async () => {
+    const { s, got, log } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    ended(s, 640, "1", "cancel");
+    expect(s.state).toBe("listening");
+    s.onPacket(packet(320, 0.02));
+    expect(s.state).toBe("idle");
+    await s.settled();
+    expect(got).toEqual([]);
+    expect(log.items()[0]).toMatchObject({ state: "cancelled", seconds: 0.04 });
+  });
+
+  test("an end with no count, from an older helper, waits the quiet window", async () => {
+    const { s, got } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    const t0 = performance.now();
+    ended(s);
+    expect(s.state).toBe("listening");
+    expect(await decodedIn(got, t0)).toBeGreaterThanOrEqual(AUDIO_DRAIN_MS - 5);
+    expect(got).toEqual([320]);
   });
 
   test("packets read before `session.started` are the session's first audio", async () => {

@@ -8,13 +8,13 @@
 {"type":"key","name":"Shift+Enter"}
 {"type":"hotkey","name":"fixLast","target":{"app":"Slack","name":"Slack","pid":7,"window":"w1","field":"editable"}}
 {"type":"mic","open":true}
-{"type":"session.ended","id":"1","reason":"release"}
-{"type":"session.ended","id":"1","reason":"tap"}
-{"type":"session.ended","id":"1","reason":"key"}
-{"type":"session.ended","id":"1","reason":"cancel"}
-{"type":"session.ended","id":"1","reason":"silence"}
-{"type":"session.ended","id":"1","reason":"max"}
-{"type":"session.ended","id":"1","reason":"stop"}
+{"type":"session.ended","id":"1","reason":"release","samples":28000}
+{"type":"session.ended","id":"1","reason":"tap","samples":28000}
+{"type":"session.ended","id":"1","reason":"key","samples":28000}
+{"type":"session.ended","id":"1","reason":"cancel","samples":28000}
+{"type":"session.ended","id":"1","reason":"silence","samples":28000}
+{"type":"session.ended","id":"1","reason":"max","samples":28000}
+{"type":"session.ended","id":"1","reason":"stop","samples":28000}
 {"type":"inserted","id":"1","method":"paste","receipt_ms":12}
 {"type":"insert.failed","id":"1","reason":"focus-changed"}
 {"type":"edit","id":"1","hunks":[{"inserted":"cooper netties","now":"Kubernetes","at":2}]}
