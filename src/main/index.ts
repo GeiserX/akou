@@ -785,8 +785,11 @@ export class AkouApp implements ApiApp {
   private readonly secretsUnread = new Set<StoredSecret>();
   /** Keys whose read at start is still running: whoever needs one waits for `secretsRead`. */
   private readonly secretsPending = new Set<StoredSecret>();
-  /** The stored keys' read at start, over once each is known, absent or refused. Never rejects. */
-  private readonly secretsRead: Promise<void>;
+  /**
+   * The stored keys' read at start, over once each is known, absent or refused, and the keys it
+   * found: a save that follows changes `secretValues`, not these. Never rejects.
+   */
+  private readonly secretsRead: Promise<ReadonlyMap<StoredSecret, string>>;
   private discovering = false;
   /** Harness discovery's run once started, for a caller that may wait for it. */
   private discoveryRun: Promise<void> | null = null;
@@ -846,14 +849,14 @@ export class AkouApp implements ApiApp {
   private bestRewarm: unknown = null;
   /** The live models loaded at start (`asr.warmAtStart`), once the entry point asked for it. */
   private startWarm: StartWarm | null = null;
-  private warmAsked = false;
-  /**
-   * Qwen's llama-server for the in-call upgrade when dictation keeps none warm, with the spec it
   /**
    * What `startWarm` loaded went for a final pass, so it loads again after the last one; `use`: a
    * call or a dictation had used it, so the idle time still counts for it.
    */
   private warmBack: { use: boolean } | null = null;
+  private warmAsked = false;
+  /**
+   * Qwen's llama-server for the in-call upgrade when dictation keeps none warm, with the spec it
    * was made from. It gives way to a final pass on Metal, and stops when its call ends.
    */
   private liveQwen: { server: LlamaServer; key: string } | null = null;
@@ -1026,13 +1029,15 @@ export class AkouApp implements ApiApp {
   provider(): Provider {
     if (this.o.provider) return this.o.provider;
     const s = this.cfg.settings;
-    const kind = s["provider.kind"];
-    if (
-      this.secretsPending.has("provider.apiKey") &&
-      (kind === "anthropic" || kind === "openai-compatible")
-    )
-      return this.providerOnceRead(kind, s);
-    return this.providerFor(s);
+    const kind = this.awaitsKey();
+    return kind ? this.providerOnceRead(kind, s) : this.providerFor(s);
+  }
+
+  /** The provider's kind while the key it needs is still being read; null for any other. */
+  private awaitsKey(): "anthropic" | "openai-compatible" | null {
+    const kind = this.cfg.settings["provider.kind"];
+    const uses = kind === "anthropic" || kind === "openai-compatible";
+    return uses && !this.o.provider && this.secretsPending.has("provider.apiKey") ? kind : null;
   }
 
   /** The provider while its key is still being read: it waits for the key, then answers as usual. */
@@ -1116,15 +1121,11 @@ export class AkouApp implements ApiApp {
   /** What `status` and `akou_ask`'s visibility read: `{state, id, harness?, detail | reason}`. */
   async providerStatus(): Promise<Record<string, unknown>> {
     // A Keychain that waits on a prompt must not hold `status`, which the window opens with.
-    if (this.secretsPending.has("provider.apiKey"))
-      await withDeadline(realClock, this.secretsRead, STATUS_KEY_WAIT_MS);
+    if (this.awaitsKey()) await withDeadline(realClock, this.secretsRead, STATUS_KEY_WAIT_MS);
+    const reading = this.awaitsKey();
+    if (reading)
+      return { state: "checking", id: reading, reason: "the key is being read from the Keychain" };
     const p = this.provider();
-    if (
-      this.secretsPending.has("provider.apiKey") &&
-      (p.id === "anthropic" || p.id === "openai-compatible") &&
-      !this.o.provider
-    )
-      return { state: "checking", id: p.id, reason: "the key is being read from the Keychain" };
     const a = await p.available();
     const harness = p instanceof HarnessProvider ? p.label() : undefined;
     const checking =
@@ -2276,8 +2277,8 @@ export class AkouApp implements ApiApp {
   }
 
   /** Once the stored keys are in the settings, or known to be absent or refused. */
-  keysRead(): Promise<void> {
-    return this.secretsRead;
+  async keysRead(): Promise<void> {
+    await this.secretsRead;
   }
 
   /** The save running now: the next one starts after it, so none writes a copy made before it. */
@@ -2420,8 +2421,8 @@ export class AkouApp implements ApiApp {
    * the app moved into the Keychain before is still read from there while the file has none, so
    * turning server mode on does not lose it. A store that cannot be read leaves no key.
    */
-  private async readSecrets(store: SecretStore | null): Promise<void> {
-    if (!store) return;
+  private async readSecrets(store: SecretStore | null): Promise<ReadonlyMap<StoredSecret, string>> {
+    if (!store) return this.secretValues;
     const cfg = this.cfg;
     for (const k of STORED_SECRETS) {
       const inFile = cfg.file[k];
@@ -2435,7 +2436,7 @@ export class AkouApp implements ApiApp {
       this.secretsPending.add(k);
     }
     this.cfg = this.withSecrets(cfg);
-    if (this.secretsPending.size === 0) return;
+    if (this.secretsPending.size === 0) return this.secretValues;
     await Promise.all(
       [...this.secretsPending].map(async (k) => {
         try {
@@ -2455,7 +2456,9 @@ export class AkouApp implements ApiApp {
     );
     this.secretsPending.clear();
     this.cfg = this.withSecrets(this.cfg);
+    const found = new Map(this.secretValues);
     for (const fn of this.statusWatchers) fn();
+    return found;
   }
 
   /**
@@ -3178,7 +3181,8 @@ export class AkouApp implements ApiApp {
   /**
    * Lets the live models go as a final pass starts, never under a call or a dictation: those keep
    * theirs, and one that starts during the pass loads what it needs. A warm-up still loading keeps
-   * them too (`LiveAsr.releaseNow`): its end asks again.
+   * them too (`LiveAsr.releaseNow`): its end asks again. `held`: `asr.warmAtStart` loaded some of
+   * them. Answers whether they were let go.
    */
   private makeRoom(held = this.startWarm?.holds() === true): boolean {
     const dictating = this.dictationSvc?.session()?.state;
@@ -3388,18 +3392,18 @@ export class AkouApp implements ApiApp {
    * the window and the tray are up. Dictation that keeps its own streaming model warm keeps it: a
    * model set holds one, so the call's would push dictation's out. It runs on the Worker after
    * dictation's warm-up, so nothing loads twice, and a call that starts meanwhile waits for it.
+   * While a final pass needs the room (`roomFor`) it loads nothing: the pass's end asks again, and
+   * the memory is read then, not beside the pass.
    */
   warmAtStart(): void {
     this.warmAsked = true;
     const asr = this.asr;
-   * While a final pass needs the room (`roomFor`) it loads nothing: the pass's end asks again, and
-   * the memory is read then, not beside the pass.
     if (!asr || this.runMode !== "app" || this.quitting || this.startWarm) return;
+    if (this.roomFor.size > 0) return;
     this.startWarm = new StartWarm({
       setting: () => this.cfg.settings["asr.warmAtStart"] as WarmSetting,
       available: this.o.availableMemory ?? (() => availableMemory()),
       load: async (recognizer) => {
-    if (this.roomFor.size > 0) return;
         const s = this.cfg.settings;
         const dictationStream = s["dictation.enabled"] && !sendsClip(s["dictation.engine"]);
         const choice = dictationStream ? null : chooseLiveSetup(this.liveContext()).choice;
@@ -3657,7 +3661,14 @@ export class AkouApp implements ApiApp {
         // until its last piece is back. The settings are the ones at the release, even when the
         // recording waits behind another while a save changes them.
         const at = { ...this.cfg.settings };
-        const run = this.cloudClips.then(() => this.cloudClip(samples, o, at));
+        // A key still being read at the release is the one that read finds, not one saved since.
+        const key =
+          at["asr.cloud.route"] === "api" && this.secretsPending.has("asr.cloud.apiKey")
+            ? this.secretsRead.then((found) => found.get("asr.cloud.apiKey") ?? "")
+            : null;
+        const run = this.cloudClips.then(async () =>
+          this.cloudClip(samples, o, key ? { ...at, "asr.cloud.apiKey": await key } : at),
+        );
         this.cloudClips = run.catch(() => {});
         return run;
       },
@@ -3668,13 +3679,8 @@ export class AkouApp implements ApiApp {
   private async cloudClip(
     samples: Float32Array,
     o: Parameters<DictationEngine["decode"]>[1],
-    at: LoadedConfig["settings"],
+    s: LoadedConfig["settings"],
   ): Promise<Awaited<ReturnType<DictationEngine["decode"]>>> {
-    let s = at;
-    if (this.secretsPending.has("asr.cloud.apiKey") && s["asr.cloud.route"] === "api") {
-      await this.secretsRead;
-      s = { ...s, "asr.cloud.apiKey": this.secretValues.get("asr.cloud.apiKey") ?? "" };
-    }
     const ctx = this.cloudContext();
     const codex = await this.cloudCodexFound(s);
     const spec = cloudSpec(s, { ...ctx, codex, version: this.version });
@@ -4742,7 +4748,7 @@ export class AkouApp implements ApiApp {
         // Only a cloud job needs a stored key; undefined, and no wait, once it is read.
         ready: (recognizer) =>
           recognizer === CLOUD_ENGINE && this.secretsPending.has("asr.cloud.apiKey")
-            ? this.secretsRead
+            ? this.keysRead()
             : undefined,
         diarizer: () => this.runningDiarizer(),
         secrets: (id) => {
