@@ -732,10 +732,10 @@ impl Dictate {
                     out.packet(bytes);
                 }
                 MicEvent::Level(rms) => out.line(p::level(rms)),
-                MicEvent::Ended { reason } => {
+                MicEvent::Ended { reason, samples } => {
                     self.media_resume();
                     if let Some((id, cap)) = self.live.take() {
-                        out.line(p::session_ended(&id, reason));
+                        out.line(p::session_ended(&id, reason, samples));
                         self.last = Some((id, cap));
                     }
                 }
@@ -888,6 +888,10 @@ mod tests {
         assert_eq!(frames, (2250 - 500) * 16, "ring + hold + post-roll");
         assert!(packets.iter().all(|p| p.ch == Ch::Mic));
         assert_eq!(packets[0].file_seconds, 0.0);
+        assert!(
+            ended.contains(&format!(r#""samples":{frames}"#)),
+            "the end counts every sample its packets carried: {ended}"
+        );
 
         // Enter before the insert settles is swallowed (DC-A4); the paste is posted to Slack,
         // and Enter stays swallowed until the target read the clipboard.

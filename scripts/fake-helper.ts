@@ -617,8 +617,8 @@ async function runDictate(): Promise<void> {
       } else if (open) {
         // A cancel or a stop ends at once; anything else runs the post-roll.
         const cut = o.reason === "cancel" || o.reason === "stop";
-        sessionAudio(open.at, cut ? clock - POST_ROLL_MS : clock);
-        say({ type: "session.ended", id: open.id, reason: o.reason });
+        const samples = sessionAudio(open.at, cut ? clock - POST_ROLL_MS : clock);
+        say({ type: "session.ended", id: open.id, reason: o.reason, samples });
         open = null;
       }
     }

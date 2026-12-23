@@ -34,11 +34,18 @@ test("every line the Rust helper writes is a trusted message, never log text", (
   expect(reasons).toEqual([...END_REASONS]);
 });
 
+test("an older helper's `session.ended`, with no count, is still trusted", () => {
+  expect(parseHelperLine('{"type":"session.ended","id":"1","reason":"release"}').kind).toBe("msg");
+});
+
 test("positive control: a line in the old dialect is only log text", () => {
   for (const line of [
     '{"type":"ready","protocol":"akou-dictate/1","version":"1","backend":"x","swallow_keys":true,"grants":{"mic":true,"accessibility":true}}',
     '{"type":"bound","hotkey":"RightCommand"}',
     '{"type":"session.ended","id":"1","reason":"interrupt"}',
+    // A count that is no count is not trusted.
+    '{"type":"session.ended","id":"1","reason":"release","samples":-1}',
+    '{"type":"session.ended","id":"1","reason":"release","samples":1.5}',
     // A press whose frame has no area, or one that is not a yes or no, is not trusted (DC-O1).
     '{"type":"press","on":true,"frame":{"x":0,"y":0,"width":0,"height":10}}',
     '{"type":"press","on":"yes"}',

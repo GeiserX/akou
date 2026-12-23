@@ -64,8 +64,10 @@ pub enum MicEvent {
         samples: Vec<f32>,
     },
     Level(f64),
+    /// `samples`: how many this session's `Audio` events carried in all.
     Ended {
         reason: &'static str,
+        samples: u64,
     },
     /// The session ended before any audio arrived: it never started, so nothing is reported.
     Vanished,
@@ -298,8 +300,8 @@ impl Mic {
     }
 
     fn finish(&mut self, t_ns: u64, reason: &'static str, out: &mut Vec<MicEvent>) {
-        self.session = None;
-        out.push(MicEvent::Ended { reason });
+        let samples = self.session.take().map_or(0, |s| s.sent);
+        out.push(MicEvent::Ended { reason, samples });
         if self.hold_from.is_none() {
             self.idle(t_ns, out);
         }
@@ -605,7 +607,13 @@ mod tests {
         w.run(1000, 1500);
         assert_eq!(w.word_frames(), 200 * 16);
         assert_eq!(
-            w.when(|e| matches!(e, MicEvent::Ended { reason: "release" })),
+            w.when(|e| matches!(
+                e,
+                MicEvent::Ended {
+                    reason: "release",
+                    ..
+                }
+            )),
             vec![1240]
         );
         let last = w.audio().last().unwrap().0;
@@ -621,7 +629,13 @@ mod tests {
         c.run(500, 800);
         c.act(800, |m, out| m.end(800 * MS, "cancel", out));
         assert_eq!(
-            c.when(|e| matches!(e, MicEvent::Ended { reason: "cancel" })),
+            c.when(|e| matches!(
+                e,
+                MicEvent::Ended {
+                    reason: "cancel",
+                    ..
+                }
+            )),
             vec![800]
         );
     }

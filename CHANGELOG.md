@@ -2,6 +2,11 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Dictation
+- **Dictated text arrives about a tenth of a second sooner.** After you let go of the key, akou used to wait 100 ms in case more audio was still on its way. The recorder now says how much audio it sent, so akou starts writing as soon as the last of it is in. If some audio goes missing, the old wait still applies, so no last word is cut.
+
 ## 1.8.3 — optional cloud transcription and dictation
 
 You can now transcribe files and dictate with a cloud model when you opt in. The new `cloud` preset uses `gpt-6.3-astra` through your own Codex sign-in by default, or an OpenAI-compatible API key. The Codex sign-in route works only in the desktop app, while server mode requires an API key. You can enable or disable tone notes per job with `--annotate` or `--plain`, use cloud dictation, and check status in Settings → Cloud transcription. If the cloud route is unavailable, akou falls back to local transcription by default. This release also fixes idle note timing and updates dependencies.
