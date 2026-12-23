@@ -407,7 +407,15 @@ jobs:
   # cache is restored here (docs/CI-CD.md CI-16).
   app-linux:
     needs: version
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -439,27 +447,30 @@ jobs:
           ls -l dist/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-linux-x64
+          name: release-linux-${{ matrix.arch }}
           path: |
             dist/release/*.deb
             dist/release/*.rpm
           if-no-files-found: error
           retention-days: 14
       # As in the `app` job, recorded and not enforced: `linux-distros` below is what must pass.
+      # On x64 only, the system the two gates name.
       - name: G2, recognition in a Worker of the packaged app (ROADMAP; recorded, not enforced)
+        if: matrix.arch == 'x64'
         continue-on-error: true
         timeout-minutes: 15
         run: bun scripts/gates/g2-worker.ts --models eval-models --out gate-g2-Linux.json
       # G1 runs on an X display (Xvfb with Openbox) and a session bus with a StatusNotifierWatcher:
       # the tray item and the hotkey, which `linux-distros` does not press.
       - name: G1, the shell of the packaged app (ROADMAP; recorded, not enforced)
+        if: matrix.arch == 'x64'
         continue-on-error: true
         timeout-minutes: 10
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
             bun scripts/gates/g1-shell.ts --models eval-models --out gate-g1-Linux.json --shots gate-g1-shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.arch == 'x64'
         with:
           name: gates-Linux
           path: |
@@ -481,17 +492,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: ubuntu:24.04
-            package: deb
-          - image: ubuntu:26.04
-            package: deb
-          - image: debian:13
-            package: deb
-          - image: fedora:45
-            package: rpm
-    runs-on: ubuntu-24.04
+          - { arch: x64, image: "ubuntu:24.04", package: deb }
+          - { arch: x64, image: "ubuntu:26.04", package: deb }
+          - { arch: x64, image: "debian:13", package: deb }
+          - { arch: x64, image: "fedora:45", package: rpm }
+          # The oldest C library akou supports, and the other package format.
+          - { arch: arm64, image: "ubuntu:24.04", package: deb }
+          - { arch: arm64, image: "fedora:45", package: rpm }
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     env:
+      ARCH: ${{ matrix.arch }}
       IMAGE: ${{ matrix.image }}
       PACKAGE: ${{ matrix.package }}
     steps:
@@ -505,26 +516,31 @@ jobs:
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-linux-x64
+          name: release-linux-${{ matrix.arch }}
           path: packages
       # The release waits for this job, so it restores no cache either: the models are downloaded
       # and checked against their pins.
       - name: the models a call uses, and the smoke clip
         run: |
-          bun scripts/linux/models.ts "$RUNNER_TEMP/models"
+          # Files already there and right are kept, so another try after a bad answer goes on.
+          for try in 1 2 3 4; do
+            if bun scripts/linux/models.ts "$RUNNER_TEMP/models"; then break; fi
+            [ "$try" -lt 4 ] || exit 1
+            sleep $((try * 20))
+          done
           chmod -R a+rwX "$RUNNER_TEMP/models"
       # From mirror.gcr.io, as every image here (docs/CI-CD.md CI-30).
       - name: install, record and quit on ${{ matrix.image }}
         run: |
           mkdir -p results
-          docker run --rm --shm-size=1g -e AKOU_MODELS_DIR=/models \
+          docker run --rm --init --shm-size=1g -e AKOU_MODELS_DIR=/models \
             -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/models:/models" -v "$PWD/results:/results" \
             "mirror.gcr.io/library/$IMAGE" bash -c "/repo/scripts/linux/check.sh /repo/packages/akou-*.$PACKAGE /results"
       - name: the times and the memory, in the summary
         if: always()
         run: |
           {
-            echo "### $IMAGE"
+            echo "### $IMAGE, $ARCH"
             for f in results/*.json; do
               [ -e "$f" ] || continue
               echo
@@ -537,7 +553,7 @@ jobs:
       - name: the artifact's name
         if: always()
         id: name
-        run: echo "name=linux-check-${IMAGE/:/-}" >> "$GITHUB_OUTPUT"
+        run: echo "name=linux-check-${IMAGE/:/-}-$ARCH" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

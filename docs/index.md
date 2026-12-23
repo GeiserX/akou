@@ -107,7 +107,7 @@ flowchart LR
     OUT --> KB[Your vault, repo or wiki]
 ```
 
-- The app runs on Macs with Apple silicon and macOS 14.4 or later, and on x64 Linux: Ubuntu 24.04 or newer, Debian 13 and Fedora ([what was tested](getting-started.md#linux)). The `akou` command line also runs alone, on arm64 Linux and on Windows too, where it manages models and settings and drives a remote akou, but cannot record.
+- The app runs on Macs with Apple silicon and macOS 14.4 or later, and on x64 and arm64 Linux: Ubuntu 24.04 or newer, Debian 13 and Fedora ([what was tested](getting-started.md#linux)). The `akou` command line also runs alone, on Windows too, where it manages models and settings and drives a remote akou, but cannot record.
 - The speech models are one download of about 3.0 to 3.7 GB, by what the Mac runs, into Application Support, each file checked against a pinned SHA-256.
 - The final pass runs in its own worker and frees its memory when it ends; a long call does not leave the app large.
 - The server image is `drumsergio/akou`, on linux/amd64 and linux/arm64, with `-vulkan` and `-cuda` variants. There is no `latest` tag.

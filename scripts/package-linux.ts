@@ -59,6 +59,7 @@ export const LEFT_OUT = [
 /** Each architecture's name in a Debian and an RPM package. */
 export const ARCHES: Readonly<Record<string, { deb: string; rpm: string }>> = {
   x64: { deb: "amd64", rpm: "x86_64" },
+  arm64: { deb: "arm64", rpm: "aarch64" },
 };
 
 /**
@@ -90,9 +91,12 @@ export const RPM_RECOMMENDS = [
   "xdg-utils",
 ] as const;
 
-/** `1.9.0-rc.1` as both package managers order it: before `1.9.0`. */
+/**
+ * `1.9.0-rc.1` as both package managers order it: `1.9.0~rc.1`, before `1.9.0`. Any later hyphen
+ * becomes a dot, since a hyphen starts the revision in a Debian version and is refused in an RPM one.
+ */
 export function packageVersion(version: string): string {
-  return version.replace("-", "~");
+  return version.replace("-", "~").replaceAll("-", ".");
 }
 
 export function debName(version: string): string {

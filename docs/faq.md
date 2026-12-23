@@ -12,7 +12,7 @@ The questions people ask first. Each answer points at the page with the detail.
 
 ??? question "Does it work on Windows or Linux?"
 
-    On Linux, yes, from the first release after 1.8.3: a `.deb` for Ubuntu 24.04 or newer and Debian 13, and an `.rpm` for Fedora, on x64. It has been tested in containers of those systems, not yet on a real desktop. There is no Windows app yet: the Windows download is the `akou` command line alone, which manages models and settings and drives a remote akou, but cannot record. The transcription server runs on Linux in Docker. See [Getting started on Linux](getting-started.md#linux) and [Server mode](server.md).
+    On Linux, yes, from the first release after 1.8.3: a `.deb` for Ubuntu 24.04 or newer and Debian 13, and an `.rpm` for Fedora, each for x64 and arm64. It has been tested in containers of those systems, not yet on a real desktop. There is no Windows app yet: the Windows download is the `akou` command line alone, which manages models and settings and drives a remote akou, but cannot record. The transcription server runs on Linux in Docker. See [Getting started on Linux](getting-started.md#linux) and [Server mode](server.md).
 
 ??? question "Is the app signed?"
 

@@ -7,7 +7,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final pass, as on a Mac. It has been tested in containers of those systems, not yet on a real desktop.
 
 ### Linux
-- **A `.deb` and an `.rpm` for x64.** Both have the app, the menu entry and the `akou` command. The package manager installs what the app needs. Before a release goes out, both packages are installed in clean Ubuntu 24.04, Ubuntu 26.04, Debian 13 and Fedora containers, where they record a call, transcribe it and quit ([getting started](docs/getting-started.md#linux)).
+- **A `.deb` and an `.rpm`, each for x64 and arm64.** Both have the app, the menu entry and the `akou` command. The package manager installs what the app needs. Before a release goes out, the `.deb` is installed in clean Ubuntu 24.04, Ubuntu 26.04 and Debian 13 containers and the `.rpm` in a Fedora one. In each, akou records a call, transcribes it and quits. The arm64 files are tried in Ubuntu 24.04 and Fedora ([getting started](docs/getting-started.md#linux)).
 - **`akou start` and `akou open` start the installed app** when it is closed, as on macOS.
 - **akou no longer shows a hotkey that cannot work.** On Wayland an app cannot listen for a shortcut the way akou does. Settings now says so, and gives a command for a keyboard shortcut of your desktop. `akou status --json` has the reason in `hotkeyBlocked`.
 - **Quit akou in Settings.** GNOME shows no tray icon by default, so the window can now quit akou. **New versions**, beside it, opens the latest release. The Linux app does not update itself.
