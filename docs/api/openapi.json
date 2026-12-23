@@ -674,14 +674,18 @@
         "tags": [
           "app"
         ],
-        "description": "Quit akou cleanly, after the answer is sent. A live call is stopped first.",
+        "description": "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`.",
         "requestBody": {
           "required": false,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "live": {
+                    "type": "string"
+                  }
+                },
                 "additionalProperties": false
               }
             }
@@ -699,13 +703,16 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/400.bad_json.unknown_field"
+            "$ref": "#/components/responses/400.bad_field.bad_json.unknown_field"
           },
           "401": {
             "$ref": "#/components/responses/401.unauthorized"
           },
           "403": {
             "$ref": "#/components/responses/403.bad_host.browser_request.forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/409.live_call"
           },
           "413": {
             "$ref": "#/components/responses/413.body_too_large"
@@ -10480,6 +10487,29 @@
                         "log_closed",
                         "term_exists",
                         "vocab_file_invalid"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "409.live_call": {
+        "description": "Conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "live_call"
                       ]
                     }
                   }

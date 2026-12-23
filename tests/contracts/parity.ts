@@ -517,7 +517,7 @@ export const PARITY: readonly Row[] = [
       { file: "src/main/window/shell.ts", has: 'label: "Quit akou", action: "quit"' },
       // With no tray (GNOME), the page has it too (DK-T6).
       { file: "src/ui/settings-page.ts", has: 'link("settings-quit", "Quit akou"' },
-      { file: "src/ui/app.ts", has: 'request("POST", "/quit")' },
+      { file: "src/ui/app.ts", has: '"POST", "/quit"' },
     ],
   },
   {

@@ -329,7 +329,9 @@ describe("the desktop shell over a fake NativeUi", () => {
       expect([...f.shortcuts.keys()]).toEqual(wayland ? [] : ["Control+Shift+F9"]);
       expect(shell.registeredHotkey()).toBe(wayland ? null : "Control+Shift+F9");
       expect(shell.hotkeyBlocked()).toBe(wayland ? "wayland" : null);
-      expect(lines.some((l) => l.includes('sh -c "akou stop || akou start"'))).toBe(wayland);
+      expect(lines.some((l) => l.includes('sh -c "unset AKOU_URL; akou stop || akou start"'))).toBe(
+        wayland,
+      );
       await shell.close();
     }
   });
