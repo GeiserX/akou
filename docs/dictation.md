@@ -1,6 +1,6 @@
 # Dictation
 
-Hold a key, speak, let go, and akou types what you said where your cursor is, in whatever app has the keyboard. It runs on the same speech models as calls, on your Mac. Dictation ships in the macOS app only today.
+Hold a key, speak, let go, and akou types what you said where your cursor is, in whatever app has the keyboard. It runs on the same speech models as calls, on your Mac. Dictation is supported in the macOS app only today; it has not been tested in the Linux app.
 
 ![The Dictation page: the key to hold and how it works, the keys while listening, the languages and the microphone](images/screenshots/dictation.png)
 

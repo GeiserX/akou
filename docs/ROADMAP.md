@@ -104,9 +104,9 @@ Exit criteria:
 
 ## M4: Linux and sharing v1 (2 to 3 weeks)
 
-In: the capture helper for Linux (PipeWire default source and sink monitor, PulseAudio fallback, logind inhibitor), AppImage, `.deb`, the CLI-only tarball (`bun build --compile` on Bun 1.4.2 or newer, with an ad-hoc `codesign` and `codesign --verify --strict` step), the systemd user unit, the `local-link` share transport with the visible pill and audit events, Wayland hotkey through the portal where available.
+In: the capture helper for Linux (PipeWire default source and sink monitor, PulseAudio fallback, logind inhibitor), the app as a `.deb` and an `.rpm`, the CLI-only tarball (`bun build --compile` on Bun 1.4.2 or newer, with an ad-hoc `codesign` and `codesign --verify --strict` step), the systemd user unit, the `local-link` share transport with the visible pill and audit events, Wayland hotkey through the portal where available.
 
-Status on main: the Linux capture helper (over the PulseAudio protocol, which PipeWire and PulseAudio both serve), the CLI-only binary in the release and the `local-link` share link with its pill are built. AppImage, `.deb` and the systemd user unit are not.
+Status on main: the Linux capture helper (over the PulseAudio protocol, which PipeWire and PulseAudio both serve), the CLI-only binary in the release, the `local-link` share link with its pill, and the x64 app as a `.deb` and an `.rpm` are built. The packages replace the planned AppImage ([DESIGN](DESIGN.md) section 9). They have run only in containers, never on a real desktop. The systemd user unit, the Wayland hotkey through the portal and an arm64 app are not built. On Wayland, a desktop shortcut that runs the `akou` command does the hotkey's work.
 
 Exit criteria:
 
@@ -114,7 +114,8 @@ Exit criteria:
 - [ ] A headless Ubuntu 24.04 server: `akou start` from the tarball records, `akou context` answers, no WebKitGTK installed.
 - [ ] Share link over a tailnet address shows the live transcript in a browser with a 2 s delay or less; `akou share off` invalidates the token immediately; the pill is visible the whole time.
 - [ ] Share never binds `0.0.0.0` unless typed; LAN bind shows the warning.
-- [ ] AppImage runs on Ubuntu 24.04 and Fedora 42.
+- [ ] `linux-distros` CI job: the packages install, record, transcribe and quit in clean containers of Ubuntu 24.04, Ubuntu 26.04, Debian 13 and Fedora 45 (CI-31).
+- [ ] The packages on a real desktop: GNOME and KDE on Wayland, a real microphone, speakers and a real call.
 
 ## Later, on demand
 

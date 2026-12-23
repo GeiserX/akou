@@ -51,7 +51,7 @@ The workflow checks the tag equals every version string and that `ci-ok` passed 
 
 ## After the workflow
 
-1. The release page lists the DMG, the zip, four CLI archives, the update manifest and bundle (`stable-macos-arm64-*`) and `SHA256SUMS`, and its notes start with the version's changelog section, then the signed-and-notarized note. From a downloaded asset, `gh attestation verify <file> -R GeiserX/akou` passes (CI-21).
+1. The release page lists the DMG, the zip, the Linux `.deb` and `.rpm`, four CLI archives, the update manifest and bundle (`stable-macos-arm64-*`) and `SHA256SUMS`, and its notes start with the version's changelog section, then the signed-and-notarized note. From a downloaded asset, `gh attestation verify <file> -R GeiserX/akou` passes (CI-21).
    `Casks/akou.rb` in https://github.com/GeiserX/homebrew-akou says this version (CI-25).
    The `update-feed` release holds the same manifest and bundle: the release job replaced them and fetched the manifest back as the app does (CI-23).
 2. On a test Mac (never the build machine), from the downloaded DMG:
@@ -75,8 +75,8 @@ The workflow checks the tag equals every version string and that `ci-ok` passed 
    - In a dark and a light appearance, look at the indicator while recording, muted (Unmute), paused, and past 10:00: the window ends at the pill's rounded edge, with no darker rectangle or edge to its right or around its corners, Stop is never cut off, and Stop stays where it is when Mute becomes Unmute (DK-F1).
    - With the window closed, `akou start -t "Check title"` shows one "Recording started" notification, "Started from the command line", and the title appears nowhere in it (DK-N1, DK-N4).
 3. `akou-cli-<version>-darwin-arm64`: `akou --version`, `akou doctor`, `akou start` against the installed app.
-4. On Ubuntu 24.04 with the GNOME AppIndicator extension, once a Linux app build exists: the tray icon shows (DK-T1).
-5. Once Windows and Linux app builds exist, at 150 % display scaling (Windows 11; GNOME on Wayland, and X11 with scaling): during a recording the floating indicator ends at the pill's rounded edge, Stop is not cut off, and no dark rectangle shows around it (DK-F1). The window library sizes Windows windows in DIPs, which match the page's CSS pixels; on Linux the GTK path sizes in logical pixels, and whether WebKitGTK's CSS pixels match them under fractional scaling is not settled.
+4. On a real Linux desktop (Ubuntu 24.04 or newer, GNOME on Wayland), which CI does not cover (CI-31): open the `.deb` from the file manager and install it; akou is in the applications menu with its icon; a call through a real microphone and speakers has both sides; the shortcut from Settings starts and stops a recording while another app is in front; the tray icon shows with the AppIndicator extension (DK-T1), and with it off **Quit akou** in Settings quits.
+5. On Linux, and on Windows once its app ships, at 150 % display scaling (Windows 11; GNOME on Wayland, and X11 with scaling): during a recording the floating indicator ends at the pill's rounded edge, Stop is not cut off, and no dark rectangle shows around it (DK-F1). The window library sizes Windows windows in DIPs, which match the page's CSS pixels; on Linux the GTK path sizes in logical pixels, and whether WebKitGTK's CSS pixels match them under fractional scaling is not settled.
 
 ## Signing
 
