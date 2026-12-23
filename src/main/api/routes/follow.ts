@@ -250,6 +250,8 @@ export async function openFollow(
     }));
     const partial = JSON.stringify(lines);
     if (partial !== lastPartial) {
+      // Too soon after the last one, on either timer: it goes out once the time is up.
+      if (performance.now() - pushedAt < PUSH_MIN_MS) return pushSoon();
       lastPartial = partial;
       pushedAt = performance.now();
       sink.partial(lines);
