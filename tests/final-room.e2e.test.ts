@@ -34,10 +34,14 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-type Step = "release" | "refused" | "warm" | "final.started" | "final.done" | "final.failed";
+/** `start` is the load `asr.warmAtStart` `on` asks for: Parakeet, and no streaming model. */
+type Step =
+  "release" | "refused" | "warm" | "start" | "final.started" | "final.done" | "final.failed";
 
 /** What the newest app was asked, in order; `room` starts a list of its own. */
 let asked: Step[] = [];
+/** Whether each `start` counts as a use, so that the idle time lets it go. */
+let uses: boolean[] = [];
 const letGo = LiveAsr.prototype.releaseNow;
 const loadAhead = LiveAsr.prototype.warmDictation;
 const spies = [
@@ -47,7 +51,9 @@ const spies = [
     return ok;
   }),
   spyOn(LiveAsr.prototype, "warmDictation").mockImplementation(function (this: LiveAsr, ...a) {
-    asked.push("warm");
+    const start = a[1] === true && a[0] === null;
+    asked.push(start ? "start" : "warm");
+    if (start) uses.push(a[2] !== false);
     return loadAhead.apply(this, a);
   }),
 ];
@@ -88,6 +94,7 @@ async function room(o: {
   const wav = speechWav(files.dir);
   const steps: Step[] = [];
   asked = steps;
+  uses = [];
   const home = o.home ?? files.dir;
   const r = await appRig({
     home,
@@ -323,6 +330,55 @@ describe("a warm-up still loading", () => {
     expect(during).toContain("refused");
     expect(during.at(-1)).toBe("release");
     expect(count(after.steps, "release")).toBe(1);
+  });
+});
+
+describe("the models asr.warmAtStart loads", () => {
+  const on = { "asr.warmAtStart": "on" };
+  const parakeet = (x: Room) => x.r.app.asr?.loads["fake-parakeet"] ?? 0;
+
+  test("asked for during a pass, they load once it is over, with the memory read then", async () => {
+    const x = await room({ gb: 16, settings: on });
+    await call(x);
+    await reach(x.steps, "release");
+    x.r.app.warmAtStart();
+    await reach(x.steps, "start");
+    expect(x.steps).toEqual(["final.started", "release", "final.done", "warm", "start"]);
+    await until(() => parakeet(x) === 1, 10_000, "Parakeet");
+    // Nothing used them: the idle time leaves them alone, as at any other start.
+    expect(uses).toEqual([false]);
+  });
+
+  test("still loading as a pass starts, they go once loaded and load again after it", async () => {
+    const x = await room({ gb: 16, settings: on, loadMs: 1000 });
+    const id = await call(x);
+    await reach(x.steps, "warm");
+    await warmed(x.r);
+    x.steps.length = 0;
+    x.r.app.warmAtStart();
+    expect((await x.r.api("POST", `/calls/${id}/finalize`, { force: true })).status).toBe(202);
+    await reach(x.steps, "start", 2);
+    expect(x.steps.filter((s) => s !== "final.started")).toEqual([
+      "start",
+      "refused",
+      "release",
+      "final.done",
+      "warm",
+      "start",
+    ]);
+    await until(() => parakeet(x) === 2, 10_000, "Parakeet again");
+  });
+
+  test("loaded before a call, they go for its pass and load again after it, as models in use", async () => {
+    const x = await room({ gb: 16, settings: on });
+    x.r.app.warmAtStart();
+    await until(() => parakeet(x) === 1, 10_000, "Parakeet");
+    await call(x);
+    await reach(x.steps, "start");
+    expect(x.steps).toEqual(["final.started", "release", "final.done", "warm", "start"]);
+    await until(() => parakeet(x) === 2, 10_000, "Parakeet again");
+    // The call used them, so `asr.modelIdleMinutes` lets them go.
+    expect(uses).toEqual([false, true]);
   });
 });
 
