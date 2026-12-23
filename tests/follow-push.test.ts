@@ -175,6 +175,24 @@ describe("the line being spoken", () => {
     stop();
   });
 
+  test("two pushes are never closer than the least time, whichever timer sends them", async () => {
+    const c = liveCall();
+    const r = recorder();
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    // Long enough for several of the slow ticks to fall right after a push.
+    for (let i = 0; i < 1000; i++) {
+      c.say(`w${i}`);
+      await Bun.sleep(2);
+    }
+    await until(() => words(r.of("partial").at(-1) ?? { data: [] }) === "w999", 2000, "the last");
+    stop();
+    const at = r.of("partial").map((p) => p.at);
+    const gaps = at.slice(1).map((t, i) => t - (at[i] as number));
+    expect(gaps.length).toBeGreaterThan(20);
+    // The sink notes its time just after the push took its own.
+    expect(Math.min(...gaps)).toBeGreaterThan(PUSH_MIN_MS - 1);
+  }, 15_000);
+
   test("a closed line takes its words off the screen at once", async () => {
     const c = liveCall();
     const r = recorder();
