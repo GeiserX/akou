@@ -14,6 +14,7 @@ akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debia
 
 ### Memory and start-up
 - **A call no longer loads a speech model it does not use.** A call whose live words come from Nemotron, reviewed by Qwen or with beam search on, loaded Parakeet as well, about 2 GB, only to list your vocabulary. It now loads Parakeet only when it decodes on it.
+- **The live speaker labels give their memory back when the call ends.** Their helper process used to stay for as long as akou kept its speech models, five minutes by default.
 
 ## 1.8.3 — optional cloud transcription and dictation
 

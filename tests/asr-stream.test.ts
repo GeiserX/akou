@@ -251,6 +251,44 @@ describe("labels from the stream", () => {
   });
 });
 
+describe("the diarizer's helper goes with its call", () => {
+  test("[T2.48] a part's end keeps it; the call's end closes it once its last labels are out", async () => {
+    // A slow step, so the last line's label is still owed when the call ends.
+    const { p, out, segs, models } = pipeline({ ...NEMO, streamStep: 4, streamLookahead: 0.5 });
+    feed(p, 1, "call", concat(silence(0.3), says(1)));
+    await p.endPart(1);
+    // Positive control: the call goes on, so the next part continues the same stream.
+    expect(models.streams.map((s) => s.closed)).toEqual([false]);
+    feed(p, 2, "call", concat(silence(0.3), says(5)));
+    const labels = () => out.filter((x) => x.type === "label").length;
+    expect(labels()).toBe(1);
+    expect(models.streams[0]?.closed).toBe(false);
+    await p.flush();
+    expect(labels()).toBe(2);
+    expect(segs().map((s) => s.spk)).toEqual(["c1", "c2"]);
+    expect(models.streams.map((s) => s.closed)).toEqual([true]);
+  });
+
+  test("a call that starts after another ended runs a stream of its own, numbered afresh", async () => {
+    const { p, segs, models } = pipeline();
+    feed(p, 1, "call", concat(silence(0.3), says(1), says(5)));
+    await p.flush();
+    await p.beginCall({ centroids: [], ids: [] });
+    feed(p, 1, "call", concat(silence(0.3), says(5)));
+    await p.flush();
+    expect(segs().map((s) => s.spk)).toEqual(["c1", "c2", "c1"]);
+    expect(models.streams.map((s) => s.closed)).toEqual([true, true]);
+  });
+
+  test("a helper that never answers is closed at the call's end too, its line left c?", async () => {
+    const { p, segs, models } = pipeline({ ...NEMO, streamStuck: true });
+    feed(p, 1, "call", concat(silence(0.3), says(1)));
+    await p.flush();
+    expect(segs().map((s) => s.spk)).toEqual(["c?"]);
+    expect(models.streams.map((s) => s.closed)).toEqual([true]);
+  }, 20_000);
+});
+
 describe("a diarizer that fails costs labels, never lines", () => {
   test("a diarizer that dies is restarted at most three times; every line still lands", async () => {
     const { p, segs, out, models } = pipeline({ ...NEMO, streamDiesAfter: 2 });

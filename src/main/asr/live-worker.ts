@@ -1009,15 +1009,25 @@ export class LivePipeline {
     for (const c of this.speakers.centroids(this.now(), true)) this.emit(c);
   }
 
-  /** Closes what is open on every channel (the call is ending) and labels what is waiting. */
+  /**
+   * Closes what is open on every channel (the call is ending) and labels what is waiting. The
+   * stream diarizer then goes: its helper holds about 1 GB, the next call starts a stream of its
+   * own anyway, and the final pass runs a second helper. A part's end keeps it (TRAPS T2.48).
+   */
   async flush(): Promise<void> {
-    for (const st of this.chans.values()) {
-      this.flushPending(st);
-      this.closeOpen(st);
-      this.resetChannel(st, null, 0);
+    try {
+      for (const st of this.chans.values()) {
+        this.flushPending(st);
+        this.closeOpen(st);
+        this.resetChannel(st, null, 0);
+      }
+      if (this.pending.length > 0) await this.settleStream();
+      for (const c of this.speakers.centroids(this.now(), true)) this.emit(c);
+    } finally {
+      const s = this.stream;
+      this.stream = null;
+      s?.d.close();
     }
-    if (this.pending.length > 0) await this.settleStream();
-    for (const c of this.speakers.centroids(this.now(), true)) this.emit(c);
   }
 
   // --- the stream diarizer ------------------------------------------------------------------
