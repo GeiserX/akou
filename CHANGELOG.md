@@ -8,7 +8,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **Dictated text arrives about a tenth of a second sooner.** After you let go of the key, akou used to wait 100 ms in case more audio was still on its way. The recorder now says how much audio it sent, so akou starts writing as soon as the last of it is in. If some audio goes missing, the old wait still applies, so no last word is cut.
 
 ### Live transcript
-- **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words and levels four times a second. Now they get each change when it happens, up to 30 times a second. A quiet call sends no more than before, and a window that falls behind gets only the newest words.
+- **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words four times a second. Now they get each change when it happens. A quiet call sends no more than before, and a window that falls behind gets only the newest words.
 - **A long call opens with far fewer messages.** The window now gets the call's history in batches, not one message per event.
 
 ### Command line

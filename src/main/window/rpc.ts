@@ -17,7 +17,7 @@ import { levelDb } from "./pill.ts";
 type Messages = AkouRpc["webview"]["messages"];
 
 /**
- * How long the page has to say it took the last provisional line or level before the next goes out
+ * How long the page has to say it took the last provisional line before the next goes out
  * anyway: a frozen page gets one a second, and an answer that was lost stops nothing.
  */
 export const SEEN_WAIT_MS = 1000;
@@ -77,7 +77,7 @@ export function windowRpc(
   openExternal: (url: string) => boolean | Promise<boolean> = () => false,
 ): WindowRpc {
   const follows = new Map<string, () => void>();
-  /** When each stream was sent a provisional line or a level its page has not answered yet. */
+  /** When each stream was sent a provisional line its page has not answered yet. */
   const unseen = new Map<string, number>();
   const asks = new Map<string, AbortController>();
   /** The page's dictation key recorder holds the helper's keys (DC-U3). */
@@ -107,18 +107,17 @@ export function windowRpc(
         stopFollow(stream);
         const followed = (kind: Messages["followed"]["kind"], data?: unknown) =>
           send().followed({ stream, kind, data });
-        const latest = (kind: "partial" | "level", data: unknown) => {
-          unseen.set(stream, performance.now());
-          followed(kind, data);
-        };
         let stop: () => void;
         try {
           followed("open");
           stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
             event: (e) => followed("event", e),
             events: (batch) => followed("events", batch),
-            partial: (p) => latest("partial", p),
-            level: (l) => latest("level", l),
+            partial: (p) => {
+              unseen.set(stream, performance.now());
+              followed("partial", p);
+            },
+            level: (l) => followed("level", l),
             read: (r) => followed("read", r),
             keepalive: () => followed("alive"),
             ready: () => {
