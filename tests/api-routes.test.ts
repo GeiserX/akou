@@ -26,10 +26,7 @@ function fakeApp(log: LogEvent[], onRead: (read: number) => void = () => {}) {
     },
     now: () => 0,
     levels: () => null,
-    call: async () => ({
-      view: { call: { tz: "UTC" }, provisional: new ProvisionalBoard() },
-      onAudio: () => () => {},
-    }),
+    call: async () => ({ view: { call: { tz: "UTC" }, provisional: new ProvisionalBoard() } }),
     events: async (_id: string, after: number) => {
       const out = log.filter((e) => e.seq > after);
       onRead(++reads);
@@ -209,7 +206,6 @@ describe("[PG-S2] the event stream filtered by type on the server", () => {
           lines: () => [],
           changesSince: () => ({ cursor: 0, all: false, ids: [] }),
         },
-        onAudio: () => () => {},
       }),
     });
     const level = (t: string) => /^event: level$/m.test(t);

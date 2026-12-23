@@ -1,7 +1,8 @@
 /**
  * What a follower of a live call feels (src/main/api/routes/follow.ts `openFollow`): the line being
- * spoken and the levels are pushed when they change, at most every `PUSH_MIN_MS`, and never pile up
- * behind a client that does not keep up; the backlog comes in batches, whole and in order.
+ * spoken is pushed when it changes, at most every `PUSH_MIN_MS`, and never piles up behind a client
+ * that does not keep up; the levels keep to the tick; the backlog comes in batches, whole and in
+ * order, and the window's page (src/ui/followed.ts) unpacks them.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -18,6 +19,8 @@ import {
 import type { ApiApp, Levels } from "../src/main/api/server.ts";
 import type { Bridge } from "../src/main/window/bridge.ts";
 import { SEEN_WAIT_MS, type WindowSend, windowRpc } from "../src/main/window/rpc.ts";
+import { takeFollowed } from "../src/ui/followed.ts";
+import type { FollowSink as PageSink } from "../src/ui/protocol.ts";
 import { until } from "./capture-helpers.ts";
 
 const EV = (seq: number) => ({ seq, t: seq, type: "note" }) as unknown as LogEvent;
@@ -25,7 +28,6 @@ const EV = (seq: number) => ({ seq, t: seq, type: "note" }) as unknown as LogEve
 /** One live call whose words, levels and events the test drives; counts who listens. */
 function liveCall(log: LogEvent[] = []) {
   const events = new Set<(e: LogEvent) => void>();
-  const audio = new Set<() => void>();
   const board = new ProvisionalBoard();
   let levels: Levels | null = null;
   let pseq = 0;
@@ -37,10 +39,6 @@ function liveCall(log: LogEvent[] = []) {
       provisional: board,
       lines: () => [],
       changesSince: () => ({ cursor: 0, all: false, ids: [] }),
-    },
-    onAudio: (fn: () => void) => {
-      audio.add(fn);
-      return () => audio.delete(fn);
     },
   };
   const app = {
@@ -72,7 +70,6 @@ function liveCall(log: LogEvent[] = []) {
       } as Provisional),
     level: (mic: number) => {
       levels = { mic, call: -120, at: Date.now() };
-      for (const fn of audio) fn();
     },
     append: (e: LogEvent) => {
       log.push(e);
@@ -84,7 +81,7 @@ function liveCall(log: LogEvent[] = []) {
     beforeRead: (fn: () => void) => {
       beforeRead = fn;
     },
-    listeners: () => events.size + audio.size + board.listening,
+    listeners: () => events.size + board.listening,
   };
 }
 
@@ -107,8 +104,8 @@ function recorder(o: Partial<FollowSink> = {}) {
 
 const words = (g: { data: unknown }) => (g.data as { text: string }[]).map((l) => l.text).join("");
 
-describe("the line being spoken and the levels", () => {
-  test("reach a follower when they change, not at the next tick", async () => {
+describe("the line being spoken", () => {
+  test("reaches a follower when it changes, not at the next tick", async () => {
     const c = liveCall();
     const r = recorder();
     const stop = await openFollow(c.app, "c1", 0, r.sink);
@@ -133,7 +130,6 @@ describe("the line being spoken and the levels", () => {
     const t0 = performance.now();
     for (let i = 0; i < 100; i++) {
       c.say(`w${i}`);
-      c.level(-50 + (i % 7));
       await Bun.sleep(3);
     }
     await until(() => words(r.of("partial").at(-1) ?? { data: [] }) === "w99", 2000, "the last");
@@ -141,7 +137,6 @@ describe("the line being spoken and the levels", () => {
     const ms = performance.now() - t0;
     const most = ms / PUSH_MIN_MS + ms / STREAM_TICK_MS + 2;
     expect(r.of("partial").length).toBeLessThanOrEqual(most);
-    expect(r.of("level").length).toBeLessThanOrEqual(most);
     stop();
   });
 
@@ -180,7 +175,7 @@ describe("the line being spoken and the levels", () => {
     const c = liveCall();
     const r = recorder();
     const stop = await openFollow(c.app, "c1", 0, r.sink);
-    expect(c.listeners()).toBe(3);
+    expect(c.listeners()).toBe(2);
     c.say("one");
     await until(() => r.of("partial").length > 0, 2000, "the words");
     // Stopped with a push due.
@@ -227,11 +222,33 @@ describe("the line being spoken and the levels", () => {
     const stop = await openFollow(c.app, "c1", 0, r.sink);
     const t0 = performance.now();
     for (let i = 0; i < 60; i++) {
-      c.level(-60 + i);
+      c.say(`w${i}`);
       await Bun.sleep(8);
     }
     const ticks = (performance.now() - t0) / STREAM_TICK_MS;
-    expect(r.of("level").length).toBeLessThanOrEqual(ticks + 2);
+    expect(r.of("partial").length).toBeLessThanOrEqual(ticks + 2);
+    stop();
+  });
+
+  test("the levels keep to the tick, and come whether or not the words were taken", async () => {
+    const c = liveCall();
+    let ready = true;
+    const r = recorder({ ready: () => ready });
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    const t0 = performance.now();
+    for (let i = 0; i < 100; i++) {
+      // Words are pushed all the while; no level comes along with them.
+      c.say(`w${i}`);
+      c.level(-60 + (i % 50));
+      await Bun.sleep(8);
+    }
+    const ticks = (performance.now() - t0) / STREAM_TICK_MS;
+    expect(r.of("level").length).toBeGreaterThan(0);
+    expect(r.of("level").length).toBeLessThanOrEqual(ticks + 1);
+    ready = false;
+    const before = r.of("level").length;
+    c.level(-5);
+    await until(() => r.of("level").length > before, 2000, "a level for a reader behind on words");
     stop();
   });
 
@@ -348,5 +365,80 @@ describe("the window's backlog", () => {
     await w.rpc.handlers.seen({ stream: "s1" });
     await until(() => words(partials().at(-1) as { data: unknown }) === "w49", 2000, "the newest");
     w.rpc.close();
+  });
+
+  test("a level neither holds the words back nor answers for them", async () => {
+    const c = liveCall();
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+    const last = (kind: string) => w.pushed.filter((m) => m.kind === kind).at(-1);
+    await until(() => last("partial") !== undefined, 2000, "the first state");
+    await w.rpc.handlers.seen({ stream: "s1" });
+    c.level(-20);
+    await until(() => last("level") !== undefined, 2000, "the level");
+    // Nothing the page has to answer is on its way.
+    expect(await w.rpc.handlers.seen({ stream: "s1" })).toEqual({ ok: false });
+    w.rpc.close();
+  });
+});
+
+describe("the page's side of a followed call", () => {
+  /** A page following `s1`: what its sink got, in order, and the streams it answered for. */
+  function page() {
+    const got: unknown[] = [];
+    const seen: string[] = [];
+    const on = (kind: string) => (data?: unknown) => void got.push([kind, data]);
+    const sink: PageSink = {
+      open: on("open"),
+      event: (e) => void got.push(e.seq),
+      partial: on("partial"),
+      level: on("level"),
+      read: on("read"),
+      alive: on("alive"),
+      closed: on("closed"),
+    };
+    const followers = new Map([["s1", sink]]);
+    const take = (m: Parameters<typeof takeFollowed>[1]) =>
+      takeFollowed(followers, m, (s) => void seen.push(s));
+    return { got, seen, followers, take };
+  }
+
+  test("a batch reaches the sink one event at a time, in order, and live events after it", () => {
+    const p = page();
+    p.take({ stream: "s1", kind: "events", data: upTo(200).map(EV) });
+    p.take({ stream: "s1", kind: "events", data: upTo(230, 201).map(EV) });
+    p.take({ stream: "s1", kind: "event", data: EV(231) });
+    expect(p.got).toEqual(upTo(231));
+    expect(p.seen).toEqual([]);
+  });
+
+  test("a partial is answered with `seen`, once; nothing else is", () => {
+    const p = page();
+    p.take({ stream: "s1", kind: "partial", data: [] });
+    expect(p.seen).toEqual(["s1"]);
+    p.take({ stream: "s1", kind: "open" });
+    p.take({ stream: "s1", kind: "level", data: { mic: -20, call: -30 } });
+    p.take({ stream: "s1", kind: "read", data: { all: true, lines: [] } });
+    p.take({ stream: "s1", kind: "alive" });
+    expect(p.seen).toEqual(["s1"]);
+    expect(p.got).toEqual([
+      ["partial", []],
+      ["open", undefined],
+      ["level", { mic: -20, call: -30 }],
+      ["read", { all: true, lines: [] }],
+      ["alive", undefined],
+    ]);
+  });
+
+  test("a stream the page does not follow, or that ended, is ignored and not answered", () => {
+    const p = page();
+    p.take({ stream: "s9", kind: "partial", data: [] });
+    p.take({ stream: "s9", kind: "events", data: [EV(1)] });
+    expect(p.got).toEqual([]);
+    p.take({ stream: "s1", kind: "closed", data: "gone" });
+    p.take({ stream: "s1", kind: "partial", data: [] });
+    expect(p.got).toEqual([["closed", "gone"]]);
+    expect(p.followers.size).toBe(0);
+    expect(p.seen).toEqual([]);
   });
 });
