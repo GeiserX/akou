@@ -1328,6 +1328,8 @@ export type ToWorker =
       live?: LiveChoice;
       /** The call has a second pass: each closed utterance's lines go to the host for review. */
       upgrade?: boolean;
+      /** That second pass decodes on this Worker's recognizer (`LiveReview.onRecognizer`). */
+      recognizer?: boolean;
     }
   | { type: "decode-list"; list: DecodeList | null; version: number }
   | {
@@ -1338,8 +1340,6 @@ export type ToWorker =
       samples: Float32Array;
       live: boolean;
     }
-      /** That second pass decodes on this Worker's recognizer (`LiveReview.onRecognizer`). */
-      recognizer?: boolean;
   | { type: "end-part"; part: number }
   | { type: "unmerge"; from: string; into: string }
   /** Closes the named call's open segments if it is still the Worker's call; always answers. */
@@ -1636,6 +1636,8 @@ export class WorkerSide {
         let language: string | null = null;
         for (const [l, n] of heard)
           if (language === null || n > (heard.get(language) ?? 0)) language = l;
+        // This decode may be what loaded the recognizer.
+        this.reply({ type: "loads", loads: { ...(this.models?.loads ?? {}) } });
         this.reply({
           type: "decoded",
           token: m.token,
@@ -1817,6 +1819,8 @@ export interface LiveReview {
   name: string;
   reviewer: LineUpgrader;
   everySeconds: number;
+  /** It decodes on the live Worker's recognizer, which the call then loads as it starts. */
+  onRecognizer?: boolean;
   /** The reviewer cannot take a request now (a final pass holds Qwen's GPU); absent: never. */
   busy?: () => boolean;
 }
@@ -1829,8 +1833,6 @@ export const REVIEW_READ_WAIT_MS = 30_000;
 
 /**
  * Reviews in a row that had not finished when the next one was due, after which the second pass
-  /** It decodes on the live Worker's recognizer, which the call then loads as it starts. */
-  onRecognizer?: boolean;
  * is off for the rest of the call: it is not keeping up with the call.
  */
 export const REVIEW_BEHIND_MAX = 2;
@@ -1851,6 +1853,7 @@ interface UpgradeJob {
 interface HostUpgrade {
   /** The reviewer's name, for the log. */
   name: string;
+  onRecognizer: boolean;
   qwen: LineUpgrader;
   /** How often it reviews, ms, and the most audio one request carries, seconds. */
   everyMs: number;
@@ -1863,7 +1866,6 @@ interface HostUpgrade {
   waiting: UpgradeJob[][];
   busy: boolean;
   /** The next review, armed when an utterance closes and none is armed. */
-  onRecognizer: boolean;
   timer: unknown;
   /** Reviews in a row that had not finished when the next one was due. */
   behind: number;
@@ -1935,6 +1937,8 @@ export class LiveAsr {
   readonly ready: Promise<{ loads: Record<string, number> }>;
   /** Model loads the Worker reported, by model. */
   loads: Record<string, number> = {};
+  /** `loads` as the Worker last let its models go: what is over it is loaded now. */
+  private freed: Record<string, number> = {};
   private transport: Transport;
   private readonly clock: Clock;
   private readonly inflight: number;
@@ -2376,14 +2380,20 @@ export class LiveAsr {
 
   /**
    * Lets the Worker go of its models now, unless something uses them: a call on it, a dictation
-   * open or decoding, a warm-up loading. The app asks when memory runs short (`StartWarm`). Answers
-   * whether the models were let go.
+   * open or decoding, a warm-up loading. The app asks when memory runs short (`StartWarm`) and
+   * before a final pass that needs the room. Answers whether the models were let go.
    */
   releaseNow(why: string): boolean {
     if (this.closed || this.failed || this.busy()) return false;
     this.disarmIdle();
     this.release(why);
     return true;
+  }
+
+  /** Whether the Worker has its recognizer loaded, as far as it has said. */
+  holdsRecognizer(): boolean {
+    const id = modelNameFor(this.o.models);
+    return (this.loads[id] ?? 0) > (this.freed[id] ?? 0);
   }
 
   private busy(): boolean {
@@ -2488,6 +2498,7 @@ export class LiveAsr {
       c.upgrade = review
         ? {
             name: review.name,
+            onRecognizer: review.onRecognizer === true,
             qwen: review.reviewer,
             everyMs: this.o.reviewEveryMs ?? review.everySeconds * 1000,
             capSeconds: reviewCap(review.everySeconds),
@@ -2508,7 +2519,6 @@ export class LiveAsr {
             ...(review.busy ? { busyElsewhere: review.busy } : {}),
           }
         : null;
-            onRecognizer: review.onRecognizer === true,
     }
     // A Worker taking the call over numbers its lines afresh.
     c.upgrade?.keys.clear();
@@ -2519,6 +2529,7 @@ export class LiveAsr {
       ids: spks,
       ...(live ? { live } : {}),
       ...(c.upgrade ? { upgrade: true } : {}),
+      ...(c.upgrade?.onRecognizer ? { recognizer: true } : {}),
     });
     c.listKey = "";
     this.sendDecodeList(c);
@@ -2539,7 +2550,6 @@ export class LiveAsr {
     this.transport.post({ type: "decode-list", list, version: c.version });
   }
 
-      ...(c.upgrade?.onRecognizer ? { recognizer: true } : {}),
   /** Moves audio from the ingest queues to the Worker, keeping at most `inflight` per channel. */
   private pump(c: HostCall, part: number, all: boolean): void {
     const pr = c.parts.get(part);
@@ -2589,10 +2599,14 @@ export class LiveAsr {
     switch (m.type) {
       case "ready":
         this.loads = m.loads;
+        this.freed = {};
         this.resolveReady({ loads: m.loads });
         return;
       case "loads":
         this.loads = m.loads;
+        return;
+      case RELEASED:
+        this.freed = { ...this.loads };
         return;
       case "failed":
         this.fail(m.error);
