@@ -151,14 +151,21 @@ function bad(field: string, message: string): HttpError {
  * start (SV-M1, SV-M2). An unknown name is 422 `unknown_model`; an unbuilt preset, a download over
  * a limit, or a missing model with `server.auto_download` off is 409 `preset_unavailable`.
  */
-export function chooseModel(
+export async function chooseModel(
   jobs: JobService,
   ask: { model?: string; preset?: string },
   job: { diarize: boolean },
   unknownIsAuto = false,
-): ModelChoice {
+): Promise<ModelChoice> {
   try {
-    const choice = jobs.choose(ask, unknownIsAuto);
+    let choice = jobs.choose(ask, unknownIsAuto);
+    // A key still being read may turn out to be missing: that refuses the job here, with its upload
+    // still the caller's, not after it was accepted.
+    const wait = jobs.waitsFor(choice.model);
+    if (wait) {
+      await wait;
+      choice = jobs.choose(ask, unknownIsAuto);
+    }
     jobs.admit(choice.model, job, choice.preset);
     return choice;
   } catch (err) {
@@ -574,7 +581,7 @@ async function submit(c: RoutedContext<ApiApp>): Promise<Response> {
       const choice =
         task === "translate"
           ? translateChoice(jobs, model, job.language, job)
-          : chooseModel(jobs, ask, job);
+          : await chooseModel(jobs, ask, job);
       job.preset = choice.preset;
       job.model = choice.model;
       job.model_source = choice.source;

@@ -248,7 +248,7 @@ import {
 } from "./llm/harness.ts";
 import { NoneProvider } from "./llm/none.ts";
 import { OpenAiCompatibleProvider } from "./llm/openai-compatible.ts";
-import type { Provider } from "./llm/provider.ts";
+import { type Provider, providerReady } from "./llm/provider.ts";
 import {
   enhance,
   enhancedDraft,
@@ -1709,7 +1709,7 @@ export class AkouApp implements ApiApp {
       const tz = q.tz;
       const lines = q.view.lines("best");
       const provider = this.provider();
-      if (!(await provider.available()).ok) {
+      if (!(await providerReady(provider, { timeoutMs: this.providerTimeoutMs() })).ok) {
         this.memoRetryAt.set(id, now + MEMO_MIN_INTERVAL_MS);
         return;
       }
@@ -1753,7 +1753,7 @@ export class AkouApp implements ApiApp {
       const provider = this.provider();
       const state = reEnhanceState(q.view, provider.id);
       if (!state.due || !state.auto) return;
-      if (!(await provider.available()).ok) return;
+      if (!(await providerReady(provider, { timeoutMs: this.providerTimeoutMs() })).ok) return;
       const template = this.templates().find((t) => t.name === state.template);
       if (!template) return;
       await enhanceExclusive(id, async () => {
@@ -2286,7 +2286,7 @@ export class AkouApp implements ApiApp {
 
   async saveConfig(
     file: ConfigFile | ((current: ConfigFile) => ConfigFile),
-    o: { keep?: readonly SettingKey[] } = {},
+    o: { keep?: readonly SettingKey[]; cleared?: readonly string[] } = {},
   ): Promise<LoadedConfig> {
     // A save may wait on the Keychain. The next one starts after it and, given as a change,
     // is made from the file as that save left it, so neither writes over the other.
@@ -2300,7 +2300,7 @@ export class AkouApp implements ApiApp {
 
   private async saveConfigNow(
     change: ConfigFile | ((current: ConfigFile) => ConfigFile),
-    o: { keep?: readonly SettingKey[] },
+    o: { keep?: readonly SettingKey[]; cleared?: readonly string[] },
   ): Promise<LoadedConfig> {
     mkdirSync(this.configDir, { recursive: true, mode: 0o700 });
     const env = this.o.env ?? process.env;
@@ -2352,7 +2352,7 @@ export class AkouApp implements ApiApp {
         throw new HttpError(400, "bad_setting", error, { errors: [error] });
       }
     }
-    await this.storeSecrets(next);
+    await this.storeSecrets(next, o.cleared);
     writePrivate(
       this.cfg.paths.configFile,
       `${JSON.stringify({ ...unknown, ...next }, null, 2)}\n`,
@@ -2518,7 +2518,10 @@ export class AkouApp implements ApiApp {
    * store (or removed from it) first. A store that refuses refuses the whole save, so the file
    * never takes the key instead. A key the store refused at start stays in the file until then.
    */
-  private async storeSecrets(next: Partial<Record<SettingKey, SettingValue>>): Promise<void> {
+  private async storeSecrets(
+    next: Partial<Record<SettingKey, SettingValue>>,
+    cleared: readonly string[] = [],
+  ): Promise<void> {
     const store = this.secrets;
     if (!store) {
       // Server mode: a save that changes the key in the file ends the one read from the Keychain.
@@ -2530,7 +2533,10 @@ export class AkouApp implements ApiApp {
       [];
     for (const k of STORED_SECRETS) {
       const v = typeof next[k] === "string" ? (next[k] as string) : "";
-      if (v === (this.secretValues.get(k) ?? "")) {
+      // A key that could not be read looks absent here and may still be in the store: clearing it
+      // removes it there, or the next start would bring it back.
+      const unseen = cleared.includes(k) && this.secretsUnread.has(k);
+      if (v === (this.secretValues.get(k) ?? "") && !unseen) {
         if (!this.secretsInFile.has(k)) delete next[k];
         continue;
       }
@@ -3175,7 +3181,13 @@ export class AkouApp implements ApiApp {
     const parakeet = models.fusion
       ? models.fusion.engines.some((e) => e.engine === RECOGNIZER)
       : !models.final;
-    return parakeet && (this.asr?.holdsRecognizer() === true || this.warmsRecognizer());
+    if (!parakeet) return false;
+    // `asr.warmAtStart` `on`, not asked for yet: it would load a copy beside the pass.
+    const startLoads =
+      this.runMode === "app" &&
+      this.startWarm === null &&
+      this.cfg.settings["asr.warmAtStart"] === "on";
+    return this.asr?.holdsRecognizer() === true || this.warmsRecognizer() || startLoads;
   }
 
   /**
@@ -3582,13 +3594,21 @@ export class AkouApp implements ApiApp {
     return found ? [found] : undefined;
   }
 
+  /**
+   * The cloud engine's key while it is still being read, on the one route that uses it (`api`): what
+   * that read finds. Undefined when there is nothing to wait for.
+   */
+  private cloudKeyRead(s: LoadedConfig["settings"]): Promise<string> | undefined {
+    if (s["asr.cloud.route"] !== "api" || !this.secretsPending.has("asr.cloud.apiKey")) return;
+    return this.secretsRead.then((found) => found.get("asr.cloud.apiKey") ?? "");
+  }
+
   /** Why the cloud engine cannot run now, or null when it can. */
   cloudRefusal(): string | null {
     const s = this.cfg.settings;
     // A key still being read is not a missing one: the job or the dictation waits for it.
-    const reading = this.secretsPending.has("asr.cloud.apiKey");
     return cloudRefusal(
-      reading ? { ...s, "asr.cloud.apiKey": "(reading)" } : s,
+      this.cloudKeyRead(s) ? { ...s, "asr.cloud.apiKey": "(reading)" } : s,
       this.cloudContext(),
     );
   }
@@ -3623,7 +3643,7 @@ export class AkouApp implements ApiApp {
 
   /** The cloud engine's standing for the Settings card (`GET /v1/cloud`): no audio is sent. */
   async cloudStatus(): Promise<CloudStatus> {
-    await this.secretsRead;
+    await this.cloudKeyRead(this.cfg.settings);
     return cloudStatus(this.cfg.settings, {
       ...this.cloudContext(),
       codex: await this.cloudCodexFound(),
@@ -3633,7 +3653,7 @@ export class AkouApp implements ApiApp {
 
   /** The Settings card's Test (`POST /v1/cloud/test`): one second of quiet, as a job sends it. */
   async cloudTest(): Promise<CloudTest> {
-    await this.secretsRead;
+    await this.cloudKeyRead(this.cfg.settings);
     const s = this.cfg.settings;
     const ctx = this.cloudContext();
     const spec = cloudSpec(s, {
@@ -3662,10 +3682,7 @@ export class AkouApp implements ApiApp {
         // recording waits behind another while a save changes them.
         const at = { ...this.cfg.settings };
         // A key still being read at the release is the one that read finds, not one saved since.
-        const key =
-          at["asr.cloud.route"] === "api" && this.secretsPending.has("asr.cloud.apiKey")
-            ? this.secretsRead.then((found) => found.get("asr.cloud.apiKey") ?? "")
-            : null;
+        const key = this.cloudKeyRead(at);
         const run = this.cloudClips.then(async () =>
           this.cloudClip(samples, o, key ? { ...at, "asr.cloud.apiKey": await key } : at),
         );
@@ -4746,10 +4763,7 @@ export class AkouApp implements ApiApp {
         fusion: () => fusionChoice(s()),
         cloud: () => this.cloudRefusal(),
         // Only a cloud job needs a stored key; undefined, and no wait, once it is read.
-        ready: (recognizer) =>
-          recognizer === CLOUD_ENGINE && this.secretsPending.has("asr.cloud.apiKey")
-            ? this.keysRead()
-            : undefined,
+        ready: (recognizer) => (recognizer === CLOUD_ENGINE ? this.cloudKeyRead(s()) : undefined),
         diarizer: () => this.runningDiarizer(),
         secrets: (id) => {
           const secret = keys?.secretOf(id);

@@ -6,6 +6,12 @@
  */
 
 import type { CallController } from "../../call/call.ts";
+import {
+  type Availability,
+  type Provider,
+  ProviderError,
+  providerReady,
+} from "../../llm/provider.ts";
 import type { RouteErrors } from "../errors.ts";
 import { HttpError, type RouteContext, throwOutcome } from "../http.ts";
 import type { ApiApp } from "../server.ts";
@@ -41,6 +47,17 @@ export async function callOf(
 export function callId(c: RouteContext<ApiApp>, opts: ResolveOptions = {}): string {
   const allowLast = opts.allowLast ?? (c.req.method === "GET" || c.req.method === "HEAD");
   return resolveRef(c.app, c.params.id as string, { allowLast });
+}
+
+/** Whether the provider can run now, as far as the request's cancel and the deadline let it say. */
+export async function readyFor(c: RouteContext<ApiApp>, p: Provider): Promise<Availability> {
+  try {
+    return await providerReady(p, { signal: c.req.signal, timeoutMs: c.app.providerTimeoutMs() });
+  } catch (err) {
+    if (err instanceof ProviderError && err.kind === "cancelled")
+      throw new HttpError(499, "cancelled", "the request was cancelled");
+    throw err;
+  }
 }
 
 /** Next id for an item kind (`n0012`): the seq the event will get, so ids never collide. */

@@ -23,11 +23,13 @@ import type { Answer, EventDraft, LogEvent } from "../../core/log/events.ts";
 import type { CallView } from "../../core/log/fold.ts";
 import { type ExcerptBlock, excerptsText } from "../llm/none.ts";
 import {
+  type Availability,
   type CompleteRequest,
   type Provider,
   ProviderError,
   type ProviderErrorKind,
   type ProviderId,
+  providerReady,
   runProvider,
   type Usage,
 } from "../llm/provider.ts";
@@ -361,7 +363,17 @@ async function answerAsk(
       excerpts,
     };
   };
-  const avail = await o.provider.available();
+  // One deadline for the wait and the answer: a key still being read counts towards it.
+  const askedAt = performance.now();
+  let avail: Availability;
+  try {
+    avail = await providerReady(o.provider, { signal, timeoutMs: o.timeoutMs });
+  } catch (err) {
+    const agent = agentAnswer as Answer | null;
+    if (agent && !o.signal?.aborted) return fromAgent(agent);
+    throw err;
+  }
+  const waitedMs = performance.now() - askedAt;
   if (!avail.ok) return fallback(new ProviderError(avail.kind, avail.reason));
   const pool = o.sessions && o.provider.sessions?.() && pack.whole ? o.sessions : undefined;
   const key = o.q.view.call?.id ?? "";
@@ -390,6 +402,7 @@ async function answerAsk(
       r = await runProvider(o.provider, req, (t) => o.onToken?.(t), {
         signal,
         timeoutMs: o.timeoutMs,
+        waitedMs,
       });
     } catch (err) {
       // A session that failed is not continued: the next question starts afresh.

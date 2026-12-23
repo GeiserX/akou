@@ -9,8 +9,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keychainStore, type SecretStore } from "../src/main/config/secrets.ts";
+import { ask } from "../src/main/query/ask.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
-import { type AppRig, appRig } from "./api-helpers.ts";
+import { type AppRig, appRig, speechWav } from "./api-helpers.ts";
 import { until } from "./capture-helpers.ts";
 import { concat, silence, speak } from "./fixtures/asr-fake.ts";
 import { monoWav } from "./fixtures/audio.ts";
@@ -502,16 +503,16 @@ describe("the start does not wait for the Keychain", () => {
           body: form,
         });
       };
-      const job = await post("/jobs", { preset: "cloud" });
-      expect(job.status).toBe(202);
-      const id = ((await job.json()) as { id: string }).id;
+      const job = post("/jobs", { preset: "cloud" });
       const dictated = post("/dictations", { engine: "cloud" });
       const tested = rig.api("POST", "/cloud/test");
-      expect(await within(Promise.race([dictated, tested]), 300)).toBe(false);
+      expect(await within(Promise.race([job, dictated, tested]), 300)).toBe(false);
       expect(seen).toEqual([]);
       kc.open();
       expect(await (await dictated).json()).toMatchObject({ text: "Hola, mundo." });
       expect((await tested).body.ok).toBe(true);
+      expect((await job).status).toBe(202);
+      const id = ((await (await job).json()) as { id: string }).id;
       const done = await rig.api("GET", `/jobs/${id}?wait=20`);
       expect(done.body.status).toBe("done");
       expect(seen.length).toBeGreaterThanOrEqual(3);
@@ -604,49 +605,209 @@ describe("the start does not wait for the Keychain", () => {
     }
   });
 
+  /** Submits a clip as a job on `preset`. */
+  const submit = (rig: AppRig, preset: string) => {
+    const form = new FormData();
+    const wav = monoWav(concat(silence(0.6), speak(["hello"]), silence(1)));
+    form.append("file", new Blob([wav]), "clip.wav");
+    form.append("preset", preset);
+    return fetch(`http://127.0.0.1:${rig.port}/v1/jobs`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${rig.token}`, "x-akou-client": "test" },
+      body: form,
+    });
+  };
+
   test("a job deleted while it waits for the key leaves its slot at once, and a quit does not wait for it", async () => {
+    // Only a job left from an earlier run waits for the key in its slot: a new one waits before
+    // it is accepted.
+    const home = tempDir("akou-secrets-jobs-");
+    const cloud = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Promise<Response>(() => {}),
+    });
+    const settings = {
+      "asr.cloud.route": "api",
+      "asr.cloud.url": `http://127.0.0.1:${cloud.port}/v1`,
+      "asr.cloud.model": "m",
+      "server.concurrency": 1,
+    };
     const kc = heldStore({ "asr.cloud.apiKey": "sk-cloud-1" });
+    const ids: string[] = [];
+    let rig: AppRig | null = null;
+    const state = async (id = "") => (await rig?.api("GET", `/jobs/${id}`))?.body.status;
+    try {
+      const open = heldStore({ "asr.cloud.apiKey": "sk-cloud-1" });
+      open.open();
+      rig = await appRig({ home: home.dir, settings, secrets: open.store });
+      for (let i = 0; i < 2; i++) {
+        const r = await submit(rig, "cloud");
+        expect(r.status).toBe(202);
+        ids.push(((await r.json()) as { id: string }).id);
+      }
+      await until(async () => (await state(ids[0])) === "running", 5000, "the first job's start");
+      await rig.close();
+      rig = await appRig({ home: home.dir, settings, secrets: kc.store });
+      await until(async () => (await state(ids[0])) === "running", 5000, "the job in its slot");
+      expect(await state(ids[1])).toBe("queued");
+      expect((await rig.api("DELETE", `/jobs/${ids[0]}`)).status).toBe(200);
+      // The key is still being read, and the one slot takes the next job.
+      await until(async () => (await state(ids[1])) === "running", 5000, "the next job");
+      const closing = rig.close();
+      rig = null;
+      expect(await within(closing, 5000)).toBe(true);
+    } finally {
+      kc.open();
+      await rig?.close();
+      cloud.stop(true);
+      home.cleanup();
+    }
+  }, 30_000);
+
+  test("a cloud job sent while the key is read is refused when there turns out to be none", async () => {
+    const kc = heldStore({});
     const rig = await appRig({
       settings: {
         "asr.cloud.route": "api",
         "asr.cloud.url": "http://127.0.0.1:9/v1",
         "asr.cloud.model": "m",
-        "server.concurrency": 1,
       },
       secrets: kc.store,
     });
-    let closed = false;
     try {
-      const submit = async (preset: string) => {
-        const form = new FormData();
-        const wav = monoWav(concat(silence(0.6), speak(["hello"]), silence(1)));
-        form.append("file", new Blob([wav]), "clip.wav");
-        form.append("preset", preset);
-        const r = await fetch(`http://127.0.0.1:${rig.port}/v1/jobs`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${rig.token}`, "x-akou-client": "test" },
-          body: form,
-        });
-        expect(r.status).toBe(202);
-        return ((await r.json()) as { id: string }).id;
-      };
-      const held = await submit("cloud");
-      const next = await submit("fast");
-      const state = async (id: string) => (await rig.api("GET", `/jobs/${id}`)).body.status;
-      await until(async () => (await state(held)) === "running", 5000, "the job in its slot");
-      expect(await state(next)).toBe("queued");
-      expect((await rig.api("DELETE", `/jobs/${held}`)).status).toBe(200);
-      // The key is still being read, and the one slot runs the next job.
-      expect((await rig.api("GET", `/jobs/${next}?wait=10`)).body.status).toBe("done");
-      const last = await submit("cloud");
-      await until(async () => (await state(last)) === "running", 5000, "the job in its slot");
-      expect(await within(rig.close(), 5000)).toBe(true);
-      closed = true;
+      const job = submit(rig, "cloud");
+      // Control: a job on another engine does not wait.
+      expect((await submit(rig, "fast")).status).toBe(202);
+      expect(await within(job, 300)).toBe(false);
+      kc.open();
+      const r = await job;
+      expect([r.status, await r.json()]).toMatchObject([409, { error: "preset_unavailable" }]);
+      const jobs = (await rig.api("GET", "/jobs")).body.jobs as { preset: string }[];
+      expect(jobs.map((j) => j.preset)).toEqual(["fast"]);
     } finally {
       kc.open();
-      if (!closed) await rig.close();
+      await rig.close();
     }
   }, 30_000);
+
+  test("on the Codex route, which uses no key, nothing of the cloud engine waits for one", async () => {
+    const kc = heldStore({ "asr.cloud.apiKey": "sk-cloud-1" });
+    const rig = await appRig({
+      settings: { "asr.cloud.route": "codex" },
+      secrets: kc.store,
+      cloudCodex: [
+        process.execPath,
+        join(import.meta.dir, "fixtures", "fake-codex-app-server.ts"),
+        "--mode=ok",
+      ],
+    });
+    try {
+      const all = Promise.all([
+        rig.api("GET", "/cloud"),
+        rig.api("POST", "/cloud/test"),
+        submit(rig, "cloud").then(async (r) => {
+          const { id } = (await r.json()) as { id: string };
+          return rig.api("GET", `/jobs/${id}?wait=20`);
+        }),
+      ]);
+      expect(await within(all, 15_000)).toBe(true);
+      const [status, tested, job] = await all;
+      expect([status.status, tested.body.ok, job.body.status]).toEqual([200, true, "done"]);
+    } finally {
+      kc.open();
+      await rig.close();
+    }
+  }, 40_000);
+
+  test("a question, the notes and the vocabulary pass end at the provider's deadline with the key still unread", async () => {
+    const kc = heldStore({ "provider.apiKey": "sk-old-1" });
+    const files = tempDir("akou-secrets-call-");
+    const rig = await appRig({
+      helperArgs: ["--wav", speechWav(files.dir)],
+      settings: { "provider.kind": "anthropic", "provider.timeoutSeconds": 10 },
+      secrets: kc.store,
+    });
+    try {
+      const id = await rig.startCall();
+      await until(
+        async () => (await rig.app.events(id, 0)).some((e) => e.type === "seg"),
+        15_000,
+        "a line",
+      );
+      expect((await rig.api("POST", "/calls/live/stop")).status).toBe(200);
+      const all = Promise.all([
+        rig.api("POST", `/calls/${id}/ask`, { question: "what did they say?" }),
+        rig.api("POST", `/calls/${id}/enhance`, {}),
+        rig.api("POST", `/calls/${id}/vocab/pass`, {}),
+      ]);
+      expect(await within(all, 300)).toBe(false);
+      expect(await within(all, 13_000)).toBe(true);
+      const [asked, notes, pass] = await all;
+      expect(asked.body).toMatchObject({ answered: false, reason: "no answer within 10 s" });
+      for (const r of [notes, pass])
+        expect([r.status, r.body.reason]).toEqual([503, "no answer within 10 s"]);
+    } finally {
+      kc.open();
+      await rig.close();
+      files.cleanup();
+    }
+  }, 60_000);
+
+  test("a question cancelled with the key still unread ends at once", async () => {
+    const kc = heldStore({ "provider.apiKey": "sk-old-1" });
+    const files = tempDir("akou-secrets-call-");
+    const rig = await appRig({
+      helperArgs: ["--wav", speechWav(files.dir)],
+      settings: { "provider.kind": "anthropic" },
+      secrets: kc.store,
+    });
+    try {
+      const id = await rig.startCall();
+      await until(
+        async () => (await rig.app.events(id, 0)).some((e) => e.type === "seg"),
+        15_000,
+        "a line",
+      );
+      expect((await rig.api("POST", "/calls/live/stop")).status).toBe(200);
+      const q = await rig.app.query(id);
+      const stop = new AbortController();
+      const cancelled = ask({
+        q,
+        question: "what did they say?",
+        now: Date.now(),
+        provider: rig.app.provider(),
+        by: "user",
+        write: (d) => rig.app.write(id, typeof d === "function" ? (c) => d(c.view) : d),
+        signal: stop.signal,
+      });
+      cancelled.catch(() => {});
+      expect(await within(cancelled, 300)).toBe(false);
+      stop.abort();
+      expect(await within(cancelled, 1000)).toBe(true);
+      await expect(cancelled).rejects.toMatchObject({ kind: "cancelled" });
+    } finally {
+      kc.open();
+      await rig.close();
+      files.cleanup();
+    }
+  }, 60_000);
+
+  test("clearing a key that could not be read removes it from the Keychain; another save does not", async () => {
+    const kc = heldStore({ "provider.apiKey": "sk-old-1" }, true);
+    kc.open();
+    const rig = await appRig({ settings: { "provider.kind": "anthropic" }, secrets: kc.store });
+    try {
+      expect((await rig.api("PATCH", "/config", { "provider.model": "claude-x" })).status).toBe(
+        200,
+      );
+      expect(kc.items.get("provider.apiKey")).toBe("sk-old-1");
+      expect((await rig.api("PATCH", "/config", { "provider.apiKey": null })).status).toBe(200);
+      expect(kc.items.has("provider.apiKey")).toBe(false);
+    } finally {
+      await rig.close();
+    }
+  });
 });
 
 describe("server mode", () => {

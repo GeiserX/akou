@@ -101,22 +101,56 @@ export interface Provider {
 /** The design's deadline for an answer before the caller falls back to excerpts. */
 export const ANSWER_TIMEOUT_MS = 60_000;
 
+const noAnswerWithin = (ms: number) =>
+  `no answer within ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`;
+
+/**
+ * `provider.available()`, which may wait for a key still being read, held to the caller's cancel and
+ * deadline as `runProvider` holds the run: a cancel throws `cancelled`, and a deadline answers that
+ * the provider is not available.
+ */
+export function providerReady(
+  provider: Provider,
+  o: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<Availability> {
+  const timeoutMs = o.timeoutMs ?? ANSWER_TIMEOUT_MS;
+  return new Promise((resolve, reject) => {
+    const end = () => {
+      clearTimeout(timer);
+      o.signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      end();
+      reject(new ProviderError("cancelled", "the question was cancelled"));
+    };
+    // clock: the same deadline as the provider's answer.
+    const timer = setTimeout(() => {
+      end();
+      resolve({ ok: false, kind: "other", reason: noAnswerWithin(timeoutMs) });
+    }, timeoutMs);
+    if (o.signal?.aborted) return onAbort();
+    o.signal?.addEventListener("abort", onAbort, { once: true });
+    provider.available().then(resolve, reject).finally(end);
+  });
+}
+
 /**
  * Runs one completion with a deadline. The provider sees one signal that fires on the caller's
  * abort or on the deadline; a deadline becomes `other` ("no answer within 60 s"), a caller's abort
  * becomes `cancelled`, and anything a provider throws that is not a `ProviderError` becomes
- * `other`. Tokens are only forwarded while the run is current.
+ * `other`. Tokens are only forwarded while the run is current. `waitedMs`: how much of the deadline
+ * `providerReady` used before it.
  */
 export async function runProvider(
   provider: Provider,
   req: CompleteRequest,
   onToken: (t: string) => void,
-  o: { signal?: AbortSignal; timeoutMs?: number } = {},
+  o: { signal?: AbortSignal; timeoutMs?: number; waitedMs?: number } = {},
 ): Promise<CompleteResult> {
   const timeoutMs = o.timeoutMs ?? ANSWER_TIMEOUT_MS;
   const deadline = new AbortController();
   // clock: a deadline on a provider's answer over the network.
-  const timer = setTimeout(() => deadline.abort(), timeoutMs);
+  const timer = setTimeout(() => deadline.abort(), Math.max(0, timeoutMs - (o.waitedMs ?? 0)));
   const signal = o.signal ? AbortSignal.any([o.signal, deadline.signal]) : deadline.signal;
   let live = true;
   try {
@@ -124,10 +158,7 @@ export async function runProvider(
     return await provider.complete(req, (t) => live && onToken(t), signal);
   } catch (err) {
     if (o.signal?.aborted) throw new ProviderError("cancelled", "the question was cancelled");
-    if (deadline.signal.aborted) {
-      const limit = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`;
-      throw new ProviderError("other", `no answer within ${limit}`);
-    }
+    if (deadline.signal.aborted) throw new ProviderError("other", noAnswerWithin(timeoutMs));
     if (err instanceof ProviderError) throw err;
     throw new ProviderError("other", (err as Error)?.message ?? String(err));
   } finally {

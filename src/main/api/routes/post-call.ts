@@ -41,6 +41,7 @@ import {
   callId,
   callOf,
   LIVE_REF_ERRORS,
+  readyFor,
   WRITE_ERRORS,
 } from "./common.ts";
 
@@ -189,7 +190,7 @@ export function postCallRoutes(r: Router<ApiApp>): void {
       const q = await c.app.query(id);
       const template = pickTemplate(c.app, q, b.template);
       const provider = c.app.provider();
-      const avail = await provider.available();
+      const avail = await readyFor(c, provider);
       if (!avail.ok) {
         return json(503, {
           error: "provider_unavailable",

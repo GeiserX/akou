@@ -65,6 +65,7 @@ import {
   callOf,
   LIVE_REF_ERRORS,
   nextItemId,
+  readyFor,
   resolveRef,
   WRITE_ERRORS,
 } from "./common.ts";
@@ -406,7 +407,7 @@ export function vocabRoutes(r: Router<ApiApp>): void {
         );
       }
       const provider = c.app.provider();
-      const avail = await provider.available();
+      const avail = await readyFor(c, provider);
       if (!avail.ok) {
         return json(503, {
           error: "provider_unavailable",

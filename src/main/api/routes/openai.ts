@@ -496,7 +496,7 @@ async function transcriptions(c: RouteContext<ApiApp>, task: JobTask): Promise<R
             { diarize: format === "diarized_json" },
             true,
           )
-        : chooseModel(
+        : await chooseModel(
             jobs,
             interactive && !namesModel(jobs, asked.model) ? laneAsk(jobs, {}) : asked,
             { diarize: format === "diarized_json" },
