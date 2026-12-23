@@ -21,7 +21,7 @@ On every system, akou needs less memory during a call and for its final transcri
 ### Faster
 - **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words four times a second. Now they get each change when it happens. A window that falls behind gets only the newest words.
 - **Dictated text arrives about a tenth of a second sooner.** akou no longer waits a fixed 100 ms after you let go of the key. The recorder says how much audio it sent, and akou starts writing once it has all of it.
-- **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording. You can cancel a question at once while its key is still being read. A cloud upload with no key is still refused before akou accepts it.
+- **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording. You can cancel a question at once while its key is still being read. With `asr.cloud.route` set to `api`, a cloud upload with no key is still refused before akou accepts it.
 - **`akou` commands start in less than half the time.** Each command now loads only its own code.
 - **A long call opens faster in the window**, which gets the call's history in batches.
 
