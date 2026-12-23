@@ -943,7 +943,7 @@ export const SETTINGS = {
     min: 0,
     max: 1440,
     default: 5,
-    doc: "Let go of the speech models the live recognizer loaded after this many minutes with no call and no dictation, to get their memory back. Each loads again at its next use: the first dictation after that waits about 1 to 2 s for its streaming model. A model a dictation warm-up loaded at start or after a call goes the same way. On a server the streaming model loaded at start goes the same way when no live client comes. A long value keeps about 1 to 2 GB resident with nothing in use. 0: as soon as nothing uses them; at most 1440 (a day), and a larger value in config.json is refused and the default is used.",
+    doc: "Let go of the speech models the live recognizer loaded after this many minutes with no call and no dictation, to get their memory back. Each loads again at its next use: the first dictation after that waits about 1 to 2 s for its streaming model. A model a dictation warm-up loaded at start or after a call goes the same way. On a server the streaming model loaded at start goes the same way when no live client comes. On a computer with 16 GB of memory or less, they also go when a call's final transcript starts, and dictation's load again after it. A long value keeps about 1 to 2 GB resident with nothing in use. 0: as soon as nothing uses them; at most 1440 (a day), and a larger value in config.json is refused and the default is used.",
   },
   "asr.warmAtStart": {
     type: "string",
