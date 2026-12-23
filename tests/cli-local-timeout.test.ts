@@ -10,9 +10,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "../src/main/cli/args.ts";
-import { COMMANDS } from "../src/main/cli/cli.ts";
 import { ApiClient, Hung, type RequestOptions, Unreachable } from "../src/main/cli/client.ts";
 import type { Command, Ctx } from "../src/main/cli/context.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 import { tempDir } from "./helpers.ts";
 
 let server: ReturnType<typeof Bun.serve>;

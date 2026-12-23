@@ -12,10 +12,11 @@
 
 import { describe, expect, test } from "bun:test";
 import { parseArgs } from "../src/main/cli/args.ts";
-import { COMMANDS, runCli } from "../src/main/cli/cli.ts";
+import { runCli } from "../src/main/cli/cli.ts";
 import type { ApiClient, ApiResponse, RequestOptions } from "../src/main/cli/client.ts";
 import type { Command, Ctx } from "../src/main/cli/context.ts";
 import { acceptedFlags, commandHelp } from "../src/main/cli/help.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 
 /** The flags a help page leaves out, of those the parser accepts for `cmd`. */
 export function unlistedFlags(cmd: Command, help: string): string[] {

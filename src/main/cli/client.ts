@@ -33,7 +33,7 @@ import { processAlive, readLock } from "../../core/log/writer.ts";
 import { TOKEN_FILE } from "../api/guard.ts";
 import { APP_LOCK, APP_VERSION, RUNTIME_FILE } from "../app-info.ts";
 import { APP_LOG } from "../app-log.ts";
-import { resolvePaths } from "../config/schema.ts";
+import { resolvePaths } from "../config/paths.ts";
 import {
   ANSWER_MS,
   HANGS_DIR,

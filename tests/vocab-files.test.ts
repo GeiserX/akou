@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fold } from "../src/core/log/fold.ts";
+import { defaultConfigDir } from "../src/main/config/paths.ts";
 import {
   buildDecodeList,
   DECODE_CAP,
@@ -11,7 +12,6 @@ import {
   vocabUsedDraft,
 } from "../src/main/vocab/decode-list.ts";
 import {
-  defaultConfigDir,
   emptyVocab,
   importGlossary,
   MAX_ENTRIES,

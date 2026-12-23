@@ -38,8 +38,8 @@ import { parseCallMode } from "../capture/call-mode.ts";
 import { DICTATION_FINALS } from "../dictation/engines.ts";
 import { checkRemotes } from "../server/remotes.ts";
 import { DICTIONARY_LANGUAGES } from "../vocab/dictionary.ts";
-import { defaultConfigDir } from "../vocab/files.ts";
 import { checkDictationHotkey, checkExtraHotkey } from "../window/hotkey.ts";
+import { type Paths, resolvePaths } from "./paths.ts";
 import { KEY_TEXT } from "./secrets.ts";
 
 export type SettingType =
@@ -1381,25 +1381,7 @@ function fromEnv(spec: SettingSpec, raw: string): unknown {
   }
 }
 
-/** Where akou keeps its own files. `AKOU_HOME` moves all of them, for tests. */
-export interface Paths {
-  home: string;
-  configDir: string;
-  configFile: string;
-}
-
-export function resolvePaths(
-  env: Record<string, string | undefined> = process.env,
-  platform: string = process.platform,
-): Paths {
-  const akouHome = env.AKOU_HOME;
-  const h = akouHome ?? homedir();
-  // With AKOU_HOME the config folder is inside it on every OS, never in %APPDATA%.
-  const configDir = akouHome
-    ? join(akouHome, ".config", "akou")
-    : defaultConfigDir(env, platform, h);
-  return { home: h, configDir, configFile: join(configDir, "config.json") };
-}
+export { type Paths, resolvePaths } from "./paths.ts";
 
 /** Defaults, with the machine-dependent ones computed from `home`. */
 export function resolveDefaults(paths: Paths): Settings {

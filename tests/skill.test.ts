@@ -11,7 +11,6 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { codexEnv, run } from "../scripts/gates/pg-k1-codex-skills.ts";
 import { APP_VERSION } from "../src/main/app-info.ts";
-import { COMMANDS } from "../src/main/cli/cli.ts";
 import type { ApiClient, ApiResponse } from "../src/main/cli/client.ts";
 import {
   akouCommand,
@@ -25,6 +24,7 @@ import {
   skillsDirSpec,
   skillVersion,
 } from "../src/main/cli/commands/skill.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 import { createMcpServer } from "../src/main/mcp/server.ts";
 import { cli } from "./cli-helpers.ts";
 import { tempDir } from "./helpers.ts";
