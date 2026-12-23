@@ -2390,6 +2390,11 @@ export class LiveAsr {
     return true;
   }
 
+  /** Whether a call or a dictation used the models since they were last let go. */
+  wasUsed(): boolean {
+    return this.used;
+  }
+
   /** Whether the Worker has its recognizer loaded, as far as it has said. */
   holdsRecognizer(): boolean {
     const id = modelNameFor(this.o.models);

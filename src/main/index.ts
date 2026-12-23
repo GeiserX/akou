@@ -849,6 +849,11 @@ export class AkouApp implements ApiApp {
   private warmAsked = false;
   /**
    * Qwen's llama-server for the in-call upgrade when dictation keeps none warm, with the spec it
+  /**
+   * What `startWarm` loaded went for a final pass, so it loads again after the last one; `use`: a
+   * call or a dictation had used it, so the idle time still counts for it.
+   */
+  private warmBack: { use: boolean } | null = null;
    * was made from. It gives way to a final pass on Metal, and stops when its call ends.
    */
   private liveQwen: { server: LlamaServer; key: string } | null = null;
@@ -3175,7 +3180,7 @@ export class AkouApp implements ApiApp {
    * theirs, and one that starts during the pass loads what it needs. A warm-up still loading keeps
    * them too (`LiveAsr.releaseNow`): its end asks again.
    */
-  private makeRoom(): void {
+  private makeRoom(held = this.startWarm?.holds() === true): boolean {
     const dictating = this.dictationSvc?.session()?.state;
     if (
       this.quitting ||
@@ -3184,13 +3189,23 @@ export class AkouApp implements ApiApp {
       dictating === "transcribing" ||
       dictating === "inserting"
     )
-      return;
-    this.asr?.releaseNow("before the final pass");
+      return false;
+    const use = this.asr?.wasUsed() === true;
+    if (!this.asr?.releaseNow("before the final pass")) return false;
+    if (held) this.warmBack = { use };
+    return true;
   }
 
-  /** Pass `id` no longer needs the room, however it ended: after the last, dictation's models load. */
+  /**
+   * Pass `id` no longer needs the room, however it ended: after the last, dictation's models load,
+   * and what `asr.warmAtStart` asks for if it was held back or let go.
+   */
   private roomDone(id: string): void {
-    if (this.roomFor.delete(id) && this.roomFor.size === 0) this.warmDictationModels();
+    if (!this.roomFor.delete(id) || this.roomFor.size > 0) return;
+    this.warmDictationModels();
+    if (this.warmAsked) this.warmAtStart();
+    if (this.warmBack) this.startWarm?.start();
+    this.warmBack = null;
   }
 
   /**
@@ -3377,11 +3392,14 @@ export class AkouApp implements ApiApp {
   warmAtStart(): void {
     this.warmAsked = true;
     const asr = this.asr;
+   * While a final pass needs the room (`roomFor`) it loads nothing: the pass's end asks again, and
+   * the memory is read then, not beside the pass.
     if (!asr || this.runMode !== "app" || this.quitting || this.startWarm) return;
     this.startWarm = new StartWarm({
       setting: () => this.cfg.settings["asr.warmAtStart"] as WarmSetting,
       available: this.o.availableMemory ?? (() => availableMemory()),
       load: async (recognizer) => {
+    if (this.roomFor.size > 0) return;
         const s = this.cfg.settings;
         const dictationStream = s["dictation.enabled"] && !sendsClip(s["dictation.engine"]);
         const choice = dictationStream ? null : chooseLiveSetup(this.liveContext()).choice;
@@ -3396,7 +3414,9 @@ export class AkouApp implements ApiApp {
         const before = process.memoryUsage().rss;
         const t = performance.now();
         // Not a use: the idle time leaves what the setting loads alone, memory alone lets it go.
-        await asr.warmDictation(choice, recognizer, false);
+        await asr.warmDictation(choice, recognizer, this.warmBack?.use ?? false);
+        // A pass that started while this loaded could not have the room yet.
+        if (this.roomFor.size > 0 && this.makeRoom(true)) return false;
         const gb = (n: number) => (n / 1024 ** 3).toFixed(2);
         this.log(
           "info",
