@@ -1067,6 +1067,7 @@ export class DictationSession {
     // first: the last one got every packet of its own before it.
     if (c?.end && c.samples > 0 && p.fileSeconds === 0) {
       this.ended(c);
+      this.late.samples = 0;
       c = null;
     }
     if (!c) {

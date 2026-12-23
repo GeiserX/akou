@@ -533,6 +533,20 @@ describe("the helper's stdout and stderr are two pipes", () => {
     expect(got).toEqual([640]);
   });
 
+  test("a session cut short by the next one's first packet takes nothing from it", async () => {
+    const { s, got } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    ended(s, 960, "1", "cancel");
+    // The first one's last packets never come, and the next one's audio is read before its lines.
+    s.onPacket(packet(320, 0));
+    s.onPacket(packet(320, 0.02));
+    started(s, "2");
+    ended(s, 640, "2");
+    await until(() => got.length === 1, 2000, "the decode");
+    expect(got).toEqual([640]);
+  });
+
   test("a counted session whose audio all came before its `session.started` ends at once", async () => {
     const { s, got } = session();
     s.onPacket(packet(320, 0));
