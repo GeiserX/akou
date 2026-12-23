@@ -674,7 +674,7 @@
         "tags": [
           "app"
         ],
-        "description": "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`.",
+        "description": "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. A start under way is waited for first.",
         "requestBody": {
           "required": false,
           "content": {

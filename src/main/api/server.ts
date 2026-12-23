@@ -237,6 +237,8 @@ export interface ApiApp {
   openWindow(call?: string): Promise<{ shown: true } | { url: string }>;
   /** The clean shutdown, after the answer is sent. */
   quit(): void;
+  /** The same, unless a call other than `live` records or is about to: then its id, and no quit. */
+  quitUnlessLive(live: string): Promise<string | null>;
   /** The API keys of server mode (SV-K2); none in app mode. */
   keys?(): KeyStore | null;
   /**

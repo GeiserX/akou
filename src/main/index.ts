@@ -2557,7 +2557,7 @@ export class AkouApp implements ApiApp {
   }
 
   async start(req: StartRequest): Promise<Outcome<StartAnswer>> {
-    const r = await this.startCall(req);
+    const r = await this.manager.underWay(this.startCall(req));
     // An attach started nothing: no "started" and no "refused" banner for it.
     if (r.ok && r.attached) return r;
     const by = req.by ?? "user";
@@ -4900,6 +4900,24 @@ export class AkouApp implements ApiApp {
     } else if (!r.ok) {
       this.log("warn", `quit: ${name} did not finish within ${ms / 1000} s; quitting without it`);
     }
+  }
+
+  /**
+   * The quit that may stop only the call `live` names, or none when it is empty. Another live call
+   * refuses it, and its id comes back. A start or a restart under way is waited for first, as long
+   * as its own limits let it take: until it settles nobody can say whether a call will record.
+   * Nothing awaits between the last look and the quit, so no start fits in between.
+   */
+  async quitUnlessLive(live: string): Promise<string | null> {
+    while (!this.quitting) {
+      const other = this.manager.live();
+      if (other && other.id !== live) return other.id;
+      const starts = this.manager.startsSettled();
+      if (!starts) break;
+      await starts;
+    }
+    void this.quit();
+    return null;
   }
 
   /**

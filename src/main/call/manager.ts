@@ -161,6 +161,8 @@ export class CallManager {
    * the event loop (docs/TRAPS.md #491).
    */
   private folderStage: Promise<void> | null = null;
+  /** Starts and restarts under way: each may still make a call live. */
+  private readonly coming = new Set<Promise<unknown>>();
   private warm = false;
   private initP: Promise<RecoveryAction[]> | null = null;
   /** Folders recovery could not read. They are skipped, never fatal. */
@@ -272,6 +274,19 @@ export class CallManager {
   live(): CallController | null {
     for (const c of this.controllers.values()) if (c.live) return c;
     return null;
+  }
+
+  /** Counts a start or a restart as under way from its first step until it settles. */
+  underWay<T>(p: Promise<T>): Promise<T> {
+    this.coming.add(p);
+    const done = () => void this.coming.delete(p);
+    p.then(done, done);
+    return p;
+  }
+
+  /** Settles with every start and restart under way now; null when there is none. */
+  startsSettled(): Promise<unknown> | null {
+    return this.coming.size > 0 ? Promise.allSettled(this.coming) : null;
   }
 
   /** Every known call, newest first. */
@@ -578,9 +593,16 @@ export class CallManager {
   }
 
   /** A new part in the same call. `last` is accepted here (DESIGN 6.2). */
-  async restart(
+  restart(
     ref: CallRef = "live",
     opts: { force?: boolean } = {},
+  ): Promise<Outcome<{ part: number }>> {
+    return this.underWay(this.restartCall(ref, opts));
+  }
+
+  private async restartCall(
+    ref: CallRef,
+    opts: { force?: boolean },
   ): Promise<Outcome<{ part: number }>> {
     await this.init();
     if (this.folderStage) await this.folderSettled();
