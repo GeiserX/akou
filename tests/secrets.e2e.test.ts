@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { keychainStore, type SecretStore } from "../src/main/config/secrets.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
+import { concat, silence, speak } from "./fixtures/asr-fake.ts";
+import { monoWav } from "./fixtures/audio.ts";
 import { tempDir } from "./helpers.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-security.ts");
@@ -56,14 +58,14 @@ describe("the Keychain store, through the security command", () => {
     const t = tempDir("akou-kc-");
     try {
       const kc = fakeKeychain(t.dir);
-      expect(kc.secrets.get("provider.apiKey")).toBeNull();
+      expect(await kc.secrets.get("provider.apiKey")).toBeNull();
       await kc.secrets.set("provider.apiKey", KEY);
-      expect(kc.secrets.get("provider.apiKey")).toBe(KEY);
+      expect(await kc.secrets.get("provider.apiKey")).toBe(KEY);
       expect(kc.items()).toEqual({ "akou/provider.apiKey": KEY });
       await kc.secrets.set("provider.apiKey", "sk-second!key");
-      expect(kc.secrets.get("provider.apiKey")).toBe("sk-second!key");
+      expect(await kc.secrets.get("provider.apiKey")).toBe("sk-second!key");
       await kc.secrets.remove("provider.apiKey");
-      expect(kc.secrets.get("provider.apiKey")).toBeNull();
+      expect(await kc.secrets.get("provider.apiKey")).toBeNull();
       // Removing one that is not there is not an error.
       await kc.secrets.remove("provider.apiKey");
       // `security -w` prints any other text as hex, so it could not be read back: refused first.
@@ -89,11 +91,11 @@ describe("the Keychain store, through the security command", () => {
       const dropped = fakeKeychain(t.dir, "drop");
       await expect(dropped.secrets.set("provider.apiKey", KEY)).rejects.toThrow("did not keep");
       const locked = fakeKeychain(t.dir, "all");
-      expect(() => locked.secrets.get("provider.apiKey")).toThrow("could not be read");
+      await expect(locked.secrets.get("provider.apiKey")).rejects.toThrow("could not be read");
       // A Keychain that never answers fails after the time limit instead of holding the app.
       const stuck = fakeKeychain(t.dir, "hang", 300);
       const at = Date.now();
-      expect(() => stuck.secrets.get("provider.apiKey")).toThrow("could not be read");
+      await expect(stuck.secrets.get("provider.apiKey")).rejects.toThrow("could not be read");
       expect(Date.now() - at).toBeLessThan(4000);
     } finally {
       t.cleanup();
@@ -177,7 +179,7 @@ describe("the app keeps the API key in the Keychain", () => {
     let refuse = "";
     const store: SecretStore = {
       where: "keychain",
-      get: (k) => items.get(k) ?? null,
+      get: async (k) => items.get(k) ?? null,
       set: async (k, v) => {
         // Like the Keychain's read back: the value is written, then the save is refused.
         items.set(k, v);
@@ -230,7 +232,7 @@ describe("the app keeps the API key in the Keychain", () => {
     let refuse = "";
     const store: SecretStore = {
       where: "keychain",
-      get: (k) => {
+      get: async (k) => {
         if (unreadable && k === "provider.apiKey") throw new Error("the Keychain is locked");
         return items.get(k) ?? null;
       },
@@ -338,6 +340,189 @@ test("a save that lands while another waits on the Keychain loses neither", asyn
   });
 });
 
+/** A store whose reads answer only once `open` is called, as a Keychain waiting on a prompt. */
+function heldStore(held: Record<string, string>, fail = false) {
+  const items = new Map(Object.entries(held));
+  const gate = Promise.withResolvers<void>();
+  const store: SecretStore = {
+    where: "keychain",
+    get: async (k) => {
+      const v = items.get(k) ?? null;
+      await gate.promise;
+      if (fail) throw new Error("the Keychain could not be read (security exit 51)");
+      return v;
+    },
+    set: async (k, v) => {
+      items.set(k, v);
+    },
+    remove: async (k) => {
+      items.delete(k);
+    },
+  };
+  return { store, items, open: () => gate.resolve() };
+}
+
+/** Whether `p` settles within `ms`. */
+const within = (p: Promise<unknown>, ms: number): Promise<boolean> =>
+  Promise.race([
+    p.then(
+      () => true,
+      () => true,
+    ),
+    Bun.sleep(ms).then(() => false),
+  ]);
+
+describe("the start does not wait for the Keychain", () => {
+  test("a Keychain that never answers: akou is up and records before the read gives up", async () => {
+    const from = Date.now();
+    await withRig(
+      { settings: { "provider.kind": "anthropic" }, refuse: "hang", timeoutMs: 20_000 },
+      async (rig) => {
+        await rig.startCall();
+        const st = await rig.api("GET", "/status");
+        expect(st.body.provider).toMatchObject({ id: "anthropic", state: "checking" });
+        expect(Date.now() - from).toBeLessThan(20_000);
+      },
+    );
+  }, 60_000);
+
+  test("the settings read, a save and the assistant wait for the key; the save wins", async () => {
+    const kc = heldStore({ "provider.apiKey": "sk-old-1", "asr.cloud.apiKey": "sk-cloud-1" });
+    const rig = await appRig({ settings: { "provider.kind": "anthropic" }, secrets: kc.store });
+    try {
+      const provider = rig.app.provider().available();
+      const read = rig.api("GET", "/config");
+      const save = rig.api("PATCH", "/config", { "provider.apiKey": "sk-new-2" });
+      expect(await within(Promise.race([provider, read, save]), 200)).toBe(false);
+      // A question cancelled meanwhile ends at once, not when the Keychain answers.
+      const stop = new AbortController();
+      const asked = rig.app
+        .provider()
+        .complete({ system: "", prompt: "" } as never, () => {}, stop.signal);
+      stop.abort();
+      await expect(asked).rejects.toThrow();
+      kc.open();
+      expect(await provider).toMatchObject({ ok: true });
+      expect((await read).body.settings["provider.apiKey"]).toBe("(set)");
+      expect((await save).status).toBe(200);
+      // The value written meanwhile is the one kept and used; the other key was read as it is.
+      expect(kc.items.get("provider.apiKey")).toBe("sk-new-2");
+      expect(rig.app.config().settings["provider.apiKey"]).toBe("sk-new-2");
+      expect(rig.app.config().settings["asr.cloud.apiKey"]).toBe("sk-cloud-1");
+      expect(configText(rig)).not.toContain("sk-");
+      expect((await rig.api("GET", "/status")).body.provider.state).toBe("available");
+    } finally {
+      kc.open();
+      await rig.close();
+    }
+  });
+
+  test("a save of another setting meanwhile does not drop the stored key", async () => {
+    const kc = heldStore({ "provider.apiKey": "sk-old-1" });
+    const rig = await appRig({ settings: { "provider.kind": "anthropic" }, secrets: kc.store });
+    try {
+      const save = rig.api("PATCH", "/config", { "provider.model": "claude-x" });
+      const off = rig.api("PATCH", "/config", { "asr.cloud.apiKey": null });
+      expect(await within(save, 100)).toBe(false);
+      kc.open();
+      expect([(await save).status, (await off).status]).toEqual([200, 200]);
+      expect(kc.items.get("provider.apiKey")).toBe("sk-old-1");
+      expect(rig.app.config().settings["provider.apiKey"]).toBe("sk-old-1");
+    } finally {
+      kc.open();
+      await rig.close();
+    }
+  });
+
+  test("a read that fails late leaves no key and says so, and a save then sets one", async () => {
+    const kc = heldStore({ "provider.apiKey": "sk-old-1" }, true);
+    const rig = await appRig({ settings: { "provider.kind": "anthropic" }, secrets: kc.store });
+    try {
+      const provider = rig.app.provider().available();
+      kc.open();
+      expect(await provider).toMatchObject({ ok: false, reason: "provider.apiKey is not set" });
+      expect(rig.logs.some((l) => l.level === "warn" && l.msg.includes("no key for now"))).toBe(
+        true,
+      );
+      expect((await rig.api("PATCH", "/config", { "provider.apiKey": "sk-5" })).status).toBe(200);
+      expect((await rig.api("GET", "/status")).body.provider.state).toBe("available");
+    } finally {
+      kc.open();
+      await rig.close();
+    }
+  });
+
+  test("a key still in the config file is used at once, with no Keychain read to wait for", async () => {
+    const kc = heldStore({});
+    const rig = await appRig({
+      settings: { "provider.kind": "anthropic", "provider.apiKey": KEY },
+      secrets: kc.store,
+    });
+    try {
+      expect(await rig.app.provider().available()).toMatchObject({ ok: true });
+      expect((await rig.api("GET", "/status")).body.provider.state).toBe("available");
+    } finally {
+      kc.open();
+      await rig.close();
+    }
+  });
+
+  test("a cloud job, a cloud dictation and the Test wait for the key, and are sent with it", async () => {
+    const seen: (string | null)[] = [];
+    const cloud = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        seen.push(req.headers.get("authorization"));
+        return Response.json({
+          choices: [{ message: { role: "assistant", content: "Hola, mundo." } }],
+        });
+      },
+    });
+    const kc = heldStore({ "asr.cloud.apiKey": "sk-cloud-1" });
+    const rig = await appRig({
+      settings: {
+        "asr.cloud.route": "api",
+        "asr.cloud.url": `http://127.0.0.1:${cloud.port}/v1`,
+        "asr.cloud.model": "m",
+        "asr.cloud.fallback": "error",
+      },
+      secrets: kc.store,
+    });
+    try {
+      const post = (path: string, fields: Record<string, string>) => {
+        const form = new FormData();
+        const wav = monoWav(concat(silence(0.6), speak(["hello"]), silence(1)));
+        form.append("file", new Blob([wav]), "clip.wav");
+        for (const [k, v] of Object.entries(fields)) form.append(k, v);
+        return fetch(`http://127.0.0.1:${rig.port}/v1${path}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${rig.token}`, "x-akou-client": "test" },
+          body: form,
+        });
+      };
+      const job = await post("/jobs", { preset: "cloud" });
+      expect(job.status).toBe(202);
+      const id = ((await job.json()) as { id: string }).id;
+      const dictated = post("/dictations", { engine: "cloud" });
+      const tested = rig.api("POST", "/cloud/test");
+      expect(await within(Promise.race([dictated, tested]), 300)).toBe(false);
+      expect(seen).toEqual([]);
+      kc.open();
+      expect(await (await dictated).json()).toMatchObject({ text: "Hola, mundo." });
+      expect((await tested).body.ok).toBe(true);
+      const done = await rig.api("GET", `/jobs/${id}?wait=20`);
+      expect(done.body.status).toBe("done");
+      expect(seen.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(seen)).toEqual(new Set(["Bearer sk-cloud-1"]));
+    } finally {
+      kc.open();
+      await rig.close();
+      cloud.stop(true);
+    }
+  }, 40_000);
+});
+
 describe("server mode", () => {
   test("keeps the key in the config file, since a server has no login Keychain", async () => {
     await withRig(
@@ -433,13 +618,13 @@ describe.skipIf(process.platform !== "darwin" || !process.env.CI)(
         expect(security(["create-keychain", "-p", "akou-test", file])).toBe(0);
         expect(security(["unlock-keychain", "-p", "akou-test", file])).toBe(0);
         const kc = keychainStore({ keychain: file, service: "akou-test" });
-        expect(kc.get("provider.apiKey")).toBeNull();
+        expect(await kc.get("provider.apiKey")).toBeNull();
         await kc.set("provider.apiKey", KEY);
-        expect(kc.get("provider.apiKey")).toBe(KEY);
+        expect(await kc.get("provider.apiKey")).toBe(KEY);
         await kc.set("provider.apiKey", "sk-second!key");
-        expect(kc.get("provider.apiKey")).toBe("sk-second!key");
+        expect(await kc.get("provider.apiKey")).toBe("sk-second!key");
         await kc.remove("provider.apiKey");
-        expect(kc.get("provider.apiKey")).toBeNull();
+        expect(await kc.get("provider.apiKey")).toBeNull();
         await kc.remove("provider.apiKey");
         // `security -i` exits with its last command's status, so a refused save is seen.
         const missing = `delete-generic-password -s akou-test -a none ${file}\n`;

@@ -236,6 +236,8 @@ export interface JobServiceOptions {
   version: string;
   /** The engine for one recognizer id, or null when there is none. */
   models(recognizer: string): ModelSpec | null;
+  /** What `models` still waits for before a job on this recognizer runs; undefined for nothing. */
+  ready?(recognizer: string): Promise<void> | undefined;
   /** The models on disk, their downloads, ledger and sweep (SERVER.md section 12). */
   shelf: ModelStore;
   /** `server.default_model`, as the settings hold it now. */
@@ -1588,6 +1590,8 @@ export class JobService {
     // The GPU line's turn, once taken (`gpuTurn`); given back however the run ends.
     let release: (() => void) | null = null;
     try {
+      const wait = this.o.ready?.(model);
+      if (wait) await wait;
       let spec = this.o.models(model);
       // A dictation does not wait for word times: its words keep none, and the result says so.
       if (job.interactive && spec?.final?.aligner) {

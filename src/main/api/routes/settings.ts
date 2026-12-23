@@ -51,7 +51,8 @@ export function settingsRoutes(r: Router<ApiApp>): void {
       modes: ["app", "server"],
       ok: 200,
     },
-    (c) => {
+    async (c) => {
+      await c.app.keysRead?.();
       const cfg = c.app.config();
       const keychain = c.app.secretStore?.() === "keychain";
       return json(200, {

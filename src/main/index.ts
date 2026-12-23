@@ -340,16 +340,18 @@ export const QUIT_FINAL_GRACE_MS = 5_000;
 export const QUIT_STEP_MS = 3_000;
 /** Stopping the live call: the stop budget, the kill grace and the live recognizer's flush. */
 const QUIT_CALLS_MS = 15_000;
+/** How long `status` waits for the provider's key from the Keychain before it says `checking`. */
+const STATUS_KEY_WAIT_MS = 1_000;
 /** A Codex the last harness look missed is looked for again after this long (the cloud engine). */
 const CODEX_RELOOK_MS = 30_000;
 /** How long a settings change waits for the dictation helper to take or refuse new keys. */
 const REBIND_ANSWER_MS = 3_000;
-/** A running final pass pushes the status to the window at most this often, so its note moves. */
-export const FINAL_PUSH_MS = 2_000;
 /** A machine with this much memory or less lets the live models go before a final pass, GB. */
 export const FINAL_ROOM_GB = 16;
 /** `roomFor`'s entry for the passes left over from earlier runs, between two of them. */
 const BACKLOG = "backlog";
+/** A running final pass pushes the status to the window at most this often, so its note moves. */
+export const FINAL_PUSH_MS = 2_000;
 /** How often dictation looks whether a final pass still holds the GPU `best` gave way to (DC-E2). */
 export const BEST_REWARM_MS = 5_000;
 /** How often the app looks again for a tailnet address, while `network.bind` is tailnet and none is. */
@@ -775,6 +777,10 @@ export class AkouApp implements ApiApp {
   private readonly secretsInFile = new Set<StoredSecret>();
   /** Keys the store could not read at start: what it holds for them is unknown until a save. */
   private readonly secretsUnread = new Set<StoredSecret>();
+  /** Keys whose read at start is still running: whoever needs one waits for `secretsRead`. */
+  private readonly secretsPending = new Set<StoredSecret>();
+  /** The stored keys' read at start, over once each is known, absent or refused. Never rejects. */
+  private readonly secretsRead: Promise<void>;
   private discovering = false;
   /** Harness discovery's run once started, for a caller that may wait for it. */
   private discoveryRun: Promise<void> | null = null;
@@ -825,17 +831,17 @@ export class AkouApp implements ApiApp {
   private codexLookedAt = 0;
   /** Warm-ups of a dictation's models on the live Worker still running (DC-E7). */
   private dictationWarming = 0;
+  /**
+   * The final passes the live models give way to (`needsRoom`), from when each is queued to its
+   * end: meanwhile dictation's models are not loaded ahead, and the last one's end loads them.
+   */
+  private readonly roomFor = new Set<string>();
   /** The next look at whether `best` may be warmed again, while it gives way to the GPU's holder. */
   private bestRewarm: unknown = null;
   /** The live models loaded at start (`asr.warmAtStart`), once the entry point asked for it. */
   private startWarm: StartWarm | null = null;
   private warmAsked = false;
   /**
-  /**
-   * The final passes the live models give way to (`needsRoom`), from when each is queued to its
-   * end: meanwhile dictation's models are not loaded ahead, and the last one's end loads them.
-   */
-  private readonly roomFor = new Set<string>();
    * Qwen's llama-server for the in-call upgrade when dictation keeps none warm, with the spec it
    * was made from. It gives way to a final pass on Metal, and stops when its call ends.
    */
@@ -857,7 +863,10 @@ export class AkouApp implements ApiApp {
     // Server mode keeps the key in the file on every system, and never writes it to a Keychain.
     const server = cfg.settings["server.enabled"];
     this.secrets = server ? null : (o.secrets ?? null);
-    this.cfg = this.readSecrets(cfg, server ? (o.secrets ?? null) : this.secrets);
+    this.cfg = cfg;
+    this.secretsRead = this.readSecrets(server ? (o.secrets ?? null) : this.secrets);
+    // The first save starts after the read, so what it writes wins over what the store held.
+    this.saving = this.secretsRead;
     this.version = o.version ?? APP_VERSION;
     this.clock = o.clock ?? realClock;
     this.configDir = cfg.paths.configDir;
@@ -1006,6 +1015,40 @@ export class AkouApp implements ApiApp {
   provider(): Provider {
     if (this.o.provider) return this.o.provider;
     const s = this.cfg.settings;
+    const kind = s["provider.kind"];
+    if (
+      this.secretsPending.has("provider.apiKey") &&
+      (kind === "anthropic" || kind === "openai-compatible")
+    )
+      return this.providerOnceRead(kind, s);
+    return this.providerFor(s);
+  }
+
+  /** The provider while its key is still being read: it waits for the key, then answers as usual. */
+  private providerOnceRead(id: Provider["id"], s: LoadedConfig["settings"]): Provider {
+    const made = () =>
+      this.providerFor({ ...s, "provider.apiKey": this.secretValues.get("provider.apiKey") ?? "" });
+    return {
+      id,
+      available: async () => {
+        await this.secretsRead;
+        return made().available();
+      },
+      complete: async (req, onToken, signal) => {
+        // A cancel or a deadline does not wait for the Keychain.
+        const stop = Promise.withResolvers<void>();
+        const onAbort = () => stop.resolve();
+        signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) onAbort();
+        await Promise.race([this.secretsRead, stop.promise]);
+        signal.removeEventListener("abort", onAbort);
+        signal.throwIfAborted();
+        return made().complete(req, onToken, signal);
+      },
+    };
+  }
+
+  private providerFor(s: LoadedConfig["settings"]): Provider {
     switch (s["provider.kind"]) {
       case "harness":
         return new HarnessProvider({
@@ -1061,7 +1104,16 @@ export class AkouApp implements ApiApp {
 
   /** What `status` and `akou_ask`'s visibility read: `{state, id, harness?, detail | reason}`. */
   async providerStatus(): Promise<Record<string, unknown>> {
+    // A Keychain that waits on a prompt must not hold `status`, which the window opens with.
+    if (this.secretsPending.has("provider.apiKey"))
+      await withDeadline(realClock, this.secretsRead, STATUS_KEY_WAIT_MS);
     const p = this.provider();
+    if (
+      this.secretsPending.has("provider.apiKey") &&
+      (p.id === "anthropic" || p.id === "openai-compatible") &&
+      !this.o.provider
+    )
+      return { state: "checking", id: p.id, reason: "the key is being read from the Keychain" };
     const a = await p.available();
     const harness = p instanceof HarnessProvider ? p.label() : undefined;
     const checking =
@@ -1220,6 +1272,7 @@ export class AkouApp implements ApiApp {
       name: liveModelName(r.model === "qwen" ? QWEN_ASR : RECOGNIZER),
       reviewer,
       everySeconds: r.everySeconds,
+      ...(r.model === "qwen" ? {} : { onRecognizer: true }),
       // A read does not wait on Qwen while a final pass holds its GPU.
       ...(r.model === "qwen" ? { busy: () => this.finalHoldsGpu() } : {}),
     };
@@ -1281,7 +1334,6 @@ export class AkouApp implements ApiApp {
           log: (level, msg) => this.log(level, `second pass: ${msg}`),
         });
         const [only] = langs;
-      ...(r.model === "qwen" ? {} : { onRecognizer: true }),
         return qwen.decode({
           samples,
           lang: langs.length === 1 && only ? only : "auto",
@@ -2212,8 +2264,13 @@ export class AkouApp implements ApiApp {
     return this.cfg;
   }
 
+  /** Once the stored keys are in the settings, or known to be absent or refused. */
+  keysRead(): Promise<void> {
+    return this.secretsRead;
+  }
+
   /** The save running now: the next one starts after it, so none writes a copy made before it. */
-  private saving: Promise<unknown> = Promise.resolve();
+  private saving: Promise<unknown>;
 
   async saveConfig(
     file: ConfigFile | ((current: ConfigFile) => ConfigFile),
@@ -2346,13 +2403,15 @@ export class AkouApp implements ApiApp {
   }
 
   /**
-   * At start: the store's keys are read. A key still in `config.json` stays in use from there
-   * until `moveSecrets` has it in the store. In server mode, which keeps keys in the file, a key
+   * At start: the store's keys are read behind the start, which never waits for them; a save, the
+   * assistant and the cloud engine do. A key still in `config.json` needs no read and stays in use
+   * from there until `moveSecrets` has it in the store. In server mode, which keeps keys in the file, a key
    * the app moved into the Keychain before is still read from there while the file has none, so
    * turning server mode on does not lose it. A store that cannot be read leaves no key.
    */
-  private readSecrets(cfg: LoadedConfig, store: SecretStore | null): LoadedConfig {
-    if (!store) return cfg;
+  private async readSecrets(store: SecretStore | null): Promise<void> {
+    if (!store) return;
+    const cfg = this.cfg;
     for (const k of STORED_SECRETS) {
       const inFile = cfg.file[k];
       if (typeof inFile === "string" && inFile !== "") {
@@ -2362,21 +2421,30 @@ export class AkouApp implements ApiApp {
         }
         continue;
       }
-      try {
-        const v = store.get(k);
-        if (!v) continue;
-        this.secretValues.set(k, v);
-        if (!this.secrets)
-          this.log(
-            "warn",
-            `${k} is read from the Keychain; server mode keeps it in the config file, so set it there`,
-          );
-      } catch (err) {
-        this.secretsUnread.add(k);
-        this.log("warn", `${k}: ${(err as Error).message}; it has no key for now`);
-      }
+      this.secretsPending.add(k);
     }
-    return this.withSecrets(cfg);
+    this.cfg = this.withSecrets(cfg);
+    if (this.secretsPending.size === 0) return;
+    await Promise.all(
+      [...this.secretsPending].map(async (k) => {
+        try {
+          const v = await store.get(k);
+          if (!v) return;
+          this.secretValues.set(k, v);
+          if (!this.secrets)
+            this.log(
+              "warn",
+              `${k} is read from the Keychain; server mode keeps it in the config file, so set it there`,
+            );
+        } catch (err) {
+          this.secretsUnread.add(k);
+          this.log("warn", `${k}: ${(err as Error).message}; it has no key for now`);
+        }
+      }),
+    );
+    this.secretsPending.clear();
+    this.cfg = this.withSecrets(this.cfg);
+    for (const fn of this.statusWatchers) fn();
   }
 
   /**
@@ -3044,6 +3112,7 @@ export class AkouApp implements ApiApp {
       step: null,
       waiting: ahead?.call ?? null,
     });
+    if (this.needsRoom(models)) this.roomFor.add(id);
     const p = finalizeCall(c, {
       models,
       audio,
@@ -3053,6 +3122,7 @@ export class AkouApp implements ApiApp {
       signal: this.finalStop.signal,
       ...(ahead ? { waitFor: ahead.done } : {}),
       onStarted: () => {
+        if (this.roomFor.has(id)) this.makeRoom();
         const r = this.finalRuns.get(id);
         if (r?.waiting) {
           r.waiting = null;
@@ -3071,6 +3141,7 @@ export class AkouApp implements ApiApp {
         this.finals.delete(id);
         this.finalRuns.delete(id);
         if (this.qwenLine?.call === id) this.qwenLine = null;
+        this.roomDone(id);
         for (const fn of this.statusWatchers) fn();
       });
     if (qwen) this.qwenLine = { call: id, done: p };
@@ -3079,77 +3150,6 @@ export class AkouApp implements ApiApp {
     return null;
   }
 
-  /**
-   * A file job's turn on the one Qwen line (app mode): it waits behind the Qwen pass ahead of it,
-   * a call's final pass or another job, and holds the line until it calls the function returned,
-   * so a final pass that starts meanwhile waits for it in turn. A second llama-server on Metal
-   * would stop the first, which is how a job would end a call's final pass halfway.
-   */
-  private async qwenTurn(id: string, signal: AbortSignal): Promise<() => void> {
-    const ahead = this.qwenLine;
-    let ended = () => {};
-    const done = new Promise<void>((r) => {
-      ended = r;
-    });
-    this.qwenLine = { call: id, done };
-    // The job's place in the line ends only once the pass ahead has ended too: a job cancelled
-    // while it waits must not let the pass behind it start beside the one still running.
-    const release = () => {
-      const finish = () => {
-        ended();
-        if (this.qwenLine?.done === done) this.qwenLine = null;
-      };
-      if (ahead) ahead.done.catch(() => {}).then(finish);
-      else finish();
-    };
-    // An aborted job never waits; a job that waited drops its listener, so a signal that is
-    // never aborted does not keep one closure per job.
-    if (ahead && !signal.aborted) {
-      this.log("info", `job ${id}: waits for the Qwen pass on ${ahead.call}`);
-      let onAbort = () => {};
-      const aborted = new Promise<void>((r) => {
-        onAbort = () => r();
-        signal.addEventListener("abort", onAbort, { once: true });
-      });
-      await Promise.race([ahead.done.catch(() => {}), aborted]);
-    if (this.needsRoom(models)) this.roomFor.add(id);
-      signal.removeEventListener("abort", onAbort);
-    }
-    return release;
-  }
-
-  /**
-   * A running pass moved: kept for `GET /status`, and the status pushed to the window at most
-   * every `FINAL_PUSH_MS`, so its note moves without a log event per piece.
-   */
-        if (this.roomFor.has(id)) this.makeRoom();
-  private finalMoved(id: string, done_s: number, total_s: number, step: FinalStep): void {
-    const r = this.finalRuns.get(id);
-    if (!r) return;
-    const stepped = r.step !== step;
-    r.done_s = done_s;
-    r.total_s = total_s;
-    r.step = step;
-    const now = this.clock.now();
-    // A new step is pushed at once; figures within decoding at most every `FINAL_PUSH_MS`.
-    if (!stepped && now - r.pushedAt < FINAL_PUSH_MS) return;
-    r.pushedAt = now;
-    for (const fn of this.statusWatchers) fn();
-  }
-
-  /**
-   * A final pass finished here: its models count as used (the sweep's ledger), and the
-   * recognizer's speed on this machine is one run more (the Models page, SV-U6): the pass's decode
-   * time alone, without the Worker's start, the model loads or the speaker labels.
-        this.roomDone(id);
-   */
-  private ranModels(model: string, audioS: number, decodeS: number): void {
-    const shelf = this.shelf;
-    if (!shelf || this.givenRecognizer()) return;
-    // A fusion pass: each engine was used, and the pass's time is theirs together, so it measures
-    // no one engine's speed.
-    const fused = fusionParts(model)?.engines;
-    if (fused) {
   /**
    * Whether a final pass on `models` needs the memory the live models hold: on a machine of
    * `FINAL_ROOM_GB` or less, always; on a bigger one, only when the pass and the live Worker would
@@ -3186,6 +3186,74 @@ export class AkouApp implements ApiApp {
     if (this.roomFor.delete(id) && this.roomFor.size === 0) this.warmDictationModels();
   }
 
+  /**
+   * A file job's turn on the one Qwen line (app mode): it waits behind the Qwen pass ahead of it,
+   * a call's final pass or another job, and holds the line until it calls the function returned,
+   * so a final pass that starts meanwhile waits for it in turn. A second llama-server on Metal
+   * would stop the first, which is how a job would end a call's final pass halfway.
+   */
+  private async qwenTurn(id: string, signal: AbortSignal): Promise<() => void> {
+    const ahead = this.qwenLine;
+    let ended = () => {};
+    const done = new Promise<void>((r) => {
+      ended = r;
+    });
+    this.qwenLine = { call: id, done };
+    // The job's place in the line ends only once the pass ahead has ended too: a job cancelled
+    // while it waits must not let the pass behind it start beside the one still running.
+    const release = () => {
+      const finish = () => {
+        ended();
+        if (this.qwenLine?.done === done) this.qwenLine = null;
+      };
+      if (ahead) ahead.done.catch(() => {}).then(finish);
+      else finish();
+    };
+    // An aborted job never waits; a job that waited drops its listener, so a signal that is
+    // never aborted does not keep one closure per job.
+    if (ahead && !signal.aborted) {
+      this.log("info", `job ${id}: waits for the Qwen pass on ${ahead.call}`);
+      let onAbort = () => {};
+      const aborted = new Promise<void>((r) => {
+        onAbort = () => r();
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      await Promise.race([ahead.done.catch(() => {}), aborted]);
+      signal.removeEventListener("abort", onAbort);
+    }
+    return release;
+  }
+
+  /**
+   * A running pass moved: kept for `GET /status`, and the status pushed to the window at most
+   * every `FINAL_PUSH_MS`, so its note moves without a log event per piece.
+   */
+  private finalMoved(id: string, done_s: number, total_s: number, step: FinalStep): void {
+    const r = this.finalRuns.get(id);
+    if (!r) return;
+    const stepped = r.step !== step;
+    r.done_s = done_s;
+    r.total_s = total_s;
+    r.step = step;
+    const now = this.clock.now();
+    // A new step is pushed at once; figures within decoding at most every `FINAL_PUSH_MS`.
+    if (!stepped && now - r.pushedAt < FINAL_PUSH_MS) return;
+    r.pushedAt = now;
+    for (const fn of this.statusWatchers) fn();
+  }
+
+  /**
+   * A final pass finished here: its models count as used (the sweep's ledger), and the
+   * recognizer's speed on this machine is one run more (the Models page, SV-U6): the pass's decode
+   * time alone, without the Worker's start, the model loads or the speaker labels.
+   */
+  private ranModels(model: string, audioS: number, decodeS: number): void {
+    const shelf = this.shelf;
+    if (!shelf || this.givenRecognizer()) return;
+    // A fusion pass: each engine was used, and the pass's time is theirs together, so it measures
+    // no one engine's speed.
+    const fused = fusionParts(model)?.engines;
+    if (fused) {
       const set = this.runningSet()
         .map((m) => m.id)
         .filter((m) => m !== RECOGNIZER || fused.includes(RECOGNIZER));
@@ -3485,7 +3553,13 @@ export class AkouApp implements ApiApp {
 
   /** Why the cloud engine cannot run now, or null when it can. */
   cloudRefusal(): string | null {
-    return cloudRefusal(this.cfg.settings, this.cloudContext());
+    const s = this.cfg.settings;
+    // A key still being read is not a missing one: the job or the dictation waits for it.
+    const reading = this.secretsPending.has("asr.cloud.apiKey");
+    return cloudRefusal(
+      reading ? { ...s, "asr.cloud.apiKey": "(reading)" } : s,
+      this.cloudContext(),
+    );
   }
 
   /**
@@ -3518,6 +3592,7 @@ export class AkouApp implements ApiApp {
 
   /** The cloud engine's standing for the Settings card (`GET /v1/cloud`): no audio is sent. */
   async cloudStatus(): Promise<CloudStatus> {
+    await this.secretsRead;
     return cloudStatus(this.cfg.settings, {
       ...this.cloudContext(),
       codex: await this.cloudCodexFound(),
@@ -3527,6 +3602,7 @@ export class AkouApp implements ApiApp {
 
   /** The Settings card's Test (`POST /v1/cloud/test`): one second of quiet, as a job sends it. */
   async cloudTest(): Promise<CloudTest> {
+    await this.secretsRead;
     const s = this.cfg.settings;
     const ctx = this.cloudContext();
     const spec = cloudSpec(s, {
@@ -3565,8 +3641,13 @@ export class AkouApp implements ApiApp {
   private async cloudClip(
     samples: Float32Array,
     o: Parameters<DictationEngine["decode"]>[1],
-    s: LoadedConfig["settings"],
+    at: LoadedConfig["settings"],
   ): Promise<Awaited<ReturnType<DictationEngine["decode"]>>> {
+    let s = at;
+    if (this.secretsPending.has("asr.cloud.apiKey") && s["asr.cloud.route"] === "api") {
+      await this.secretsRead;
+      s = { ...s, "asr.cloud.apiKey": this.secretValues.get("asr.cloud.apiKey") ?? "" };
+    }
     const ctx = this.cloudContext();
     const codex = await this.cloudCodexFound(s);
     const spec = cloudSpec(s, { ...ctx, codex, version: this.version });
@@ -3855,7 +3936,7 @@ export class AkouApp implements ApiApp {
     const jobs = this.jobService;
     if (!jobs) return undefined;
     if (name === "best") return jobs.obtainable(QWEN_ASR);
-    if (name === "cloud") return cloudRefusal(this.cfg.settings, this.cloudContext()) === null;
+    if (name === "cloud") return this.cloudRefusal() === null;
     // `fusion`: every engine of its list, what each runs on and the helpers (ASR-6).
     if (name === "fusion") {
       const f = fusionChoice(this.cfg.settings);
@@ -4266,6 +4347,20 @@ export class AkouApp implements ApiApp {
       });
   }
 
+  /** Dictation is on, and decodes here. */
+  private warmsDictation(): boolean {
+    const s = this.cfg.settings;
+    return s["dictation.enabled"] && !sendsClip(s["dictation.engine"]);
+  }
+
+  /** Dictation's warm-up loads Parakeet: its text comes from it, or there is no streaming model. */
+  private warmsRecognizer(): boolean {
+    return (
+      this.warmsDictation() &&
+      (this.dictationStreamChoice() === null || this.dictationVerdict().engine === "fast")
+    );
+  }
+
   /**
    * DC-L3's audio check as it can run now: on the `best` engine dictation keeps warm, once its
    * server is up and loaded. Otherwise null, and a fix is proposed with `evidence: none`: a cold
@@ -4347,20 +4442,6 @@ export class AkouApp implements ApiApp {
       }
     }
   }
-  /** Dictation is on, and decodes here. */
-  private warmsDictation(): boolean {
-    const s = this.cfg.settings;
-    return s["dictation.enabled"] && !sendsClip(s["dictation.engine"]);
-  }
-
-  /** Dictation's warm-up loads Parakeet: its text comes from it, or there is no streaming model. */
-  private warmsRecognizer(): boolean {
-    return (
-      this.warmsDictation() &&
-      (this.dictationStreamChoice() === null || this.dictationVerdict().engine === "fast")
-    );
-  }
-
 
   /**
    * The engine a dictation decodes on, read at each press: `remote` sends the audio to
@@ -4627,7 +4708,12 @@ export class AkouApp implements ApiApp {
         defaultModel: () => s()["server.default_model"],
         auto: () => this.autoChoice(),
         fusion: () => fusionChoice(s()),
-        cloud: () => cloudRefusal(s(), this.cloudContext()),
+        cloud: () => this.cloudRefusal(),
+        // Only a cloud job needs a stored key; undefined, and no wait, once it is read.
+        ready: (recognizer) =>
+          recognizer === CLOUD_ENGINE && this.secretsPending.has("asr.cloud.apiKey")
+            ? this.secretsRead
+            : undefined,
         diarizer: () => this.runningDiarizer(),
         secrets: (id) => {
           const secret = keys?.secretOf(id);
