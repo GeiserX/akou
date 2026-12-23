@@ -513,7 +513,12 @@ export const PARITY: readonly Row[] = [
     cli: ["quit"],
     api: ["POST /quit"],
     mcp: { none: "left out on purpose (PG-M4 exclusions)" },
-    window: [{ file: "src/main/window/shell.ts", has: 'label: "Quit akou", action: "quit"' }],
+    window: [
+      { file: "src/main/window/shell.ts", has: 'label: "Quit akou", action: "quit"' },
+      // With no tray (GNOME), the page has it too (DK-T6).
+      { file: "src/ui/settings-page.ts", has: 'link("settings-quit", "Quit akou"' },
+      { file: "src/ui/app.ts", has: 'request("POST", "/quit")' },
+    ],
   },
   {
     action: "Import from hark-viewer",

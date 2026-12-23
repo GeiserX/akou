@@ -28,7 +28,7 @@ import {
   statSync,
 } from "node:fs";
 import { homedir, uptime } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { processAlive, readLock } from "../../core/log/writer.ts";
 import { TOKEN_FILE } from "../api/guard.ts";
 import { APP_LOCK, APP_VERSION, RUNTIME_FILE } from "../app-info.ts";
@@ -299,6 +299,8 @@ export function isCompiled(dir: string = import.meta.dir): boolean {
  * - The compiled CLI on macOS: the installed `akou.app` through LaunchServices (`open`), so the app,
  *   not the terminal, is the process macOS asks for the microphone and system-audio grants.
  *   `--env` is how `open` passes `AKOU_HEADLESS`.
+ * - The compiled CLI inside the Linux package: the launcher of the same package, found from the
+ *   CLI's own real path (`/usr/bin/akou` is a link into it), when there is a desktop to open on.
  * - The compiled CLI anywhere else, or with no app installed: null, it never launches.
  */
 export function defaultLaunch(
@@ -308,12 +310,22 @@ export function defaultLaunch(
     platform?: string;
     home?: string;
     exists?: (path: string) => boolean;
+    env?: Record<string, string | undefined>;
   } = {},
 ): readonly string[] | null {
   const dir = o.dir ?? import.meta.dir;
   if (!isCompiled(dir)) return [o.execPath ?? process.execPath, join(dir, "..", "index.ts")];
-  if ((o.platform ?? process.platform) !== "darwin") return null;
+  const platform = o.platform ?? process.platform;
   const exists = o.exists ?? existsSync;
+  if (platform === "linux") {
+    const env = o.env ?? process.env;
+    if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return null;
+    // <prefix>/Resources/app/bun/akou, so the launcher is <prefix>/bin/launcher.
+    const cli = o.execPath ?? process.execPath;
+    const launcher = posix.join(posix.dirname(cli), "../../..", "bin", "launcher");
+    return cli.endsWith("/Resources/app/bun/akou") && exists(launcher) ? [launcher] : null;
+  }
+  if (platform !== "darwin") return null;
   for (const app of [
     "/Applications/akou.app",
     join(o.home ?? homedir(), "Applications", "akou.app"),

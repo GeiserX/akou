@@ -394,6 +394,8 @@ export interface WindowShell {
   close(): Promise<void>;
   /** The global hotkey that starts and stops a call, or null when another app holds it. */
   registeredHotkey?(): string | null;
+  /** Why no global hotkey can work on this desktop at all (`wayland`), or null. */
+  hotkeyBlocked?(): "wayland" | null;
   /** Is the main window open now? The watchdog opens the app again only if it was (DK-M8). */
   isOpen?(): boolean;
 }
@@ -2702,6 +2704,7 @@ export class AkouApp implements ApiApp {
         // The global hotkey that starts and stops a call, which the window shows beside Record:
         // the one the desktop shell registered, null with no shell or when another app holds it.
         hotkey: this.window?.registeredHotkey?.() ?? null,
+        hotkeyBlocked: this.window?.hotkeyBlocked?.() ?? null,
         window: this.window ? "open" : this.headless ? "none (headless)" : "not built yet",
         page: this.page ? this.page.origin : null,
         startedAt: this.startedAt,

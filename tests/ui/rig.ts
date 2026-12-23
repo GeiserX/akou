@@ -962,6 +962,10 @@ export async function windowPage(
   rig: AppRig,
   o: {
     platform?: string;
+    /** Why the desktop gives akou no global hotkey, as the shell reports it. */
+    hotkeyBlocked?: "wayland";
+    /** A call is recording, as `GET /status` says it. */
+    call?: boolean;
     /** Read at every `GET /dictation`, so a test changes the grants as the OS would. */
     grants?: DictationGrants;
     /** The grants the running helper lost since it started, on `GET /dictation` (DC-N1). */
@@ -979,7 +983,12 @@ export async function windowPage(
     screen?: { width: number; height: number; scale: number };
   } = {},
 ): Promise<
-  ViewPage & { patches: Record<string, unknown>[]; configPatches: Record<string, unknown>[] }
+  ViewPage & {
+    patches: Record<string, unknown>[];
+    configPatches: Record<string, unknown>[];
+    /** How many times the page asked akou to quit (`POST /quit`). */
+    quits: () => number;
+  }
 > {
   const settings = { ...defaults(DICTATION_SCHEMA), ...o.settings };
   const patches: Record<string, unknown>[] = [];
@@ -988,10 +997,22 @@ export async function windowPage(
   const bridge = new Bridge(rig.app);
   const status = async () => {
     const r = await rig.api("GET", "/status");
-    return o.platform ? { ...r.body, app: { ...r.body.app, platform: o.platform } } : r.body;
+    if (!o.platform) return r.body;
+    const app = { ...r.body.app, platform: o.platform };
+    if (o.hotkeyBlocked) Object.assign(app, { hotkey: null, hotkeyBlocked: o.hotkeyBlocked });
+    const live = o.call
+      ? { call: "c1", title: "A call", workspace: "default", state: "recording", startedAt: 0 }
+      : r.body.live;
+    return { ...r.body, app, live };
   };
+  let quits = 0;
   const api = async (p: { method: string; path: string; body?: unknown }) => {
     if (p.path === "/status") return { status: 200, body: await status() };
+    // Counted, never run: a quit would end the rig's app under the test.
+    if (p.path === "/quit" && p.method === "POST") {
+      quits++;
+      return { status: 202, body: { ok: true } };
+    }
     if (p.path === "/devices" && o.devices) {
       const r = devicesReply(o.devices);
       return { status: r.status, body: r.json };
@@ -1047,5 +1068,5 @@ export async function windowPage(
               : undefined,
   });
   await v.page.waitForFunction(() => document.body.dataset.transport === "window");
-  return { ...v, patches, configPatches };
+  return { ...v, patches, configPatches, quits: () => quits };
 }
