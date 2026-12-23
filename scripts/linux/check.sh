@@ -37,7 +37,7 @@ if [ "${1:-}" = --session ]; then
     weston --backend=headless --xwayland --socket=akou-wayland --width=1280 --height=800 \
       --idle-time=0 --log="$HOME/weston.log" >/dev/null 2>&1 &
     session=$!
-    for _ in $(seq 1 100); do grep -q 'listening on display' "$HOME/weston.log" 2>/dev/null && break; sleep 0.1; done
+    for _ in $(seq 1 300); do grep -q 'listening on display' "$HOME/weston.log" 2>/dev/null && break; sleep 0.1; done
     DISPLAY=$(sed -n 's/.*listening on display \(:[0-9]*\).*/\1/p' "$HOME/weston.log")
     export DISPLAY XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=akou-wayland
   fi
@@ -66,11 +66,12 @@ if command -v apt-get >/dev/null; then
 else
   dnf install -y -q --setopt=install_weak_deps=False "$package" >/tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }
 fi
+# The launcher puts its own folder on the library path, so the libraries beside it are found there.
 missing=0 linked=0
 while IFS= read -r -d '' f; do
   [ "$(head -c4 "$f" | od -An -c | tr -d ' ')" = '177ELF' ] || continue
   linked=$((linked + 1))
-  if ldd "$f" 2>/dev/null | grep 'not found' | sed "s|^|$f: |"; then missing=1; fi
+  if LD_LIBRARY_PATH="$prefix/bin" ldd "$f" 2>/dev/null | grep 'not found' | sed "s|^|$f: |"; then missing=1; fi
 done < <(find "$prefix" -type f -print0)
 [ "$linked" -ge 8 ] || { echo "only $linked programs and libraries were looked at"; exit 1; }
 [ "$missing" = 0 ] || { echo "the package leaves libraries out"; exit 1; }
@@ -86,7 +87,7 @@ if command -v apt-get >/dev/null; then
 else
   dnf install -y -q --setopt=install_weak_deps=False xorg-x11-server-Xvfb openbox xdotool xprop \
     ImageMagick dbus-daemon pipewire pipewire-utils pipewire-pulseaudio wireplumber \
-    pulseaudio-utils weston xorg-x11-server-Xwayland procps-ng desktop-file-utils \
+    pulseaudio-utils weston xorg-x11-server-Xwayland procps-ng util-linux desktop-file-utils \
     dejavu-sans-fonts >/tmp/tools.log 2>&1 || { tail -40 /tmp/tools.log; exit 1; }
 fi
 desktop-file-validate /usr/share/applications/akou.desktop

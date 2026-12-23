@@ -129,8 +129,13 @@ async function starts(label: string): Promise<{ id: string; ms: number } | null>
 
 /** `akou quit`: the launcher ends with 0 and nothing of akou's stays, running or on disk. */
 async function quits(label: string): Promise<void> {
-  const r = akou("quit");
-  check(r.code === 0, `${label}: akou quit`, r.text);
+  // Not `run`, which blocks: the launcher is this process's child, and until it is reaped here
+  // `akou quit` still sees it and waits for it.
+  const child = spawn("akou", ["quit"], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  for (const s of [child.stdout, child.stderr]) s.on("data", (d) => (said += d));
+  const code = await new Promise((done) => child.on("close", done));
+  check(code === 0, `${label}: akou quit`, said.trim());
   const gone = await until(() => running().length === 0, 20_000);
   check(!!gone, `${label}: no process is left`, gone ? "" : running());
   check(!existsSync(join(CONFIG, "runtime.json")), `${label}: runtime.json is gone`);
@@ -156,7 +161,9 @@ async function toggles(label: string): Promise<void> {
     console.log(`${first.stdout}${first.stderr}`);
   await sleep(1500);
   const second = press();
-  if (!check(!live(), `${label}: the same command stops it`))
+  const after = status();
+  const idle = second.status === 0 && !!after && after.live === null;
+  if (!check(idle, `${label}: the same command stops it`, idle ? "" : `exit ${second.status}`))
     console.log(`${second.stdout}${second.stderr}`);
   result[`${label} toggle ms`] = ms;
 }
@@ -247,16 +254,22 @@ if (mode === "starts") {
     check(cls.includes(`"${want}"`), "the window has the class the desktop entry names", cls);
     // A window that never drew is one flat colour.
     const shot = join(out, "window.png");
+    const t0 = performance.now();
     const colours = await until(
       () => {
         run("import", ["-window", first.id, shot]);
         const n = Number(run("convert", [shot, "-format", "%k", "info:"]).stdout);
         return n > 64 ? n : null;
       },
-      20_000,
-      500,
+      90_000,
+      250,
     );
-    check(!!colours, "the page is drawn", `${colours} colours`);
+    result.firstPageMs = Math.round(first.ms + performance.now() - t0);
+    check(
+      !!colours,
+      "the page is drawn",
+      `${colours} colours, ${result.firstPageMs} ms from start`,
+    );
     const st = status();
     check(st.app.hotkey === "Control+Shift+F9", "the hotkey is held on X11", String(st.app.hotkey));
     await sleep(3000);

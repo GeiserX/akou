@@ -101,8 +101,8 @@ const HOTKEY = hotkeyFor("", process.platform);
 const HIDDEN_TITLE = "(title hidden: no Screen Recording)";
 /** The window's title (`src/main/window/shell.ts` `show`). */
 const TITLE = /^akou$/i;
-/** ElectroBun's tray indicator id on Linux: `electrobun-tray-<id>`. */
-const SNI_ID = /^electrobun-tray-\d+$/;
+/** ElectroBun's tray indicator id on Linux: `electrobun-tray-<id>-<instance>` (2.0.1 had no instance). */
+const SNI_ID = /^electrobun-tray-\d+(-\d+)?$/;
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 const argv = process.argv.slice(2);
