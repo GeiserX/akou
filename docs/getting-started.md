@@ -55,7 +55,7 @@ The package manager installs what the app needs, WebKitGTK and GTK among it. The
 **The record shortcut on Wayland.** On X11, `Ctrl+Shift+F9` starts and stops a recording from any app. Most current desktops use Wayland, where akou cannot listen for a shortcut. Settings says so there. Add a shortcut in your desktop's keyboard settings that runs this command:
 
 ```sh
-sh -c "unset AKOU_URL; akou stop || akou start"
+sh -c 'unset AKOU_URL; akou stop || { [ $? = 3 ] && akou start; }'
 ```
 
 It starts a recording, or stops the one that is running. The akou window runs through XWayland, which these desktops install by default.

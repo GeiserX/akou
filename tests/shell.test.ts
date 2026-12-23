@@ -21,7 +21,7 @@ import { png, trayIconFiles } from "../scripts/tray-icons.ts";
 import type { LogEvent } from "../src/core/log/events.ts";
 import { BUNDLE_ID } from "../src/main/app-info.ts";
 import { Bridge } from "../src/main/window/bridge.ts";
-import { waylandSession } from "../src/main/window/hotkey.ts";
+import { TOGGLE_COMMAND, waylandSession } from "../src/main/window/hotkey.ts";
 import {
   autostartDesktop,
   isLoginItem,
@@ -329,12 +329,42 @@ describe("the desktop shell over a fake NativeUi", () => {
       expect([...f.shortcuts.keys()]).toEqual(wayland ? [] : ["Control+Shift+F9"]);
       expect(shell.registeredHotkey()).toBe(wayland ? null : "Control+Shift+F9");
       expect(shell.hotkeyBlocked()).toBe(wayland ? "wayland" : null);
-      expect(lines.some((l) => l.includes('sh -c "unset AKOU_URL; akou stop || akou start"'))).toBe(
-        wayland,
-      );
+      expect(lines.some((l) => l.includes(TOGGLE_COMMAND))).toBe(wayland);
       await shell.close();
     }
   });
+
+  test.skipIf(process.platform === "win32")(
+    "[DK-K8] the shortcut's command starts a recording only when akou says that none is live",
+    () => {
+      const t = tempDir();
+      const said = join(t.dir, "said");
+      writeFileSync(
+        join(t.dir, "akou"),
+        `#!/bin/sh\necho "$1$AKOU_URL" >> "${said}"\n[ "$1" = start ] || exit "$STOP"\n`,
+        { mode: 0o755 },
+      );
+      // 0 stopped it, 3 nothing is live; any other code leaves open whether a call records.
+      for (const [stop, ran, code] of [
+        [0, "stop\n", 0],
+        [3, "stop\nstart\n", 0],
+        [69, "stop\n", 1],
+        [70, "stop\n", 1],
+      ] as const) {
+        rmSync(said, { force: true });
+        // As typed in a terminal: another shell reads the whole command first.
+        const r = spawnSync("sh", ["-c", TOGGLE_COMMAND], {
+          env: {
+            PATH: `${t.dir}:${process.env.PATH}`,
+            STOP: String(stop),
+            AKOU_URL: "https://akou.example",
+          },
+        });
+        expect([stop, readFileSync(said, "utf8"), r.status]).toEqual([stop, ran, code]);
+      }
+      t.cleanup();
+    },
+  );
 
   test("[T3.6] Minutes to start: the hotkey and the tray start a call directly, and stop it", async () => {
     const f = fakeUi();

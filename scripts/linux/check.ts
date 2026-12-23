@@ -101,7 +101,7 @@ const LOG = join(homedir(), "launcher.log");
 let app: ChildProcess | null = null;
 
 /** Starts the app as its desktop entry does; true once it answers and its window shows. */
-async function starts(label: string): Promise<{ id: string; ms: number } | null> {
+async function starts(label: string): Promise<{ id: string; ms: number; t0: number } | null> {
   const log = openSync(LOG, "w");
   const t0 = performance.now();
   app = spawn(LAUNCHER, [], { stdio: ["ignore", log, log] });
@@ -124,7 +124,7 @@ async function starts(label: string): Promise<{ id: string; ms: number } | null>
     return null;
   }
   check(true, `${label}: the window shows and akou status answers`, `${ms} ms to the window`);
-  return { id, ms };
+  return { id, ms, t0 };
 }
 
 /** `akou quit`: the launcher ends with 0 and nothing of akou's stays, running or on disk. */
@@ -254,7 +254,6 @@ if (mode === "starts") {
     check(cls.includes(`"${want}"`), "the window has the class the desktop entry names", cls);
     // A window that never drew is one flat colour.
     const shot = join(out, "window.png");
-    const t0 = performance.now();
     const colours = await until(
       () => {
         run("import", ["-window", first.id, shot]);
@@ -264,7 +263,7 @@ if (mode === "starts") {
       90_000,
       250,
     );
-    result.firstPageMs = Math.round(first.ms + performance.now() - t0);
+    result.firstPageMs = Math.round(performance.now() - first.t0);
     check(
       !!colours,
       "the page is drawn",
