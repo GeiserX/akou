@@ -73,18 +73,18 @@ akou is one window: calls on the left, the transcript in the middle, notes and A
 </figure>
 </div>
 
-Hold a key and speak, and akou types the words where your cursor is, in any app. See [Dictation](dictation.md).
+On macOS, hold a key and speak, and akou types the words where your cursor is, in any app. See [Dictation](dictation.md).
 
 ![The Dictation page: the key to hold and how it works, the keys while listening, the languages and the microphone](images/screenshots/dictation.png)
 
 ## What it does
 
-- Records the microphone and the call audio on separate channels, with no bot in the meeting and no virtual audio driver. Call audio is the whole computer or one app.
+- Records the microphone and the call audio on separate channels, with no bot in the meeting and no virtual audio driver. Call audio is the whole computer or, on macOS, one app.
 - Shows a live transcript as people speak. After the call, an accurate pass with speaker labels runs on the Mac, and every line keeps its time of day.
 - Keeps a timestamped notepad while the call runs (`-` bullet, `[]` action, `?` question, `#` section).
 - Answers a question about the call while it runs, from a small context built locally, with the Claude Code or Codex you already pay for, a local model, or your own API key. With no provider, Ask becomes "Search this call". See [Providers](providers.md).
 - Lets your agent start, follow, question and annotate a call from the terminal, the local API or MCP. See [Agents and the command line](agents.md).
-- Types what you dictate into any app, and learns a word you fix only when you say yes. See [Dictation](dictation.md).
+- Types what you dictate into any app, and learns a word you fix only when you say yes (macOS only). See [Dictation](dictation.md).
 - Keeps one word list you own, so names and product terms come out right across calls.
 - Names a speaker by voice in a later call once you named them, from voiceprints kept on this Mac and never sent. See [Voices you named](how-it-works.md#voices-you-named).
 - Hands every finished call to your own vault, repository or wiki as Markdown with frontmatter, the event log and the audio, through an export folder, hooks, a signed webhook or the API. See [Hand-off to your knowledge system](knowledge-handoff.md).
