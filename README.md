@@ -42,11 +42,11 @@ The first window asks what you will use akou for and downloads the speech models
 On Linux, download the `.deb` (Ubuntu 24.04 or newer, Debian 13) or the `.rpm` (Fedora) from the [releases page](https://github.com/GeiserX/akou/releases) and open it, or install it from a terminal:
 
 ```sh
-sudo apt install ./akou-*-linux-x64.deb   # Ubuntu, Debian
-sudo dnf install ./akou-*-linux-x64.rpm   # Fedora
+sudo apt install ./akou-*-linux-*.deb   # Ubuntu, Debian
+sudo dnf install ./akou-*-linux-*.rpm   # Fedora
 ```
 
-Run it in the folder you downloaded the file to. On an ARM computer, take the `linux-arm64` file. [Getting started on Linux](https://geiserx.github.io/akou/getting-started/#linux) says what has been tested and what has not.
+Take the `x64` file for an Intel or AMD computer and the `arm64` one for an ARM computer. Run the command in the folder you downloaded it to. [Getting started on Linux](https://geiserx.github.io/akou/getting-started/#linux) says what has been tested and what has not.
 
 ## Status
 
