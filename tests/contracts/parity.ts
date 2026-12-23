@@ -784,6 +784,7 @@ export const WINDOW_RPC: Readonly<Record<string, readonly string[] | None>> = {
   api: { none: "it is the API itself: the page sends any route through it, in process" },
   follow: ["GET /calls/:id/stream", "GET /calls/:id/events"],
   unfollow: { none: "an HTTP client ends a follow by closing the stream it opened" },
+  seen: { none: "an HTTP client's connection says by itself whether the last update was taken" },
   ask: ["POST /calls/:id/ask"],
   cancelAsk: { none: "an HTTP client cancels an ask by closing its request" },
   audio: ["GET /calls/:id/audio/:part"],

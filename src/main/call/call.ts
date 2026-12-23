@@ -167,6 +167,7 @@ export class CallController {
   private interrupting: Promise<void> | null = null;
   private watchdog: unknown = null;
   private readonly background = new Set<Promise<unknown>>();
+  private readonly audioWatchers = new Set<() => void>();
 
   private constructor(
     readonly id: string,
@@ -474,6 +475,16 @@ export class CallController {
     };
     run.ingest.push(p);
     this.deps.onPacket?.(this.id, run.part, p, run.ingest);
+    for (const fn of this.audioWatchers) fn();
+  }
+
+  /**
+   * Calls `fn` after each packet of audio, once the app has its level. It runs inside the capture's
+   * path, so it may only note that one came. Returns the function that ends it.
+   */
+  onAudio(fn: () => void): () => void {
+    this.audioWatchers.add(fn);
+    return () => void this.audioWatchers.delete(fn);
   }
 
   private onMessage(run: PartRun, m: HelperMessage): void {

@@ -234,6 +234,8 @@ export interface AkouRpc {
         response: { ok: boolean };
       };
       unfollow: { params: { stream: string }; response: { ok: boolean } };
+      /** The page took a `partial` or `level`: the main side may send the next. */
+      seen: { params: { stream: string }; response: { ok: boolean } };
       ask: {
         params: { stream: string; call: string; question: string };
         response: { ok: boolean };

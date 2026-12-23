@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { LogEvent } from "../src/core/log/events.ts";
+import { ProvisionalBoard } from "../src/core/log/fold.ts";
 import { type ApiApp, buildRouter, startApiServer } from "../src/main/api/server.ts";
 import type { ApiClient, RequestOptions } from "../src/main/cli/client.ts";
 import { handoffCommands } from "../src/main/cli/commands/handoff.ts";
@@ -25,7 +26,10 @@ function fakeApp(log: LogEvent[], onRead: (read: number) => void = () => {}) {
     },
     now: () => 0,
     levels: () => null,
-    call: async () => ({ view: { call: { tz: "UTC" }, provisional: { current: () => [] } } }),
+    call: async () => ({
+      view: { call: { tz: "UTC" }, provisional: new ProvisionalBoard() },
+      onAudio: () => () => {},
+    }),
     events: async (_id: string, after: number) => {
       const out = log.filter((e) => e.seq > after);
       onRead(++reads);
@@ -201,10 +205,11 @@ describe("[PG-S2] the event stream filtered by type on the server", () => {
       call: async () => ({
         view: {
           call: { tz: "UTC" },
-          provisional: { current: () => [] },
+          provisional: new ProvisionalBoard(),
           lines: () => [],
           changesSince: () => ({ cursor: 0, all: false, ids: [] }),
         },
+        onAudio: () => () => {},
       }),
     });
     const level = (t: string) => /^event: level$/m.test(t);
