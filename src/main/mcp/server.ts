@@ -838,6 +838,9 @@ const CACHE_HINTS = {
   "prompts/list": { ttlMs: 30_000, cacheScope: "private" },
 } as const;
 
+/** How long after a provider that was still being checked `akou_ask`'s visibility is read again. */
+const ASK_RECHECK_MS = 1000;
+
 /** What each server has to read before it answers a 2026-07-28 client (the provider for akou_ask). */
 const READY = new WeakMap<McpServer, () => Promise<void>>();
 
@@ -2620,6 +2623,8 @@ export function createMcpServer(o: McpOptions): McpServer {
       else ask.disable();
     }
   };
+  let closed = false;
+  let again: ReturnType<typeof setTimeout> | undefined;
   /** Reads the provider from a running app; never launches one just to list tools. */
   const refreshAsk = async () => {
     if (!served("akou_ask")) return;
@@ -2629,8 +2634,18 @@ export function createMcpServer(o: McpOptions): McpServer {
         timeoutMs: 5000,
         maxBytes: MAX_ANSWER_BYTES,
       });
-      if (r.status === 200) applyProvider(r.body.provider);
+      if (r.status !== 200) return;
+      applyProvider(r.body.provider);
+      // Not known yet (a key or the harness is still being looked up): look again until it is.
+      if (r.body.provider?.state !== "checking" || closed) return;
+      // clock: between two looks at a provider the app is still checking.
+      again = setTimeout(() => void refreshAsk(), ASK_RECHECK_MS);
+      again.unref();
     } catch {}
+  };
+  server.server.onclose = () => {
+    closed = true;
+    clearTimeout(again);
   };
   server.server.oninitialized = () => void refreshAsk();
   READY.set(server, refreshAsk);

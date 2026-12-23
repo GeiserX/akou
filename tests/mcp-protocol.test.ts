@@ -14,7 +14,7 @@ import type { Tool } from "@modelcontextprotocol/client";
 import type { ApiClient, ApiResponse, RequestOptions } from "../src/main/cli/client.ts";
 import { CLI } from "./cli-helpers.ts";
 import { tempDir } from "./helpers.ts";
-import { mcpClient, modernClient, PROVIDER_STATUS } from "./mcp-helpers.ts";
+import { fakeApi, mcpClient, modernClient, PROVIDER_STATUS } from "./mcp-helpers.ts";
 
 const MODERN = "2026-07-28";
 const box = tempDir("akou-mcp-protocol-");
@@ -257,6 +257,37 @@ describe("a tool call through akou mcp", () => {
         await c.close();
       }
     });
+  }
+
+  for (const era of ["2025", "2026-07-28"] as const) {
+    test(`${era}: akou_ask is listed once a provider still being checked turns out available`, async () => {
+      let looks = 0;
+      const api = fakeApi((_m, path) =>
+        path !== "/status"
+          ? {}
+          : ++looks <= 2
+            ? { provider: { state: "checking" } }
+            : PROVIDER_STATUS,
+      );
+      const c =
+        era === "2025" ? await mcpClient(api, "my-agent") : await modernClient(api, "my-agent");
+      // Asked of the server itself: the client keeps a list for its `ttlMs`.
+      const listed = async () =>
+        (await c.client.request({ method: "tools/list", params: {} })).tools.some(
+          (t) => t.name === "akou_ask",
+        );
+      try {
+        expect(await listed()).toBe(false);
+        for (let i = 0; i < 100 && !(await listed()); i++) await Bun.sleep(50);
+        expect(await listed()).toBe(true);
+        // Known now: nothing looks any more.
+        const known = looks;
+        await Bun.sleep(1500);
+        expect(looks).toBe(known);
+      } finally {
+        await c.close();
+      }
+    }, 15_000);
   }
 
   test("2026-07-28: akou_ask refuses when akou's provider is the harness asking", async () => {
