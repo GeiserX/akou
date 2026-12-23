@@ -348,6 +348,10 @@ const CODEX_RELOOK_MS = 30_000;
 const REBIND_ANSWER_MS = 3_000;
 /** A running final pass pushes the status to the window at most this often, so its note moves. */
 export const FINAL_PUSH_MS = 2_000;
+/** A machine with this much memory or less lets the live models go before a final pass, GB. */
+export const FINAL_ROOM_GB = 16;
+/** `roomFor`'s entry for the passes left over from earlier runs, between two of them. */
+const BACKLOG = "backlog";
 /** How often dictation looks whether a final pass still holds the GPU `best` gave way to (DC-E2). */
 export const BEST_REWARM_MS = 5_000;
 /** How often the app looks again for a tailnet address, while `network.bind` is tailnet and none is. */
@@ -833,6 +837,11 @@ export class AkouApp implements ApiApp {
   private startWarm: StartWarm | null = null;
   private warmAsked = false;
   /**
+  /**
+   * The final passes the live models give way to (`needsRoom`), from when each is queued to its
+   * end: meanwhile dictation's models are not loaded ahead, and the last one's end loads them.
+   */
+  private readonly roomFor = new Set<string>();
    * Qwen's llama-server for the in-call upgrade when dictation keeps none warm, with the spec it
    * was made from. It gives way to a final pass on Metal, and stops when its call ends.
    */
@@ -1596,11 +1605,17 @@ export class AkouApp implements ApiApp {
       const qwen = (call: string) => this.liveRan.get(call)?.review?.model === "qwen";
       const nextKeeps = next && next.id !== id && qwen(next.id);
       if (qwen(id) && !nextKeeps) this.stopLiveQwen();
-      // A call on another streaming model let the dictation's go: load it again now, so the next
-      // press finds it, and the pill says "loading model" while it loads (DC-E7).
-      this.warmDictationModels();
       // After the event is out, so the pass starts from a log that has it.
-      queueMicrotask(() => this.finalAtEnd(id));
+      queueMicrotask(() => {
+        try {
+          this.finalAtEnd(id);
+        } finally {
+          // A call on another streaming model let the dictation's go: load it again now, so the next
+          // press finds it, and the pill says "loading model" while it loads (DC-E7). Behind a pass
+          // that needs the room, this waits for the pass's end.
+          this.warmDictationModels();
+        }
+      });
     }
     if ((HOOK_STAGES as readonly string[]).includes(e.type)) {
       const stage = e.type as HookStage;
@@ -3104,6 +3119,7 @@ export class AkouApp implements ApiApp {
         signal.addEventListener("abort", onAbort, { once: true });
       });
       await Promise.race([ahead.done.catch(() => {}), aborted]);
+    if (this.needsRoom(models)) this.roomFor.add(id);
       signal.removeEventListener("abort", onAbort);
     }
     return release;
@@ -3113,6 +3129,7 @@ export class AkouApp implements ApiApp {
    * A running pass moved: kept for `GET /status`, and the status pushed to the window at most
    * every `FINAL_PUSH_MS`, so its note moves without a log event per piece.
    */
+        if (this.roomFor.has(id)) this.makeRoom();
   private finalMoved(id: string, done_s: number, total_s: number, step: FinalStep): void {
     const r = this.finalRuns.get(id);
     if (!r) return;
@@ -3131,6 +3148,7 @@ export class AkouApp implements ApiApp {
    * A final pass finished here: its models count as used (the sweep's ledger), and the
    * recognizer's speed on this machine is one run more (the Models page, SV-U6): the pass's decode
    * time alone, without the Worker's start, the model loads or the speaker labels.
+        this.roomDone(id);
    */
   private ranModels(model: string, audioS: number, decodeS: number): void {
     const shelf = this.shelf;
@@ -3139,6 +3157,42 @@ export class AkouApp implements ApiApp {
     // no one engine's speed.
     const fused = fusionParts(model)?.engines;
     if (fused) {
+  /**
+   * Whether a final pass on `models` needs the memory the live models hold: on a machine of
+   * `FINAL_ROOM_GB` or less, always; on a bigger one, only when the pass and the live Worker would
+   * each hold a copy of Parakeet (2.2 GB).
+   */
+  private needsRoom(models: ModelSpec): boolean {
+    if ((this.o.memoryGb ?? totalmem() / 1024 ** 3) <= FINAL_ROOM_GB) return true;
+    const parakeet = models.fusion
+      ? models.fusion.engines.some((e) => e.engine === RECOGNIZER)
+      : !models.final;
+    return parakeet && (this.asr?.holdsRecognizer() === true || this.warmsRecognizer());
+  }
+
+  /**
+   * Lets the live models go as a final pass starts, never under a call or a dictation: those keep
+   * theirs, and one that starts during the pass loads what it needs. The Worker lets go in its own
+   * turn, after any load it is in (`LiveAsr.releaseNow`).
+   */
+  private makeRoom(): void {
+    const dictating = this.dictationSvc?.session()?.state;
+    if (
+      this.quitting ||
+      this.manager.live() ||
+      dictating === "listening" ||
+      dictating === "transcribing" ||
+      dictating === "inserting"
+    )
+      return;
+    this.asr?.releaseNow("before the final pass");
+  }
+
+  /** Pass `id` no longer needs the room, however it ended: after the last, dictation's models load. */
+  private roomDone(id: string): void {
+    if (this.roomFor.delete(id) && this.roomFor.size === 0) this.warmDictationModels();
+  }
+
       const set = this.runningSet()
         .map((m) => m.id)
         .filter((m) => m !== RECOGNIZER || fused.includes(RECOGNIZER));
@@ -3167,7 +3221,10 @@ export class AkouApp implements ApiApp {
     const run = async (s: { id: string; dir: string }, parts: number[]) => {
       if (!this.finalAudio({ id: s.id, dir: s.dir, parts })) return;
       const c = await this.manager.open(s.id);
-      if (c && this.runFinal(s.id, false) === null) await this.finals.get(s.id);
+      if (!c || this.runFinal(s.id, false) !== null) return;
+      // The room is kept from one pass of the backlog to the next: nothing loads between two.
+      if (this.roomFor.has(s.id)) this.roomFor.add(BACKLOG);
+      await this.finals.get(s.id);
     };
     for (const s of this.manager.calls()) {
       if (this.quitting) return;
@@ -4200,17 +4257,16 @@ export class AkouApp implements ApiApp {
    * no streaming model), so the first press after launch waits for none of them. Runs when the
    * recognizer starts, ahead of anything else on its Worker, and again whenever dictation warms
    * (turned on, a model landed, a language changed). Not after the Worker let go of idle models:
-   * what a warm-up loads counts as a use, so `asr.modelIdleMinutes` lets it go too.
+   * what a warm-up loads counts as a use, so `asr.modelIdleMinutes` lets it go too. While a final
+   * pass needs the room (`roomFor`) it loads nothing: the pass's end runs it.
    */
   private warmDictationModels(): void {
     const asr = this.asr;
-    const s = this.cfg.settings;
-    if (!asr || this.quitting || !s["dictation.enabled"] || sendsClip(s["dictation.engine"]))
-      return;
+    if (!asr || this.quitting || !this.warmsDictation() || this.roomFor.size > 0) return;
     this.dictationWarming++;
     const choice = this.dictationStreamChoice();
     asr
-      .warmDictation(choice, choice === null || this.dictationVerdict().engine === "fast")
+      .warmDictation(choice, this.warmsRecognizer())
       .catch((err: Error) => this.log("warn", `dictation: models not loaded ahead: ${err.message}`))
       .finally(() => {
         this.dictationWarming--;
@@ -4298,6 +4354,20 @@ export class AkouApp implements ApiApp {
       }
     }
   }
+  /** Dictation is on, and decodes here. */
+  private warmsDictation(): boolean {
+    const s = this.cfg.settings;
+    return s["dictation.enabled"] && !sendsClip(s["dictation.engine"]);
+  }
+
+  /** Dictation's warm-up loads Parakeet: its text comes from it, or there is no streaming model. */
+  private warmsRecognizer(): boolean {
+    return (
+      this.warmsDictation() &&
+      (this.dictationStreamChoice() === null || this.dictationVerdict().engine === "fast")
+    );
+  }
+
 
   /**
    * The engine a dictation decodes on, read at each press: `remote` sends the audio to
@@ -4736,7 +4806,7 @@ export class AkouApp implements ApiApp {
     // Recovery and the final-pass catch-up run behind the API, never before it.
     void this.manager
       .init()
-      .then(() => this.catchUpFinals())
+      .then(() => this.catchUpFinals().finally(() => this.roomDone(BACKLOG)))
       .catch((err) => this.log("error", `recovery: ${(err as Error).message}`));
     if (!this.headless && this.o.window) this.window = await this.o.window(this);
     else if (!this.headless) this.log("info", "the window is not built yet; running headless");
