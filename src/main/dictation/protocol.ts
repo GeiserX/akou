@@ -115,7 +115,11 @@ export type HelperToApp =
   | { type: "level"; rms: number }
   | { type: "key"; name: string }
   | { type: "grant.lost"; name: string }
-  | { type: "session.ended"; id: string; reason: EndReason }
+  /**
+   * `samples`: how many the session's packets carry in all, at 16 kHz, so the app knows when the
+   * other pipe is drained. A helper before 1.8.4 never says it.
+   */
+  | { type: "session.ended"; id: string; reason: EndReason; samples?: number }
   | { type: "inserted"; id: string; method: InsertMethod; receipt_ms: number }
   | { type: "insert.failed"; id: string; reason: string }
   | { type: "edit"; id: string; hunks: EditHunk[] }
@@ -293,7 +297,9 @@ export function checkHelperMessage(o: Record<string, unknown>): string | null {
     case "grant.lost":
       return isStr(o.name) ? null : "grant.lost";
     case "session.ended":
-      return isId(o.id) && (END_REASONS as readonly unknown[]).includes(o.reason)
+      return isId(o.id) &&
+        (END_REASONS as readonly unknown[]).includes(o.reason) &&
+        (o.samples === undefined || (Number.isSafeInteger(o.samples) && (o.samples as number) >= 0))
         ? null
         : "session.ended";
     case "inserted":
