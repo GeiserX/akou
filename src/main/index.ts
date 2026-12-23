@@ -1278,6 +1278,7 @@ export class AkouApp implements ApiApp {
           log: (level, msg) => this.log(level, `second pass: ${msg}`),
         });
         const [only] = langs;
+      ...(r.model === "qwen" ? {} : { onRecognizer: true }),
         return qwen.decode({
           samples,
           lang: langs.length === 1 && only ? only : "auto",

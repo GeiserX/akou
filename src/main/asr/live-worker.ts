@@ -127,6 +127,10 @@ export const LINE_TIMING = "line timing";
  */
 export const LOAD_TIMING = "recognizer load";
 
+/** Logged when a call has words and nothing in it decodes on the recognizer. */
+export const STREAM_NO_HOTWORDS =
+  "the streaming model takes no hotwords; the vocabulary applies when reading and after the call";
+
 export interface LiveOptions {
   /** Silence that closes a segment, seconds (0.2 to 5). */
   segmentPause: number;
@@ -380,6 +384,8 @@ export class LivePipeline {
   private engine: LiveEngine | null = null;
   /** The call has a second pass: each closed utterance goes to the host for review. */
   private upgrade = false;
+  /** Something of the call decodes on the recognizer: its lines, or its second pass. */
+  private recognizes = true;
   /** The last line key given out; keys never repeat within a Worker. */
   private lineKey = 0;
   /** `AKOU_LINE_TIMING=1`: log each decoded line's timing (`LINE_TIMING`). */
@@ -437,6 +443,7 @@ export class LivePipeline {
       ids?: string[];
       live?: LiveChoice;
       upgrade?: boolean;
+      recognizer?: boolean;
     },
   ): Promise<void> {
     let open = false;
@@ -456,6 +463,7 @@ export class LivePipeline {
     this.vocabShown = -1;
     this.startEngine(state.live);
     this.upgrade = this.engine !== null && state.upgrade === true;
+    this.recognizes = this.engine === null || state.recognizer === true;
     // The new call's stream starts afresh: its speakers take the call's labels by centroid, or
     // the numbers after every label the call already has (a Worker that took over a call mid-way
     // has lost the old stream's speaker state).
@@ -511,19 +519,21 @@ export class LivePipeline {
   /**
    * The call's decode list. Takes effect for the next stream; loads the recognizer now, when its
    * files are here: a machine that never downloaded Parakeet (no chosen setup uses it) loads it only
-   * if a decode ever asks for it. A call whose lines come from a streaming engine, with no second
-   * pass, decodes nothing on the recognizer: its `vocab.used` comes from the list alone when the
-   * model set can tell without the model (#378), and the recognizer loads only if a dictation or
-   * a fallback ever decodes on it. Loaded for nothing, it held the call's first lines back by its
-   * whole load, 8 to 15 s for Parakeet fp32 on a busy Mac.
+   * if a decode ever asks for it. A call whose lines come from a streaming engine decodes on the
+   * recognizer only when its second pass does (Parakeet's, not Qwen's). Otherwise no word of the
+   * list biases anything here, whatever the recognizer's decoding: `vocab.used` is empty, and the
+   * recognizer loads only if a dictation ever decodes on it (#378). Loaded for nothing, it held the
+   * call's first lines back by its whole load, 8 to 15 s for Parakeet fp32 on a busy Mac, and
+   * 2.2 GB for the whole call.
    */
   setDecodeList(list: DecodeList | null, version: number): void {
     this.list = list;
     this.listVersion = version;
     this.prepared = null;
-    const only = this.engine && !this.upgrade ? (this.models.listOnly?.(list) ?? null) : null;
-    if (only) this.vocabOut({ ...only, model: this.models.recognizerModel });
-    else if (this.models.recognizerHere?.() !== false) this.hot("decode-list");
+    if (!this.recognizes) {
+      const warnings = list?.entries.length ? [STREAM_NO_HOTWORDS] : [];
+      this.vocabOut({ entries: [], dropped: [], warnings, model: this.models.recognizerModel });
+    } else if (this.models.recognizerHere?.() !== false) this.hot("decode-list");
   }
 
   unmerge(from: string, into: string): void {
@@ -1318,6 +1328,8 @@ export type ToWorker =
       samples: Float32Array;
       live: boolean;
     }
+      /** That second pass decodes on this Worker's recognizer (`LiveReview.onRecognizer`). */
+      recognizer?: boolean;
   | { type: "end-part"; part: number }
   | { type: "unmerge"; from: string; into: string }
   /** Closes the named call's open segments if it is still the Worker's call; always answers. */
@@ -1807,6 +1819,8 @@ export const REVIEW_READ_WAIT_MS = 30_000;
 
 /**
  * Reviews in a row that had not finished when the next one was due, after which the second pass
+  /** It decodes on the live Worker's recognizer, which the call then loads as it starts. */
+  onRecognizer?: boolean;
  * is off for the rest of the call: it is not keeping up with the call.
  */
 export const REVIEW_BEHIND_MAX = 2;
@@ -1839,6 +1853,7 @@ interface HostUpgrade {
   waiting: UpgradeJob[][];
   busy: boolean;
   /** The next review, armed when an utterance closes and none is armed. */
+  onRecognizer: boolean;
   timer: unknown;
   /** Reviews in a row that had not finished when the next one was due. */
   behind: number;
@@ -2483,6 +2498,7 @@ export class LiveAsr {
             ...(review.busy ? { busyElsewhere: review.busy } : {}),
           }
         : null;
+            onRecognizer: review.onRecognizer === true,
     }
     // A Worker taking the call over numbers its lines afresh.
     c.upgrade?.keys.clear();
@@ -2513,6 +2529,7 @@ export class LiveAsr {
     this.transport.post({ type: "decode-list", list, version: c.version });
   }
 
+      ...(c.upgrade?.onRecognizer ? { recognizer: true } : {}),
   /** Moves audio from the ingest queues to the Worker, keeping at most `inflight` per channel. */
   private pump(c: HostCall, part: number, all: boolean): void {
     const pr = c.parts.get(part);

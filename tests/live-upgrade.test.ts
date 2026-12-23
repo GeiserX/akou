@@ -166,10 +166,10 @@ describe("[ASR-7] the Worker hands each closed utterance to Qwen", () => {
     expect(u?.samples.length).toBeGreaterThanOrEqual(Math.round(span * RATE));
   });
 
-  test("Qwen's rewrite is the only one: the recognizer, loaded for the call, decodes nothing of the stream's lines", async () => {
+  test("Qwen's rewrite is the only one: no recognizer is loaded beside it", async () => {
     const { p, out, models } = pipeline();
     await p.beginCall({ ...noSpeakers, live: LIVE, upgrade: true });
-    // The app loads the recognizer with the call's decode list, on every setup.
+    // The app sends the call's decode list on every setup.
     p.setDecodeList(null, 0);
     feed(p, "mic", twoLines(2.5));
     await p.endPart(1);
@@ -179,8 +179,7 @@ describe("[ASR-7] the Worker hands each closed utterance to Qwen", () => {
       "seg 2 fake-nemotron",
       "upgrade 2",
     ]);
-    expect(models.recognizers.length).toBe(1);
-    expect(models.recognizers.flatMap((r) => r.calls)).toEqual([]);
+    expect(models.recognizers.length).toBe(0);
   });
 
   test("a stop between the lines makes two utterances", async () => {
