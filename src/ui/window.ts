@@ -42,6 +42,7 @@ const rpc = Electroview.defineRPC<AkouRpc>({
         if (!sink) return;
         if (m.kind === "open") sink.open();
         else if (m.kind === "event") sink.event(m.data as LogEvent);
+        else if (m.kind === "events") for (const e of m.data as LogEvent[]) sink.event(e);
         else if (m.kind === "partial" || m.kind === "level") {
           void rpc.request.seen({ stream: m.stream }).catch(() => {});
           if (m.kind === "partial") sink.partial(m.data as PartialLine[]);

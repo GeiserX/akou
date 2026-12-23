@@ -24,6 +24,7 @@ akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debia
 
 ### Live transcript
 - **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words and levels four times a second. Now they get each change when it happens, up to 30 times a second. A quiet call sends no more than before, and a window that falls behind gets only the newest words.
+- **A long call opens with far fewer messages.** The window now gets the call's history in batches, not one message per event.
 
 ### Command line
 - **`akou` commands start in less than half the time.** Every command used to load the code of all the others first. Now each one loads only its own.

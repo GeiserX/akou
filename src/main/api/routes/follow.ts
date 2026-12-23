@@ -49,6 +49,8 @@ export const PUSH_MIN_MS = 32;
 /** A level is pushed between two ticks when it moved this far, dB, above where the meters start. */
 const LEVEL_STEP_DB = 1;
 const LEVEL_FLOOR_DB = -60;
+/** Log events in one message of the backlog, for a sink that takes them together. */
+export const BACKLOG_BATCH = 200;
 export const KEEPALIVE_MS = 15_000;
 /** A steady level is repeated this often. */
 export const LEVEL_REPEAT_MS = 1000;
@@ -138,6 +140,8 @@ export interface ReadLines {
 /** What a follower of a call receives, in order: every log event once, and the ephemeral parts. */
 export interface FollowSink {
   event(e: LogEvent): void;
+  /** The backlog, `BACKLOG_BATCH` events at a time and in order; without it they come one by one. */
+  events?(batch: LogEvent[]): void;
   partial(lines: PartialLine[]): void;
   level(l: { mic: number; call: number }): void;
   /** The app's rendering of corrected lines, after the backlog and whenever it changes. */
@@ -310,7 +314,14 @@ export async function openFollow(
     unsubscribe();
   };
   try {
-    for (const e of await app.events(id, after)) sendEvent(e);
+    const backlog = await app.events(id, after);
+    if (sink.events) {
+      for (let i = 0; i < backlog.length; i += BACKLOG_BATCH) {
+        const batch = backlog.slice(i, i + BACKLOG_BATCH);
+        sink.events(batch);
+        sent = (batch.at(-1) as LogEvent).seq;
+      }
+    } else for (const e of backlog) sendEvent(e);
   } catch (err) {
     stop();
     throw err;

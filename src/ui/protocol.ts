@@ -279,7 +279,8 @@ export interface AkouRpc {
     messages: {
       followed: {
         stream: string;
-        kind: "open" | "event" | "partial" | "level" | "read" | "alive" | "closed";
+        /** `events`: the backlog, several log events in one message. */
+        kind: "open" | "event" | "events" | "partial" | "level" | "read" | "alive" | "closed";
         data?: unknown;
       };
       asked: {
