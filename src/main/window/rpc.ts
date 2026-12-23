@@ -38,6 +38,16 @@ export interface WindowSend {
   measure?(m: Messages["measure"]): void;
 }
 
+/** One stream the page opened: `ended` before `stop` is there when it closed while it opened. */
+interface Following {
+  ended: boolean;
+  stop?: () => void;
+  /** When it was sent a provisional line the page has not answered yet. */
+  unseenAt?: number;
+  /** Sends the line that waited for the answer. */
+  again?: () => void;
+}
+
 export interface WindowRpc {
   handlers: {
     api(p: {
@@ -76,9 +86,7 @@ export function windowRpc(
   /** Opens an https:// URL in the system browser (desktop webview does not open target=_blank). */
   openExternal: (url: string) => boolean | Promise<boolean> = () => false,
 ): WindowRpc {
-  const follows = new Map<string, () => void>();
-  /** When each stream was sent a provisional line its page has not answered yet. */
-  const unseen = new Map<string, number>();
+  const follows = new Map<string, Following>();
   const asks = new Map<string, AbortController>();
   /** The page's dictation key recorder holds the helper's keys (DC-U3). */
   let recording = false;
@@ -94,9 +102,11 @@ export function windowRpc(
   });
 
   const stopFollow = (stream: string) => {
-    follows.get(stream)?.();
+    const f = follows.get(stream);
+    if (!f) return;
     follows.delete(stream);
-    unseen.delete(stream);
+    f.ended = true;
+    f.stop?.();
   };
 
   return {
@@ -105,32 +115,36 @@ export function windowRpc(
 
       follow: async ({ stream, call, after }) => {
         stopFollow(stream);
-        const followed = (kind: Messages["followed"]["kind"], data?: unknown) =>
-          send().followed({ stream, kind, data });
-        let stop: () => void;
+        const f: Following = { ended: false };
+        follows.set(stream, f);
+        const followed = (kind: Messages["followed"]["kind"], data?: unknown) => {
+          if (!f.ended) send().followed({ stream, kind, data });
+        };
         try {
           followed("open");
-          stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
+          f.stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
             event: (e) => followed("event", e),
             events: (batch) => followed("events", batch),
             partial: (p) => {
-              unseen.set(stream, performance.now());
+              f.unseenAt = performance.now();
               followed("partial", p);
             },
             level: (l) => followed("level", l),
             read: (r) => followed("read", r),
             keepalive: () => followed("alive"),
-            ready: () => {
-              const at = unseen.get(stream);
-              return at === undefined || performance.now() - at >= SEEN_WAIT_MS;
+            ready: () => f.unseenAt === undefined || performance.now() - f.unseenAt >= SEEN_WAIT_MS,
+            onReady: (again) => {
+              f.again = again;
             },
           });
         } catch (err) {
           followed("closed", (err as Error).message);
+          if (!f.ended) stopFollow(stream);
           return { ok: false };
         }
-        follows.set(stream, stop);
-        return { ok: true };
+        // Closed, or its stream opened again, while it opened: nothing else would stop it.
+        if (f.ended) f.stop();
+        return { ok: !f.ended };
       },
 
       unfollow: async ({ stream }) => {
@@ -138,7 +152,13 @@ export function windowRpc(
         return { ok: true };
       },
 
-      seen: async ({ stream }) => ({ ok: unseen.delete(stream) }),
+      seen: async ({ stream }) => {
+        const f = follows.get(stream);
+        if (f?.unseenAt === undefined) return { ok: false };
+        f.unseenAt = undefined;
+        f.again?.();
+        return { ok: true };
+      },
 
       ask: async ({ stream, call, question }) => {
         const ctl = new AbortController();
