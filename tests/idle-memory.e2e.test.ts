@@ -5,9 +5,10 @@
  * hides: the reference Mac's app held 3.7 GB idle with 56 MB resident.
  *
  * A fresh start holds what a dictation needs to start fast: the streaming model. A short call with
- * Parakeet as its live model loads it on top, its final pass runs, and a few dictations run on the
- * streaming model. One idle minute later the app must be back within `MARGIN_MB` of its fresh
- * start. Before the fix a fresh start already held Parakeet and the app never let it go: idle
+ * Parakeet as its live model loads it on top, and its final pass, on Parakeet too, has it let go.
+ * A few dictations run on the streaming model and a few on Parakeet, which loads for them again and
+ * which only the idle time lets go from then on (`LiveAsr.releaseIdle`). One idle minute later the
+ * app must have said so and be back within `MARGIN_MB` of its fresh start. Before the fix a fresh start already held Parakeet and the app never let it go: idle
  * matched the fresh start because both held it, so the check that the call adds Parakeet to a fresh
  * start is the one that fails there. That figure is read while the call runs: a call on the
  * streaming model loads no Parakeet, and after the pass only the pass's leftovers would show.
@@ -56,7 +57,10 @@ const MARGIN_MB = 1000;
  */
 const CALL_ADDS_MB = 500;
 const CALL_SECONDS = 20;
+/** Dictations on the streaming model, then as many on Parakeet. */
 const DICTATIONS = 5;
+/** What the app logs as the idle time lets the models go. */
+const IDLE_RELEASE = "models unloaded after 1 min";
 const MB = 1024 * 1024;
 
 const FIXTURE = join(import.meta.dir, "fixtures", "idle-app.ts");
@@ -167,9 +171,11 @@ describe("an idle app gives back what a call loaded", () => {
         // The Worker says what the call loaded once the call has ended.
         expect((await loads())[RECOGNIZER]).toBe(1);
 
-        // A few dictations, on the streaming model.
-        for (let i = 0; i < DICTATIONS; i++) {
+        // A few dictations on the streaming model, then a few on Parakeet.
+        for (let i = 0; i < 2 * DICTATIONS; i++) {
+          const engine = i < DICTATIONS ? "live" : "fast";
           const form = new FormData();
+          form.append("engine", engine);
           form.append("file", new Blob([clip]), "clip.wav");
           const r = await fetch(`http://127.0.0.1:${port}/v1/dictations`, {
             method: "POST",
@@ -177,27 +183,24 @@ describe("an idle app gives back what a call loaded", () => {
             body: form,
           });
           expect(r.status).toBe(200);
-          expect(((await r.json()) as { engine: string }).engine).toBe("live");
+          expect(((await r.json()) as { engine: string }).engine).toBe(engine);
         }
+        // Loaded for the call and again for the dictations; no pass is left to let it go.
+        expect((await loads())[RECOGNIZER]).toBe(2);
+        const held = footprintMb(child.pid);
+        const idled = () => readFileSync(join(home.dir, "app.log"), "utf8").includes(IDLE_RELEASE);
+        expect(idled()).toBe(false);
 
-        // Idle: the models' minute runs out, Parakeet goes and the streaming model loads again.
-        let idle = footprintMb(child.pid);
-        const end = Date.now() + 150_000;
-        while (idle > fresh + MARGIN_MB && Date.now() < end) {
-          await Bun.sleep(5000);
-          idle = footprintMb(child.pid);
-        }
-        // Read it again once the dictation's model is loaded back, as the app sits from then on.
-        await until(
-          async () => (await api<{ loading: boolean }>("GET", "/dictation")).body.loading === false,
-          60_000,
-          "the dictation's models loaded again",
-        );
+        // Idle: the models' minute runs out, and every one of them goes.
+        await until(idled, 120_000, "the idle release");
         await Bun.sleep(5000);
-        idle = footprintMb(child.pid);
-        console.log(`footprint: fresh ${fresh} MB, in the call ${inCall} MB, idle ${idle} MB`);
+        const idle = footprintMb(child.pid);
+        console.log(
+          `footprint: fresh ${fresh} MB, in the call ${inCall} MB, after the dictations ${held} MB, idle ${idle} MB`,
+        );
         // A fresh start holds no Parakeet, so the call's load of it shows; the idle app lets it go.
         expect(inCall - fresh).toBeGreaterThan(CALL_ADDS_MB);
+        expect(held - idle).toBeGreaterThan(CALL_ADDS_MB);
         expect(idle).toBeLessThanOrEqual(fresh + MARGIN_MB);
       } finally {
         child.stdin.end();
