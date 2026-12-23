@@ -574,6 +574,11 @@ export class DictationSession {
   private cur: Listening | null = null;
   /** Audio read before its `session.started` line (see `Early`). */
   private early: Early = { chunks: [], samples: 0, at: 0 };
+  /**
+   * Samples a session that ended without all its audio still has in the pipe, ahead of anything the
+   * next session sends: they are not the next one's. `whole`: not even its first packet was read.
+   */
+  private late = { samples: 0, whole: false };
   /** macOS Secure Input, as the helper last reported it. */
   private secureInput = false;
   private secureKeyWorks: boolean | undefined;
@@ -1049,6 +1054,14 @@ export class DictationSession {
   /** An `AKP1` packet from the helper's stdout: a session's audio, mic channel. */
   onPacket(p: Packet): void {
     if (p.ch !== "mic") return;
+    if (this.late.samples > 0) {
+      // A second packet at 0 is the next session's first, whatever the count still says.
+      if (p.fileSeconds !== 0 || this.late.whole) {
+        this.late = { samples: this.late.samples - p.samples.length, whole: false };
+        return;
+      }
+      this.late.samples = 0;
+    }
     let c = this.cur;
     // A packet at 0 while the last session drains, once that one has audio, is the next session's
     // first: the last one got every packet of its own before it.
@@ -1204,6 +1217,7 @@ export class DictationSession {
     this.cur = null;
     this.latest = null;
     this.early = { chunks: [], samples: 0, at: 0 };
+    this.late = { samples: 0, whole: false };
     if (c?.end) clearTimeout(c.end.timer);
     c?.hold?.request.cancel();
     c?.stream?.cancel();
@@ -1234,6 +1248,10 @@ export class DictationSession {
     if (this.cur !== c || !c.end) return;
     this.cur = null;
     clearTimeout(c.end.timer);
+    this.late = {
+      samples: Math.max(0, (c.end.samples ?? 0) - c.samples),
+      whole: c.samples === 0,
+    };
     const reason = c.end.reason;
     const id = newDictationId(this.o.now());
     // A request opened at the press is decoded by the engine that opened it.

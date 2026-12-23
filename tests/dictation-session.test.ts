@@ -499,6 +499,40 @@ describe("the helper's stdout and stderr are two pipes", () => {
     expect(got).toEqual([960]);
   });
 
+  test("a cancelled session's audio, read after the next one has ended, is not the next one's", async () => {
+    // The app was busy: both sessions' lines are read before the rest of their packets.
+    for (const early of [1, 0]) {
+      const { s, got } = session();
+      started(s);
+      if (early) s.onPacket(packet(320, 0));
+      ended(s, 960, "1", "cancel");
+      started(s, "2");
+      ended(s, 640, "2");
+      for (let i = early; i < 3; i++) s.onPacket(packet(320, i * 0.02));
+      expect([early, s.state]).toEqual([early, "listening"]);
+      s.onPacket(packet(320, 0));
+      expect([early, s.state]).toEqual([early, "listening"]);
+      s.onPacket(packet(320, 0.02));
+      expect([early, s.state]).toEqual([early, "transcribing"]);
+      await until(() => got.length === 1, 2000, "the decode");
+      expect(got).toEqual([640]);
+    }
+  });
+
+  test("audio a cancelled session lost takes nothing from the next one", async () => {
+    const { s, got } = session();
+    started(s);
+    s.onPacket(packet(320, 0));
+    ended(s, 960, "1", "cancel");
+    started(s, "2");
+    // The first one's last packets never come.
+    s.onPacket(packet(320, 0));
+    s.onPacket(packet(320, 0.02));
+    ended(s, 640, "2");
+    await until(() => got.length === 1, 2000, "the decode");
+    expect(got).toEqual([640]);
+  });
+
   test("a counted session whose audio all came before its `session.started` ends at once", async () => {
     const { s, got } = session();
     s.onPacket(packet(320, 0));
