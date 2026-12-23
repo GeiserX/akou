@@ -157,6 +157,8 @@ export interface ApiApp {
   readonly listeners?: import("../query/listeners.ts").Listeners;
   levels(id: string): Levels | null;
   config(): LoadedConfig;
+  /** Once the keys of the macOS Keychain are in `config()`; absent, they always are. */
+  keysRead?(): Promise<void>;
   /**
    * The voices Host, for the voices routes: its edits of `voices.yaml` keep their order against
    * the teaching in flight [VO-12]. Null in server mode, which keeps no voices. Absent: the same as
