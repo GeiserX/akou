@@ -946,6 +946,8 @@ export class Shell implements WindowShell {
   private loginOn: boolean | null = null;
   private hotkey: string | null = null;
   private quitting = false;
+  /** The app has quit, so the process may end: until then every quit request is held. */
+  private exiting = false;
   /** A quit is asking, or waits for a start to settle; a second one starts nothing. */
   private asking = false;
   /** The quit question the window has not answered yet, and how to resolve it. */
@@ -1036,7 +1038,7 @@ export class Shell implements WindowShell {
       this.o.onLog?.("warn", `login item: ${(err as Error).message}`);
     }
     this.ui.onBeforeQuit((e) => {
-      if (this.quitting) return;
+      if (this.exiting) return;
       e.cancel();
       void this.quitApp();
     });
@@ -1387,6 +1389,8 @@ export class Shell implements WindowShell {
    * first, with Cancel the default: a quit never stops a call by accident. The app checks that the
    * call agreed to is still the one that records, and another is asked about in turn. Stop and quit
    * stops the call through the app's quit, so `part.ended` is in the log before the process exits.
+   * Another quit request meanwhile is held. The app's quit bounds each of its steps, so it ends, and
+   * one that fails ends the process all the same: nothing is left to wait for.
    */
   private async quitApp(): Promise<void> {
     if (this.quitting) return;
@@ -1413,8 +1417,18 @@ export class Shell implements WindowShell {
     } finally {
       this.asking = false;
     }
-    // After `quitUnlessLive` this is the quit already under way, waited for to its end.
-    await this.app.quit();
+    try {
+      // After `quitUnlessLive` this is the quit already under way, waited for to its end.
+      await this.app.quit();
+    } catch (err) {
+      this.o.onLog?.("error", `quit: ${(err as Error).message}`);
+    }
+    this.exit();
+  }
+
+  /** Ends the process, once the app has quit through any door: `before-quit` is let through now. */
+  exit(): void {
+    this.exiting = true;
     this.ui.quit();
   }
 

@@ -70,11 +70,11 @@ try {
     },
   });
   // Headless (the login item): the tray and the hotkey still, and no window until asked.
-  await ensureShell(app);
+  const desktop = await ensureShell(app);
   // The window and the tray are up: the recognizer a call runs loads now, off this thread.
   app.warmAtStart();
   await app.closed;
-  ui.quit();
+  desktop.exit();
 } catch (err) {
   if (err instanceof AlreadyRunningError && err.runtime?.port) {
     const dir = loadConfig(process.env).paths.configDir;

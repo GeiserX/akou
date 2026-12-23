@@ -329,6 +329,93 @@ describe("[DK-M3] quitting during a recording asks first", () => {
     await shell.close();
   });
 
+  test("[TRAPS: a second quit cuts the first one short] every quit request is held until the app has quit", async () => {
+    const { f, a, shell } = await asking();
+    const done = Promise.withResolvers<void>();
+    a.app.quit = () => {
+      a.state.quits++;
+      return done.promise;
+    };
+    f.answer = () => true;
+    expect(f.quitRequested()).toBe(true);
+    await until(() => a.state.quits === 1, 1000, "the app's quit under way");
+    // Cmd+Q again, the system's own request, the tray: held, and none starts another quit.
+    expect([f.quitRequested(), f.quitRequested()]).toEqual([true, true]);
+    f.tray("quit");
+    await Bun.sleep(20);
+    expect(f.log).not.toContain("quit");
+    expect([a.state.quits, f.questions.length]).toEqual([1, 1]);
+    done.resolve();
+    await until(() => f.log.includes("quit"), 1000, "the quit after the app's");
+    expect(f.quitRequested()).toBe(false);
+    expect(f.log.filter((l) => l === "quit")).toHaveLength(1);
+    await shell.close();
+  });
+
+  test("an app quit that fails does not keep akou open", async () => {
+    const { f, a, shell } = await asking();
+    a.app.quit = async () => {
+      throw new Error("the disk is gone");
+    };
+    f.answer = () => true;
+    f.quitRequested();
+    await until(() => f.log.includes("quit"), 1000, "the quit");
+    expect(f.quitRequested()).toBe(false);
+    await shell.close();
+  });
+
+  test(
+    "a second quit while the call is being stopped waits for part.ended",
+    async () => {
+      const rig = await appRig();
+      const { shell, f } = await shellOn(rig);
+      const id = await rig.startCall();
+      const file = join(rig.app.manager.summary(id)?.dir as string, "events.jsonl");
+      const has = (type: string) => readFileSync(file, "utf8").includes(`"${type}"`);
+      await until(() => has("part.started"), 10_000, "the recording");
+      shell.show();
+      await f.boot();
+      let endedAtExit = false;
+      f.onQuit = () => {
+        endedAtExit = has("part.ended");
+      };
+      f.answer = () => true;
+      expect(f.quitRequested()).toBe(true);
+      await until(() => f.questions.length === 1, 5000, "the question");
+      // Cmd+Q over and over, from the yes to the end of the app's quit.
+      const early: boolean[] = [];
+      await until(
+        () => {
+          if (f.log.includes("quit")) return true;
+          const open = !has("part.ended");
+          const held = f.quitRequested();
+          if (open) early.push(held);
+          return false;
+        },
+        15_000,
+        "the quit",
+      );
+      expect(early.length).toBeGreaterThan(0);
+      expect(early).not.toContain(false);
+      expect(endedAtExit).toBe(true);
+      expect(f.quitRequested()).toBe(false);
+      await shell.close();
+      await rig.close();
+    },
+    LONG,
+  );
+
+  test("the exit after a quit over the API is let through, even when its call never stopped", async () => {
+    // The status still names the call: a quit past its steps' limits must not ask about it again.
+    const { f, a, shell } = await asking();
+    expect(f.quitRequested()).toBe(true);
+    shell.exit();
+    expect(f.log).toContain("quit");
+    expect(f.quitRequested()).toBe(false);
+    expect(a.state.live).toBe(true);
+    await shell.close();
+  });
+
   /** A shell over a fake app with a call recording, its page booted, the question left up. */
   async function asking() {
     const f = fakeUi();
