@@ -76,7 +76,8 @@ export interface DraftRpc {
        */
       focused: { params: { on: boolean }; response: boolean };
     };
-    messages: Record<string, never>;
+    /** `ready`: the page has booted and takes messages; one sent before is lost. */
+    messages: { ready: Record<string, never> };
   };
   webview: {
     requests: Record<string, never>;

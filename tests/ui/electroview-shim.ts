@@ -29,6 +29,7 @@ export class Electroview {
       {},
       { get: (_t, name: string) => (params: unknown) => window.__akouRequest(name, params) },
     );
-    return { request, send: {} };
+    // A message to the main side goes as a request whose answer nobody reads.
+    return { request, send: request };
   }
 }

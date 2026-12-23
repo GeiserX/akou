@@ -222,10 +222,10 @@ export function electrobunUi(): NativeUi {
       };
     },
 
-    openDraft({ url, handlers, frame }) {
+    openDraft({ url, handlers, onReady, frame }) {
       const defined = BrowserView.defineRPC<DraftRpc>({
         maxRequestTime: MAX_REQUEST_MS,
-        handlers: { requests: handlers, messages: {} },
+        handlers: { requests: handlers, messages: { ready: () => onReady() } },
       });
       // Hidden until a draft opens, and never activated by being shown: an automatic open must
       // not take the keyboard from the app the user is typing in. The page draws its own island

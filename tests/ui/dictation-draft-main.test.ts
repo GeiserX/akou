@@ -102,8 +102,17 @@ async function draftRig(o: { press?: boolean; switches?: string[] } = {}): Promi
   const chips: Rig["chips"] = [];
   const answered: string[] = [];
   let handlers: DraftHandlers | null = null;
+  // The box's page boots when the shell opens its window, at the first draft; here it is up
+  // before, and says so once the window is asked for.
+  let onReady: (() => void) | null = null;
+  let booted = false;
   const view = await viewPage("draft", {
     answer: async (name, params) => {
+      if (name === "ready") {
+        booted = true;
+        onReady?.();
+        return;
+      }
       const fn = handlers?.[name as keyof DraftHandlers] as
         | ((p: unknown) => Promise<boolean>)
         | undefined;
@@ -120,6 +129,8 @@ async function draftRig(o: { press?: boolean; switches?: string[] } = {}): Promi
   const f = fakeUi();
   f.ui.openDraft = (w) => {
     handlers = w.handlers;
+    onReady = w.onReady;
+    if (booted) queueMicrotask(w.onReady);
     return {
       window: {
         show: () => calls.push("show"),
@@ -146,7 +157,7 @@ async function draftRig(o: { press?: boolean; switches?: string[] } = {}): Promi
     setLoginItem: async () => {},
   });
   await shell.start();
-  if (!handlers) throw new Error("the shell opened no draft window");
+  await until(() => booted, 10_000, "the draft page said it is ready");
   return {
     r,
     view,
