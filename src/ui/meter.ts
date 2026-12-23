@@ -1,5 +1,5 @@
 /**
- * How a level bar moves (WINDOW W3.18): the levels arrive four times a second, each the peak of
+ * How a level bar moves (WINDOW W3.18): the levels arrive as they change, each the peak of
  * one capture packet, so a bar set straight from them jumps in steps and flickers between loud and
  * quiet packets. The window's bar is drawn per animation frame instead: it rises to a louder level
  * almost at once (attack) and falls back slowly (release), as a hardware level meter does.
@@ -7,7 +7,7 @@
  * The floating indicator's two bars follow the same attack and release, but move only when a level
  * is pushed (`PushedMeters`). WebKit runs no animation frame in a page it does not count as shown,
  * which on macOS is the never-activated indicator, and may run its timers only once a second
- * there, so neither can drive its bars; the pushed levels (the capture's, four a second) always
+ * there, so neither can drive its bars; the levels pushed to it (four a second) always
  * arrive, which is why its time and state always update.
  */
 

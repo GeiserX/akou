@@ -16,6 +16,12 @@ import { levelDb } from "./pill.ts";
 
 type Messages = AkouRpc["webview"]["messages"];
 
+/**
+ * How long the page has to say it took the last provisional line or level before the next goes out
+ * anyway: a frozen page gets one a second, and an answer that was lost stops nothing.
+ */
+export const SEEN_WAIT_MS = 1000;
+
 /** What the handlers push to the page; ElectroBun's `rpc.send`. */
 export interface WindowSend {
   followed(m: Messages["followed"]): void;
@@ -41,6 +47,7 @@ export interface WindowRpc {
     }): Promise<{ status: number; body: unknown }>;
     follow(p: { stream: string; call: string; after: number }): Promise<{ ok: boolean }>;
     unfollow(p: { stream: string }): Promise<{ ok: boolean }>;
+    seen(p: { stream: string }): Promise<{ ok: boolean }>;
     ask(p: { stream: string; call: string; question: string }): Promise<{ ok: boolean }>;
     cancelAsk(p: { stream: string }): Promise<{ ok: boolean }>;
     audio(p: { call: string; part: number }): Promise<{ type: string; base64: string }>;
@@ -70,6 +77,8 @@ export function windowRpc(
   openExternal: (url: string) => boolean | Promise<boolean> = () => false,
 ): WindowRpc {
   const follows = new Map<string, () => void>();
+  /** When each stream was sent a provisional line or a level its page has not answered yet. */
+  const unseen = new Map<string, number>();
   const asks = new Map<string, AbortController>();
   /** The page's dictation key recorder holds the helper's keys (DC-U3). */
   let recording = false;
@@ -87,6 +96,7 @@ export function windowRpc(
   const stopFollow = (stream: string) => {
     follows.get(stream)?.();
     follows.delete(stream);
+    unseen.delete(stream);
   };
 
   return {
@@ -97,15 +107,23 @@ export function windowRpc(
         stopFollow(stream);
         const followed = (kind: Messages["followed"]["kind"], data?: unknown) =>
           send().followed({ stream, kind, data });
+        const latest = (kind: "partial" | "level", data: unknown) => {
+          unseen.set(stream, performance.now());
+          followed(kind, data);
+        };
         let stop: () => void;
         try {
           followed("open");
           stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
             event: (e) => followed("event", e),
-            partial: (p) => followed("partial", p),
-            level: (l) => followed("level", l),
+            partial: (p) => latest("partial", p),
+            level: (l) => latest("level", l),
             read: (r) => followed("read", r),
             keepalive: () => followed("alive"),
+            ready: () => {
+              const at = unseen.get(stream);
+              return at === undefined || performance.now() - at >= SEEN_WAIT_MS;
+            },
           });
         } catch (err) {
           followed("closed", (err as Error).message);
@@ -119,6 +137,8 @@ export function windowRpc(
         stopFollow(stream);
         return { ok: true };
       },
+
+      seen: async ({ stream }) => ({ ok: unseen.delete(stream) }),
 
       ask: async ({ stream, call, question }) => {
         const ctl = new AbortController();
