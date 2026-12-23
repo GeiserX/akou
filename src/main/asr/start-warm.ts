@@ -10,6 +10,7 @@
  * models are let go if nothing uses them (no call, no dictation open or decoding), so a Mac that
  * gets busy gets the memory back. A call or a dictation then loads what it needs, as without this.
  * Once let go, by this check or by `asr.modelIdleMinutes`, they are not loaded again before a use.
+ * Let go for a final pass that needs the room, they load again once it is over (`roomDone`).
  */
 
 import { readFileSync } from "node:fs";
@@ -114,6 +115,11 @@ export class StartWarm {
       },
     );
     return true;
+  }
+
+  /** Whether what it loaded is still loaded. */
+  holds(): boolean {
+    return this.held;
   }
 
   /** The models were let go (this check, or `asr.modelIdleMinutes`): nothing is left to watch. */
