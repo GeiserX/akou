@@ -520,7 +520,7 @@ Order and gates:
 3. **A2**: real backends, one OS per PR, macOS first: the tap, the receipt paste, the readiness gate, the field read-back. The first real dictation lands in another app. The DK-K1 spike result is recorded before this PR merges.
 4. **B3, C2**: learning from the draft box and from the field, the chip, history, retention; the CLI and MCP doors; parity and OpenAPI.
 5. **D1**: the interactive lane and `interactive=true` on the server; **D2**: the remote client with the fallback and the Test button; **D3**: the format pass.
-6. **A3, C3**: Windows and Linux backends, the onboarding per OS, the sounds, per-app rules. The desktop app ships for macOS arm64 only today (`release.yml`, "macOS arm64 only"; Windows and Linux get the CLI), so A3 and C3 accept on CI until Windows and Linux app builds exist, which is its own item.
+6. **A3, C3**: Windows and Linux backends, the onboarding per OS, the sounds, per-app rules. The desktop app ships for macOS and Linux, and dictation works on macOS only. There is no Windows app yet, so there A3 and C3 accept on CI until one exists, which is its own item.
 7. **Later lanes**: DC-L7's gate in the nightly (lane B, after the evaluation set exists), DC-E5 partials and DC-R6 streaming (lanes B and D), DC-A6 mouse buttons and DC-U8 media pause (lane A).
 
 Two items need a spike before their lane starts them: which bundle holds the Accessibility grant when the helper creates the tap (DK-K1, blocks A2), and whether the GlobalShortcuts portal on the target GNOME and KDE versions reports `Deactivated` reliably (blocks the Linux half of A3).

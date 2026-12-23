@@ -772,7 +772,7 @@ jobs:
           cat >> notes.md <<'EOF'
           **Signed and notarized.** The macOS app and the `akou` command line are signed with a Developer ID and notarized by Apple, so macOS opens them without an extra step, and the microphone and system audio grants should survive updates. Coming from 0.6.0 or older, which were not signed, macOS asks for both grants once more. The speech models are downloaded on first run. See [docs/getting-started.md](https://github.com/GeiserX/akou/blob/main/docs/getting-started.md).
 
-          **Linux.** Open the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora. Each was installed and used in a clean container of those systems before this release went out; see [what that does and does not cover](https://github.com/GeiserX/akou/blob/main/docs/getting-started.md#linux).
+          **Linux.** Open the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora: `x64` for an Intel or AMD computer, `arm64` for an ARM one. Each was installed and used in clean containers before this release went out; see [what that does and does not cover](https://github.com/GeiserX/akou/blob/main/docs/getting-started.md#linux).
           EOF
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
