@@ -287,6 +287,7 @@ describe("the desktop shell over a fake NativeUi", () => {
       quit: async () => {
         state.quits++;
       },
+      quitUnlessLive: async () => null,
       openSettingsPane: async () => false,
       openWindow: async (call) => {
         state.windows++;

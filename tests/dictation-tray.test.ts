@@ -67,6 +67,7 @@ describe("DC-O4: the tray's dictation item and title", () => {
       pauseLive: async () => {},
       resumeLive: async () => {},
       quit: async () => {},
+      quitUnlessLive: async () => null,
       openSettingsPane: async () => false,
       openWindow: async () => {},
       onAnnounce: () => () => {},

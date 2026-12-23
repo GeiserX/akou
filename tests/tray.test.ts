@@ -194,6 +194,7 @@ describe("the tray over a fake app", () => {
       },
       config: () => ({ settings: { "app.hotkey": "", "app.openAtLogin": false } }),
       quit: async () => {},
+      quitUnlessLive: async () => null,
       openSettingsPane: async () => false,
       openWindow: async (call) => {
         state.windows++;

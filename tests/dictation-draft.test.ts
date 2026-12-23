@@ -918,6 +918,7 @@ describe("DC-S1: the shell's draft window", () => {
       pauseLive: async () => {},
       resumeLive: async () => {},
       quit: async () => {},
+      quitUnlessLive: async () => null,
       openSettingsPane: async () => false,
       openWindow: async () => {},
       onAnnounce: () => () => {},

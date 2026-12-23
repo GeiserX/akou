@@ -36,6 +36,7 @@ import { join } from "node:path";
 import type { DraftOpen, DraftRpc } from "../../ui/dictation-protocol.ts";
 import type { Chip, ChipAnswer } from "../../ui/pill-protocol.ts";
 import { type AppStatus, QUIT_QUESTION } from "../../ui/protocol.ts";
+import type { Refusal } from "../call/state.ts";
 import type { DraftWindow } from "../dictation/draft.ts";
 import type { AkouApp, Announcement, WindowShell } from "../index.ts";
 import type { Bridge } from "./bridge.ts";
@@ -298,6 +299,9 @@ export interface NativeUi {
   workAreas(): Rect[];
 }
 
+/** The user agreed to stop whatever records, because no status could name the call. */
+const ANY_CALL = Symbol("any call");
+
 /** What the shell needs of the app. */
 export interface ShellApp {
   status(): Promise<Record<string, unknown>>;
@@ -312,6 +316,8 @@ export interface ShellApp {
   resumeLive(): Promise<void>;
   config(): { settings: Record<string, unknown> };
   quit(): Promise<void>;
+  /** The quit that may stop only the call `live` names, "" for none; the refusal, or null. */
+  quitUnlessLive(live: string): Promise<Refusal | null>;
   openSettingsPane(pane: SettingsPane): Promise<boolean>;
   /** Shows the window through the app, so the app knows it has one. */
   openWindow(call?: string): Promise<unknown>;
@@ -369,6 +375,7 @@ export function appForShell(app: AkouApp): ShellApp {
     },
     config: () => app.config(),
     quit: () => app.quit(),
+    quitUnlessLive: (live) => app.quitUnlessLive(live),
     openSettingsPane: (pane) => app.openSettingsPane(pane),
     openWindow: (call) => app.openWindow(call),
     adoptWindow: (w) => app.adoptWindow(w),
@@ -930,7 +937,7 @@ export class Shell implements WindowShell {
   private loginOn: boolean | null = null;
   private hotkey: string | null = null;
   private quitting = false;
-  /** The quit question is up; a second quit waits for its answer instead of asking again. */
+  /** A quit is asking, or waits for a start to settle; a second one starts nothing. */
   private asking = false;
   /** The quit question the window has not answered yet, and how to resolve it. */
   private question: { id: number; resolve: (go: boolean) => void } | null = null;
@@ -1368,39 +1375,52 @@ export class Shell implements WindowShell {
 
   /**
    * The one quit path of the tray, the menu's Quit and `Cmd+Q` (DK-M3). During a recording it asks
-   * first, with Cancel the default: a quit never stops a call by accident. Stop and quit stops the
-   * call through the app's quit, so `part.ended` is in the log before the process exits.
+   * first, with Cancel the default: a quit never stops a call by accident. The app checks that the
+   * call agreed to is still the one that records, and another is asked about in turn. Stop and quit
+   * stops the call through the app's quit, so `part.ended` is in the log before the process exits.
    */
   private async quitApp(): Promise<void> {
     if (this.quitting) return;
     if (this.asking) {
       // The question is up, maybe behind the meeting: bring it forward.
-      void this.app.openWindow().catch(() => {});
+      if (this.question) void this.app.openWindow().catch(() => {});
       return;
     }
     this.asking = true;
-    let go: boolean;
     try {
-      go = await this.confirmQuit();
+      let agreed = await this.confirmQuit();
+      while (agreed !== ANY_CALL) {
+        if (agreed === null) return;
+        const refused = await this.app.quitUnlessLive(agreed);
+        if (!refused) break;
+        if (refused.code !== "live_call" || !refused.call) {
+          this.o.onLog?.("warn", `quit: ${refused.error}`);
+          this.ui.showNotification({ title: "akou did not quit", body: refused.error });
+          return;
+        }
+        agreed = (await this.askQuit()) ? refused.call : null;
+      }
+      this.quitting = true;
     } finally {
       this.asking = false;
     }
-    if (!go || this.quitting) return;
-    this.quitting = true;
+    // After `quitUnlessLive` this is the quit already under way, waited for to its end.
     await this.app.quit();
     this.ui.quit();
   }
 
-  private async confirmQuit(): Promise<boolean> {
-    let live = true;
+  /** What the quit may stop: a call's id, "" when none records, `ANY_CALL`, or null for Cancel. */
+  private async confirmQuit(): Promise<string | typeof ANY_CALL | null> {
+    let live: string | typeof ANY_CALL;
     try {
-      live = !!((await this.app.status()) as { live?: unknown }).live;
+      live = ((await this.app.status()) as { live?: { call: string } | null }).live?.call ?? "";
     } catch (err) {
-      // Unknown means ask: a quit must neither stop a call unasked nor do nothing.
+      // Unknown means ask: a quit must neither stop a call unasked nor do nothing. With no call to
+      // name, a yes is to stopping whatever records.
       this.o.onLog?.("warn", `quit: the status could not be read: ${(err as Error).message}`);
+      live = ANY_CALL;
     }
-    if (!live) return true;
-    return this.askQuit();
+    return live === "" || (await this.askQuit()) ? live : null;
   }
 
   /** Opens (or brings forward) the window and asks there; true when the user chose to quit. */
