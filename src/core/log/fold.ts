@@ -325,23 +325,43 @@ export interface Provisional {
 
 export class ProvisionalBoard {
   private readonly lines = new Map<Channel, Provisional>();
+  private readonly watchers = new Set<() => void>();
+
+  /**
+   * Calls `fn` after a line is updated or taken off, never for one that expired. It runs inside the
+   * change, so it may only note it. Returns the function that ends it.
+   */
+  onChange(fn: () => void): () => void {
+    this.watchers.add(fn);
+    return () => void this.watchers.delete(fn);
+  }
+
+  /** How many listen now. */
+  get listening(): number {
+    return this.watchers.size;
+  }
+
+  private changed(): void {
+    for (const fn of this.watchers) fn();
+  }
 
   /** Publishes an update. Returns false if a newer update for the channel is already shown. */
   update(p: Provisional): boolean {
     const cur = this.lines.get(p.ch);
     if (cur && cur.part === p.part && cur.pseq >= p.pseq) return false;
     this.lines.set(p.ch, p);
+    this.changed();
     return true;
   }
 
   /** A committed line on the channel closes the open segment it covers. */
   commit(ch: Channel, w1: number): void {
     const cur = this.lines.get(ch);
-    if (cur && cur.w0 <= w1) this.lines.delete(ch);
+    if (cur && cur.w0 <= w1) this.clear(ch);
   }
 
   clear(ch: Channel): void {
-    this.lines.delete(ch);
+    if (this.lines.delete(ch)) this.changed();
   }
 
   /** Lines still inside their expiry, mic first. */

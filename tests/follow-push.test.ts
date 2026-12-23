@@ -1,0 +1,307 @@
+/**
+ * What a follower of a live call feels (src/main/api/routes/follow.ts `openFollow`): the line being
+ * spoken and the levels are pushed when they change, at most every `PUSH_MIN_MS`, and never pile up
+ * behind a client that does not keep up.
+ */
+
+import { describe, expect, test } from "bun:test";
+import type { LogEvent } from "../src/core/log/events.ts";
+import { type Provisional, ProvisionalBoard } from "../src/core/log/fold.ts";
+import {
+  type FollowSink,
+  openFollow,
+  PUSH_MIN_MS,
+  STREAM_TICK_MS,
+  sseFollow,
+} from "../src/main/api/routes/follow.ts";
+import type { ApiApp, Levels } from "../src/main/api/server.ts";
+import type { Bridge } from "../src/main/window/bridge.ts";
+import { SEEN_WAIT_MS, type WindowSend, windowRpc } from "../src/main/window/rpc.ts";
+import { until } from "./capture-helpers.ts";
+
+/** One live call whose words, levels and events the test drives; counts who listens. */
+function liveCall(log: LogEvent[] = []) {
+  const events = new Set<(e: LogEvent) => void>();
+  const audio = new Set<() => void>();
+  const board = new ProvisionalBoard();
+  let levels: Levels | null = null;
+  let pseq = 0;
+  let onRead = () => {};
+  let beforeRead = () => {};
+  const call = {
+    view: {
+      call: { tz: "UTC" },
+      provisional: board,
+      lines: () => [],
+      changesSince: () => ({ cursor: 0, all: false, ids: [] }),
+    },
+    onAudio: (fn: () => void) => {
+      audio.add(fn);
+      return () => audio.delete(fn);
+    },
+  };
+  const app = {
+    now: () => Date.now(),
+    levels: () => levels,
+    call: async () => call,
+    events: async (_id: string, after: number) => {
+      beforeRead();
+      const out = log.filter((e) => e.seq > after);
+      onRead();
+      return out;
+    },
+    subscribe: (_id: string, fn: (e: LogEvent) => void) => {
+      events.add(fn);
+      return () => events.delete(fn);
+    },
+  } as unknown as ApiApp;
+  return {
+    app,
+    board,
+    say: (text: string) =>
+      board.update({
+        ch: "call",
+        part: 1,
+        pseq: ++pseq,
+        text,
+        w0: Date.now(),
+        at: Date.now(),
+      } as Provisional),
+    level: (mic: number) => {
+      levels = { mic, call: -120, at: Date.now() };
+      for (const fn of audio) fn();
+    },
+    append: (e: LogEvent) => {
+      log.push(e);
+      for (const fn of events) fn(e);
+    },
+    duringRead: (fn: () => void) => {
+      onRead = fn;
+    },
+    beforeRead: (fn: () => void) => {
+      beforeRead = fn;
+    },
+    listeners: () => events.size + audio.size + board.listening,
+  };
+}
+
+/** A sink that records what it gets, with the time. */
+function recorder(o: Partial<FollowSink> = {}) {
+  const got: { kind: string; at: number; data: unknown }[] = [];
+  const on = (kind: string) => (data?: unknown) =>
+    void got.push({ kind, at: performance.now(), data });
+  const sink: FollowSink = {
+    event: on("event"),
+    partial: on("partial"),
+    level: on("level"),
+    keepalive: on("alive"),
+    ready: () => true,
+    ...o,
+  };
+  const of = (kind: string) => got.filter((g) => g.kind === kind);
+  return { got, of, sink };
+}
+
+const words = (g: { data: unknown }) => (g.data as { text: string }[]).map((l) => l.text).join("");
+
+describe("the line being spoken and the levels", () => {
+  test("reach a follower when they change, not at the next tick", async () => {
+    const c = liveCall();
+    const r = recorder();
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      // Off the tick's beat, so a poll would show its wait.
+      await Bun.sleep(90);
+      const t0 = performance.now();
+      c.say(`word ${i}`);
+      await until(() => r.of("partial").some((p) => words(p) === `word ${i}`), 2000, "the word");
+      waits.push(performance.now() - t0);
+    }
+    stop();
+    waits.sort((a, b) => a - b);
+    expect(waits[4] as number).toBeLessThan(STREAM_TICK_MS / 4);
+  });
+
+  test("a burst sends few messages, and the last word always arrives", async () => {
+    const c = liveCall();
+    const r = recorder();
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    const t0 = performance.now();
+    for (let i = 0; i < 100; i++) {
+      c.say(`w${i}`);
+      c.level(-50 + (i % 7));
+      await Bun.sleep(3);
+    }
+    await until(() => words(r.of("partial").at(-1) ?? { data: [] }) === "w99", 2000, "the last");
+    // One push per PUSH_MIN_MS, one more at each end, and the slow tick's own.
+    const ms = performance.now() - t0;
+    const most = ms / PUSH_MIN_MS + ms / STREAM_TICK_MS + 2;
+    expect(r.of("partial").length).toBeLessThanOrEqual(most);
+    expect(r.of("level").length).toBeLessThanOrEqual(most);
+    stop();
+  });
+
+  test("a closed line takes its words off the screen at once", async () => {
+    const c = liveCall();
+    const r = recorder();
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    const waits: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      c.say(`so the plan ${i}`);
+      await until(() => words(r.of("partial").at(-1) ?? { data: [] }) !== "", 2000, "the words");
+      const t0 = performance.now();
+      c.board.commit("call", Date.now() + 1000);
+      await until(() => words(r.of("partial").at(-1) ?? { data: [] }) === "", 2000, "the clear");
+      waits.push(performance.now() - t0);
+      await Bun.sleep(40);
+    }
+    waits.sort((a, b) => a - b);
+    expect(waits[2] as number).toBeLessThan(STREAM_TICK_MS / 3);
+    stop();
+  });
+
+  test("an idle call sends nothing", async () => {
+    const c = liveCall();
+    const r = recorder();
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    await until(() => r.of("partial").length === 1, 2000, "the first, empty state");
+    const before = r.got.length;
+    // The same silence again and again is no change.
+    await Bun.sleep(STREAM_TICK_MS * 3);
+    expect(r.got.length).toBe(before);
+    stop();
+  });
+
+  test("nothing listens, waits or sends once the follower stops", async () => {
+    const c = liveCall();
+    const r = recorder();
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    expect(c.listeners()).toBe(3);
+    c.say("one");
+    await until(() => r.of("partial").length > 0, 2000, "the words");
+    // Stopped with a push due.
+    c.say("two");
+    stop();
+    expect(c.listeners()).toBe(0);
+    const before = r.got.length;
+    c.say("three");
+    c.level(-10);
+    await Bun.sleep(STREAM_TICK_MS * 2);
+    expect(r.got.length).toBe(before);
+  });
+
+  test("a follower that fails to open leaves no listener", async () => {
+    const c = liveCall();
+    c.duringRead(() => {
+      throw new Error("the log is gone");
+    });
+    await expect(openFollow(c.app, "c1", 0, recorder().sink)).rejects.toThrow("the log is gone");
+    expect(c.listeners()).toBe(0);
+  });
+
+  test("a client that falls behind is sent the newest words when it is back, never the old ones", async () => {
+    const c = liveCall();
+    let ready = true;
+    const r = recorder({ ready: () => ready });
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    await until(() => r.of("partial").length === 1, 2000, "the first state");
+    ready = false;
+    for (let i = 0; i < 50; i++) {
+      c.say(`w${i}`);
+      await Bun.sleep(8);
+    }
+    expect(r.of("partial").length).toBe(1);
+    ready = true;
+    await until(() => r.of("partial").length === 2, 2000, "the newest");
+    expect(words(r.of("partial")[1] as { data: unknown })).toBe("w49");
+    stop();
+  });
+
+  test("a sink that cannot say it keeps up is sent changes on the slow tick only", async () => {
+    const c = liveCall();
+    const r = recorder({ ready: undefined });
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    const t0 = performance.now();
+    for (let i = 0; i < 60; i++) {
+      c.level(-60 + i);
+      await Bun.sleep(8);
+    }
+    const ticks = (performance.now() - t0) / STREAM_TICK_MS;
+    expect(r.of("level").length).toBeLessThanOrEqual(ticks + 2);
+    stop();
+  });
+
+  test("a stalled SSE client queues no live updates", async () => {
+    const c = liveCall();
+    const ctl = new AbortController();
+    const res = sseFollow(c.app, "c1", 0, ctl.signal);
+    // Nobody reads the body: every message would wait in the stream's queue.
+    for (let i = 0; i < 60; i++) {
+      c.say(`w${i}`);
+      await Bun.sleep(8);
+    }
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const dec = new TextDecoder();
+    let text = "";
+    while (!text.includes('"w59"')) {
+      const next = await reader.read();
+      if (next.done) break;
+      text += dec.decode(next.value);
+    }
+    expect(text.match(/event: partial/g)?.length ?? 0).toBeLessThanOrEqual(3);
+    ctl.abort();
+    await reader.cancel();
+    expect(c.listeners()).toBe(0);
+  });
+});
+
+/** `windowRpc` over a call, recording what it pushes to the page. */
+function windowOn(c: ReturnType<typeof liveCall>) {
+  const pushed: { kind: string; data?: unknown }[] = [];
+  const bridge = {
+    app: c.app,
+    watchLifecycle: () => () => {},
+    follow: (_call: string, after: number, sink: FollowSink) =>
+      openFollow(c.app, "c1", after, sink),
+  } as unknown as Bridge;
+  const rpc = windowRpc(
+    bridge,
+    () =>
+      ({
+        followed: (m: { kind: string; data?: unknown }) => pushed.push(m),
+      }) as unknown as WindowSend,
+    async () => false,
+  );
+  /** Every log event pushed, however it was packed, by `seq`. */
+  const seqs = () =>
+    pushed.flatMap((m) =>
+      m.kind === "events"
+        ? (m.data as LogEvent[]).map((e) => e.seq)
+        : m.kind === "event"
+          ? [(m.data as LogEvent).seq]
+          : [],
+    );
+  return { rpc, pushed, seqs };
+}
+
+describe("the window", () => {
+  test("a page that stops answering is sent live updates once a second, not one per change", async () => {
+    const c = liveCall();
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+    const partials = () => w.pushed.filter((m) => m.kind === "partial");
+    await until(() => partials().length === 1, 2000, "the first state");
+    const t0 = performance.now();
+    for (let i = 0; i < 50; i++) {
+      c.say(`w${i}`);
+      await Bun.sleep(8);
+    }
+    const waited = Math.ceil((performance.now() - t0) / SEEN_WAIT_MS);
+    expect(partials().length).toBeLessThanOrEqual(1 + waited);
+    // It answers again: the newest words come at once.
+    await w.rpc.handlers.seen({ stream: "s1" });
+    await until(() => words(partials().at(-1) as { data: unknown }) === "w49", 2000, "the newest");
+    w.rpc.close();
+  });
+});

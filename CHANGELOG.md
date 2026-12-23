@@ -22,6 +22,9 @@ akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debia
 ### Dictation
 - **Dictated text arrives about a tenth of a second sooner.** After you let go of the key, akou used to wait 100 ms in case more audio was still on its way. The recorder now says how much audio it sent, so akou starts writing as soon as the last of it is in. If some audio goes missing, the old wait still applies, so no last word is cut.
 
+### Live transcript
+- **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words and levels four times a second. Now they get each change when it happens, up to 30 times a second. A quiet call sends no more than before, and a window that falls behind gets only the newest words.
+
 ### Command line
 - **`akou` commands start in less than half the time.** Every command used to load the code of all the others first. Now each one loads only its own.
 
