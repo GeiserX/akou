@@ -883,33 +883,41 @@ describe("DC-L6: a learned pair in the vocabulary file", () => {
 });
 
 describe("DC-S1: the shell's draft window", () => {
-  test("it opens hidden while dictation runs, shows without the keyboard for an automatic open, and closes with dictation off", async () => {
+  /** The real shell over a dictation in `state`, and a native draft window whose page boots on `ready`. */
+  async function shellRig(o: { broken?: () => boolean; readyMs?: number } = {}) {
     const f = fakeUi();
-    let state = "idle";
-    let fire: () => void = () => {};
-    const attached: (unknown | null)[] = [];
-    const opened: { url: string; handlers: DraftHandlers }[] = [];
-    const calls: string[] = [];
-    const sent: string[] = [];
-    f.ui.openDraft = (o) => {
-      opened.push(o);
+    const g = {
+      state: "idle",
+      fire: () => {},
+      opened: [] as { url: string; handlers: DraftHandlers; onReady: () => void }[],
+      /** What the native window was asked and sent, in order. */
+      calls: [] as string[],
+      attached: [] as unknown[],
+      w: null as Parameters<DraftBox["attach"]>[0],
+      closeWindow: () => {},
+      notices: f.notices,
+      handlers: {} as DraftHandlers,
+    };
+    f.ui.openDraft = (w) => {
+      if (o.broken?.()) throw new Error("no web view");
+      g.opened.push(w);
       return {
         window: {
-          show: () => calls.push("show"),
-          showInactive: () => calls.push("showInactive"),
-          hide: () => calls.push("hide"),
-          close: () => calls.push("close"),
-          onClose: () => {},
+          show: () => g.calls.push("show"),
+          showInactive: () => g.calls.push("showInactive"),
+          hide: () => g.calls.push("hide"),
+          close: () => g.calls.push("close"),
+          onClose: (fn) => {
+            g.closeWindow = fn;
+          },
         },
         send: {
-          open: (d) => sent.push(`open ${d.id}`),
-          chip: (c) => sent.push(`chip ${c.id}`),
-          append: () => {},
+          open: (d) => g.calls.push(`open ${d.id}`),
+          chip: (c) => g.calls.push(`chip ${c.id}`),
+          append: (text) => g.calls.push(`append ${text}`),
         },
       };
     };
-    const handlers = {} as DraftHandlers;
-    const got: { w: Parameters<DraftBox["attach"]>[0] } = { w: null };
     const app: ShellApp = {
       status: async () => ({ live: null, share: { active: false } }),
       start: async () => ({ ok: true, call: "c1" }),
@@ -922,20 +930,20 @@ describe("DC-S1: the shell's draft window", () => {
       openWindow: async () => {},
       onAnnounce: () => () => {},
       dictation: {
-        state: () => state,
-        status: () => ({ state, loading: false, swallow_keys: true }),
+        state: () => g.state,
+        status: () => ({ state: g.state, loading: false, swallow_keys: true }),
         control: async () => true,
         watch: (fn) => {
-          fire = fn;
+          g.fire = fn;
           return () => {};
         },
         follow: () => () => {},
         hotkey: () => "RightCommand",
         draft: () => ({
-          handlers,
+          handlers: g.handlers,
           attach: (w) => {
-            attached.push(w);
-            got.w = w;
+            g.attached.push(w);
+            g.w = w;
           },
         }),
       },
@@ -944,25 +952,104 @@ describe("DC-S1: the shell's draft window", () => {
       app,
       { watchLifecycle: () => () => {}, app: { watch: () => () => {} } } as unknown as Bridge,
       f.ui,
-      {
-        platform: "darwin",
-        setLoginItem: async () => {},
-      },
+      { platform: "darwin", setLoginItem: async () => {}, draftReadyMs: o.readyMs },
     );
     cleanups.push(() => shell.close());
     await shell.start();
-    expect(opened.map((o) => o.url)).toEqual(["views://draft/index.html"]);
-    expect(opened[0]?.handlers).toBe(handlers);
-    expect(calls).toEqual([]);
-    const d = { id: "d1", text: "t", engine: "fast", ms: 1, engines: [], platform: "darwin" };
-    got.w?.open({ ...d, focus: false });
-    got.w?.open({ ...d, id: "d2", focus: true });
-    expect(calls).toEqual(["showInactive", "show"]);
-    expect(sent).toEqual(["open d1", "open d2"]);
-    state = "off";
-    fire();
-    expect(calls.at(-1)).toBe("close");
-    expect(attached.at(-1)).toBeNull();
+    return g;
+  }
+  const draft = (id: string, focus = false): DraftOpen => ({
+    id,
+    text: "t",
+    words: [],
+    engine: "fast",
+    ms: 1,
+    local: true,
+    engines: [],
+    platform: "darwin",
+    focus,
+  });
+
+  test("no window until the first draft; then it shows without the keyboard for an automatic open, and closes with dictation off", async () => {
+    const g = await shellRig();
+    // Dictation is ready and the box takes drafts, with no web view behind it.
+    expect(g.w).not.toBeNull();
+    expect(g.opened).toEqual([]);
+    g.w?.open(draft("d1"));
+    expect(g.opened.map((o) => o.url)).toEqual(["views://draft/index.html"]);
+    expect(g.opened[0]?.handlers).toBe(g.handlers);
+    g.opened[0]?.onReady();
+    g.w?.hide();
+    g.w?.open(draft("d2", true));
+    expect(g.calls).toEqual(["open d1", "showInactive", "hide", "open d2", "show"]);
+    // One window for every draft.
+    expect(g.opened).toHaveLength(1);
+    g.state = "off";
+    g.fire();
+    expect(g.calls.at(-1)).toBe("close");
+    expect(g.w).toBeNull();
+  });
+
+  test("what comes while the page loads waits for it, in order, and nothing blank is shown", async () => {
+    const g = await shellRig();
+    g.w?.open(draft("d1", true));
+    g.w?.append("more words");
+    g.w?.chip({ kind: "ask", id: "d1", pairs: [] } as unknown as Chip);
+    await Bun.sleep(20);
+    // A message sent now is lost in ElectroBun, and a window shown now is blank.
+    expect(g.calls).toEqual([]);
+    g.opened[0]?.onReady();
+    expect(g.calls).toEqual(["open d1", "append more words", "chip d1", "show"]);
+    // A page that says it twice gets nothing twice.
+    g.opened[0]?.onReady();
+    expect(g.calls).toHaveLength(4);
+    expect(g.notices).toEqual([]);
+  });
+
+  test("a page that never loads: the window goes, the user is told where the words are, and the next draft tries again", async () => {
+    const g = await shellRig({ readyMs: 30 });
+    g.w?.open(draft("d1", true));
+    await Bun.sleep(80);
+    expect(g.calls).toEqual(["close"]);
+    expect(g.w).toBeNull();
+    expect(g.notices.map((n) => n.body)).toEqual(["Your words are in the dictation history."]);
+    // The late page of a window already given up shows nothing.
+    g.opened[0]?.onReady();
+    expect(g.calls).toEqual(["close"]);
+    g.state = "listening";
+    g.fire();
+    g.w?.open(draft("d2", true));
+    g.opened[1]?.onReady();
+    expect(g.calls).toEqual(["close", "open d2", "show"]);
+  });
+
+  test("a window that cannot open never throws into the dictation, and the next draft tries again", async () => {
+    let broken = true;
+    const g = await shellRig({ broken: () => broken });
+    expect(() => g.w?.open(draft("d1", true))).not.toThrow();
+    expect(g.notices).toHaveLength(1);
+    expect(g.w).toBeNull();
+    broken = false;
+    g.fire();
+    g.w?.open(draft("d2"));
+    g.opened[0]?.onReady();
+    expect(g.calls).toEqual(["open d2", "showInactive"]);
+  });
+
+  test("a window the user closed is made again for the next draft; dictation off before any draft closes none", async () => {
+    const g = await shellRig();
+    g.w?.open(draft("d1"));
+    g.opened[0]?.onReady();
+    g.closeWindow();
+    expect(g.w).toBeNull();
+    expect(g.notices).toEqual([]);
+    g.fire();
+    expect(g.w).not.toBeNull();
+    expect(g.opened).toHaveLength(1);
+    g.state = "off";
+    g.fire();
+    expect(g.w).toBeNull();
+    expect(g.calls).toEqual(["open d1", "showInactive"]);
   });
 });
 

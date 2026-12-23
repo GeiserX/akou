@@ -39,6 +39,7 @@ import type { AppStatus, QuitQuestion } from "../../ui/protocol.ts";
 import type { DraftWindow } from "../dictation/draft.ts";
 import type { AkouApp, Announcement, WindowShell } from "../index.ts";
 import type { Bridge } from "./bridge.ts";
+import { LazyDraftWindow } from "./draft-window.ts";
 import { hotkeyFor, hotkeyLabel } from "./hotkey.ts";
 import { type IndicatorRpcHandlers, type IndicatorSend, indicatorRpc } from "./indicator.ts";
 import { type InstallOutcome, installMessage } from "./install-cli.ts";
@@ -277,7 +278,13 @@ export interface NativeUi {
     send: PillSend;
   };
   /** The draft box (DC-S1): hidden until a draft opens, above every other window. */
-  openDraft?(o: { url: string; handlers: DraftHandlers; frame: Rect }): {
+  openDraft?(o: {
+    url: string;
+    handlers: DraftHandlers;
+    /** Runs once the page takes messages; one sent before is lost. */
+    onReady: () => void;
+    frame: Rect;
+  }): {
     window: DraftNativeWindow;
     send: DraftSend;
   };
@@ -413,6 +420,8 @@ export interface ShellOptions {
   state?: { load(): ShellState; save(s: ShellState): void };
   /** How often the shell asks whether the window is minimized during a call. Tests pass their own. */
   minimizedPollMs?: number;
+  /** How long the draft box's page has to load (`DRAFT_READY_MS`). Tests pass their own. */
+  draftReadyMs?: number;
 }
 
 /** The quit question (DK-M3), asked in the window; Cancel is the default. */
@@ -960,9 +969,9 @@ export class Shell implements WindowShell {
    * shell last moved it to, so the move it reports back is not taken for a drag.
    */
   private pill: OpenPill | null = null;
-  /** The draft box while dictation runs (DC-S1), hidden between drafts. */
+  /** The draft box while dictation runs (DC-S1): no window until the first draft. */
   private draft: {
-    window: DraftNativeWindow;
+    window: LazyDraftWindow;
     detach(): void;
   } | null = null;
   private unwatch: () => void = () => {};
@@ -1679,8 +1688,8 @@ export class Shell implements WindowShell {
   }
 
   /**
-   * The draft box exists while dictation runs, hidden between drafts, so its page has booted
-   * before the first draft is sent to it; `DraftBox` decides when it shows.
+   * The draft box takes drafts while dictation runs. Its window is made at the first one
+   * (`LazyDraftWindow`) and kept, hidden, between drafts; `DraftBox` decides when it shows.
    */
   private syncDraft(): void {
     const d = this.app.dictation;
@@ -1688,38 +1697,35 @@ export class Shell implements WindowShell {
     const want = !!box && !!this.ui.openDraft && !this.quitting && d?.state() !== "off";
     if (this.draft && !want) this.closeDraft();
     if (!want || this.draft || !box) return;
-    const open = this.ui.openDraft;
-    if (!open) return;
-    try {
-      const w = open.call(this.ui, {
-        url: DRAFT_URL,
-        handlers: box.handlers,
-        frame: placeDraft(this.ui.workAreas()),
-      });
-      const win = w.window;
-      box.attach({
-        open: (o) => {
-          w.send.open(o);
-          if (o.focus) win.show();
-          else win.showInactive();
-        },
-        chip: (c) => w.send.chip(c),
-        append: (text) => w.send.append(text),
-        showInactive: () => win.showInactive(),
-        hide: () => win.hide(),
-      });
-      const entry = { window: win, detach: () => box.attach(null) };
-      this.draft = entry;
-      win.onClose(() => {
-        if (this.draft === entry) {
-          this.draft = null;
-          entry.detach();
-        }
-      });
-    } catch (err) {
-      // A draft that cannot open fails its dictation as before; nothing else depends on it.
-      this.o.onLog?.("warn", `the draft box did not open: ${(err as Error).message}`);
-    }
+    const gone = () => {
+      if (this.draft?.window !== window) return;
+      this.draft = null;
+      box.attach(null);
+    };
+    const window = new LazyDraftWindow({
+      make: (onReady) => {
+        const open = this.ui.openDraft as NonNullable<NativeUi["openDraft"]>;
+        return open.call(this.ui, {
+          url: DRAFT_URL,
+          handlers: box.handlers,
+          onReady,
+          frame: placeDraft(this.ui.workAreas()),
+        });
+      },
+      closed: gone,
+      // The dictation is in the log as drafted, its text with it; the next one tries again.
+      failed: (why) => {
+        gone();
+        this.o.onLog?.("warn", `the draft box did not open: ${why}`);
+        this.ui.showNotification({
+          title: "The draft box did not open",
+          body: "Your words are in the dictation history.",
+        });
+      },
+      ...(this.o.draftReadyMs === undefined ? {} : { readyMs: this.o.draftReadyMs }),
+    });
+    this.draft = { window, detach: () => box.attach(null) };
+    box.attach(window);
   }
 
   private closeDraft(): void {
