@@ -335,7 +335,7 @@ describe("the desktop shell over a fake NativeUi", () => {
   });
 
   test.skipIf(process.platform === "win32")(
-    "[DK-K8] the shortcut's command starts a recording only when akou says that none is live",
+    "[DK-K8] the shortcut's command starts a recording only when akou says that none is live (skipped on Windows: needs a POSIX shell)",
     () => {
       const t = tempDir();
       const said = join(t.dir, "said");
