@@ -1011,13 +1011,12 @@ describe("DC-S1: the shell's draft window", () => {
     g.w?.open(draft("d1", true));
     await Bun.sleep(80);
     expect(g.calls).toEqual(["close"]);
-    expect(g.w).toBeNull();
     expect(g.notices.map((n) => n.body)).toEqual(["Your words are in the dictation history."]);
     // The late page of a window already given up shows nothing.
     g.opened[0]?.onReady();
     expect(g.calls).toEqual(["close"]);
-    g.state = "listening";
-    g.fire();
+    // Opened from history or by "fix last", with nothing changed in dictation's state.
+    expect(g.opened).toHaveLength(1);
     g.w?.open(draft("d2", true));
     g.opened[1]?.onReady();
     expect(g.calls).toEqual(["close", "open d2", "show"]);
@@ -1028,28 +1027,32 @@ describe("DC-S1: the shell's draft window", () => {
     const g = await shellRig({ broken: () => broken });
     expect(() => g.w?.open(draft("d1", true))).not.toThrow();
     expect(g.notices).toHaveLength(1);
-    expect(g.w).toBeNull();
+    // One try, and one notice, per draft.
+    expect(() => g.w?.open(draft("d1", true))).not.toThrow();
+    expect(g.notices).toHaveLength(2);
     broken = false;
-    g.fire();
     g.w?.open(draft("d2"));
     g.opened[0]?.onReady();
     expect(g.calls).toEqual(["open d2", "showInactive"]);
   });
 
-  test("a window the user closed is made again for the next draft; dictation off before any draft closes none", async () => {
+  test("a window the user closed is made again for the next draft, with no change of dictation's state; none with dictation off", async () => {
     const g = await shellRig();
     g.w?.open(draft("d1"));
     g.opened[0]?.onReady();
     g.closeWindow();
-    expect(g.w).toBeNull();
     expect(g.notices).toEqual([]);
-    g.fire();
+    // Taken again, with no window behind it until the next draft.
     expect(g.w).not.toBeNull();
     expect(g.opened).toHaveLength(1);
+    g.w?.open(draft("d2", true));
+    g.opened[1]?.onReady();
+    expect(g.calls).toEqual(["open d1", "showInactive", "open d2", "show"]);
+    // Closed with dictation off, before the shell hears of it: the box takes nothing.
     g.state = "off";
-    g.fire();
+    g.closeWindow();
     expect(g.w).toBeNull();
-    expect(g.calls).toEqual(["open d1", "showInactive"]);
+    expect(g.opened).toHaveLength(2);
   });
 });
 

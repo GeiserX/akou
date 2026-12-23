@@ -1701,6 +1701,9 @@ export class Shell implements WindowShell {
       if (this.draft?.window !== window) return;
       this.draft = null;
       box.attach(null);
+      // The box takes the next draft at once, dictation's state unchanged. No window is made before
+      // that draft, so one that keeps failing to open is tried once per draft.
+      this.syncDraft();
     };
     const window = new LazyDraftWindow({
       make: (onReady) => {
