@@ -8,9 +8,11 @@
  * Parakeet as its live model loads it on top, and its final pass, on Parakeet too, has it let go.
  * A few dictations run on the streaming model and a few on Parakeet, which loads for them again and
  * which only the idle time lets go from then on (`LiveAsr.releaseIdle`). One idle minute later the
- * app must have said so and be back within `MARGIN_MB` of its fresh start. Before the fix a fresh start already held Parakeet and the app never let it go: idle
- * matched the fresh start because both held it, so the check that the call adds Parakeet to a fresh
- * start is the one that fails there. That figure is read while the call runs: a call on the
+ * app must have said so and be back within `MARGIN_MB` of its fresh start.
+ *
+ * Before the fix a fresh start already held Parakeet and the app never let it go: idle matched the
+ * fresh start because both held it, so the check that the call adds Parakeet to a fresh start is
+ * the one that fails there. That figure is read while the call runs: a call on the
  * streaming model loads no Parakeet, and after the pass only the pass's leftovers would show.
  *
  * It needs macOS (`footprint`) and a models folder in `AKOU_LIVE_MODELS` with the models of `NEEDED`;
