@@ -33,7 +33,7 @@ akou is a desktop app for macOS and Linux that records your calls on your own co
 
 ```sh
 brew install --cask geiserx/akou/akou
-# or download akou-1.8.3-macos-arm64.dmg from https://github.com/GeiserX/akou/releases and drag akou into Applications
+# or download akou-1.9.0-macos-arm64.dmg from https://github.com/GeiserX/akou/releases and drag akou into Applications
 open -a akou
 ```
 
