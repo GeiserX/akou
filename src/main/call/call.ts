@@ -384,6 +384,14 @@ export class CallController {
     return startFailure(r, this.id, this.capture.call);
   }
 
+  /** Ends a new call before any helper is spawned, as a start that failed. */
+  giveUp(stage: string, error: string): void {
+    this.setStatus("starting");
+    this.appendEnd({ type: "call.failed", stage, error });
+    this.setStatus("failed");
+    this.closeEnd();
+  }
+
   private nextPart(): number {
     this.lastPart++;
     return this.lastPart;

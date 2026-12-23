@@ -345,7 +345,7 @@ export function settingsRoutes(r: Router<ApiApp>): void {
     "/quit",
     {
       id: "app.quit",
-      doc: "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. With `live`, a start under way is waited for first, for a little longer than a start may take, then the quit is refused: 409 `call_starting`. Without `live`, a start that has not begun its recording is refused.",
+      doc: "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. With `live`, a start under way is waited for first, for a little longer than a start may take, then the quit is refused: 409 `call_starting`.",
       access: "admin",
       modes: ["app"],
       body: { "live?": "string" },
