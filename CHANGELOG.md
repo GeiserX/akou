@@ -2,6 +2,11 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Memory and start-up
+- **A call no longer loads a speech model it does not use.** A call whose live words come from Nemotron, reviewed by Qwen or with beam search on, loaded Parakeet as well, about 2 GB, only to list your vocabulary. It now loads Parakeet only when it decodes on it.
+
 ## 1.8.3 — optional cloud transcription and dictation
 
 You can now transcribe files and dictate with a cloud model when you opt in. The new `cloud` preset uses `gpt-6.3-astra` through your own Codex sign-in by default, or an OpenAI-compatible API key. The Codex sign-in route works only in the desktop app, while server mode requires an API key. You can enable or disable tone notes per job with `--annotate` or `--plain`, use cloud dictation, and check status in Settings → Cloud transcription. If the cloud route is unavailable, akou falls back to local transcription by default. This release also fixes idle note timing and updates dependencies.
