@@ -417,12 +417,12 @@ export class WyomingServer {
     const jobs = this.d.jobs;
     // An utterance is a dictation in every way that matters: short, and someone is waiting.
     const interactive = jobs.interactive(true);
-    let choice: ReturnType<typeof chooseModel>;
+    let choice: Awaited<ReturnType<typeof chooseModel>>;
     try {
       // The cloud preset is neither offered nor taken here (`info`): that name is no opinion.
       const named = s.transcribe.name && s.transcribe.name !== "cloud" ? s.transcribe.name : "";
       const ask = named ? { model: named } : {};
-      choice = chooseModel(
+      choice = await chooseModel(
         jobs,
         interactive && !namesModel(jobs, ask.model) ? laneAsk(jobs, {}) : ask,
         { diarize: false },

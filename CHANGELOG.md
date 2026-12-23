@@ -27,6 +27,7 @@ akou also needs less memory during a call and for its final transcript, opens so
 
 ### Fixes
 - **A second Quit no longer cuts the first one short.** Pressing `Cmd+Q` again while akou was stopping a call could end the app before the call was closed properly. akou now finishes first, then quits.
+- **An API key you clear stays cleared.** If macOS had refused to let akou read the key at start, clearing it in Settings did not remove it from the Keychain, and it came back at a later start.
 - **The draft box for dictation is made when you first need it.** If it cannot open, akou says so, and your words stay in the dictation history.
 
 ## 1.8.3 — optional cloud transcription and dictation

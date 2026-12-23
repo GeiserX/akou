@@ -118,7 +118,8 @@ export function settingsRoutes(r: Router<ApiApp>): void {
           throw new HttpError(400, "bad_setting", res.errors.join("; "), { errors: res.errors });
         return res.file;
       };
-      const next = await c.app.saveConfig(change, { keep: inProcess ? keep : [] });
+      const cleared = Object.keys(body).filter((k) => body[k] === null || body[k] === "");
+      const next = await c.app.saveConfig(change, { keep: inProcess ? keep : [], cleared });
       return json(200, {
         ok: true,
         settings: redactSettings(next.settings),

@@ -369,6 +369,38 @@ describe("the models asr.warmAtStart loads", () => {
     await until(() => parakeet(x) === 2, 10_000, "Parakeet again");
   });
 
+  test("with 32 GB, asked for during a Parakeet pass, the second copy waits for its end", async () => {
+    const x = await room({
+      gb: 32,
+      settings: { ...on, "asr.final.model": "parakeet" },
+      loadMs: 1000,
+    });
+    await call(x);
+    await reach(x.steps, "final.started");
+    x.r.app.warmAtStart();
+    await reach(x.steps, "start");
+    expect(x.steps.slice(0, x.steps.indexOf("start"))).toContain("final.done");
+  });
+
+  test("with 32 GB a Parakeet pass that starts while the second copy loads has it let go", async () => {
+    const x = await room({
+      gb: 32,
+      settings: { ...on, "asr.final.model": "parakeet" },
+      loadMs: 1000,
+    });
+    const id = await call(x);
+    await reach(x.steps, "final.done");
+    await reach(x.steps, "warm");
+    await warmed(x.r);
+    x.steps.length = 0;
+    x.r.app.warmAtStart();
+    expect((await x.r.api("POST", `/calls/${id}/finalize`, { force: true })).status).toBe(202);
+    // It loads again after the pass.
+    await reach(x.steps, "start", 2);
+    const pass = x.steps.slice(0, x.steps.indexOf("final.done"));
+    expect(pass.filter((s) => s !== "final.started")).toEqual(["start", "refused", "release"]);
+  });
+
   test("loaded before a call, they go for its pass and load again after it, as models in use", async () => {
     const x = await room({ gb: 16, settings: on });
     x.r.app.warmAtStart();

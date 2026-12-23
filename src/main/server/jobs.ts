@@ -237,7 +237,7 @@ export interface JobServiceOptions {
   /** The engine for one recognizer id, or null when there is none. */
   models(recognizer: string): ModelSpec | null;
   /** What `models` still waits for before a job on this recognizer runs; undefined for nothing. */
-  ready?(recognizer: string): Promise<void> | undefined;
+  ready?(recognizer: string): Promise<unknown> | undefined;
   /** The models on disk, their downloads, ledger and sweep (SERVER.md section 12). */
   shelf: ModelStore;
   /** `server.default_model`, as the settings hold it now. */
@@ -858,6 +858,11 @@ export class JobService {
       auto: () => this.auto(),
       cloud: () => (this.o.cloud ? this.o.cloud() : "the cloud preset is off on this akou"),
     });
+  }
+
+  /** What a job on this model waits for before it can run (`ready`); undefined for nothing. */
+  waitsFor(model: string): Promise<unknown> | undefined {
+    return this.o.ready?.(model);
   }
 
   /** What `auto` runs here now. */

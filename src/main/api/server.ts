@@ -172,7 +172,8 @@ export interface ApiApp {
   /** Writes `config.json` and applies it; the running parts pick up what they can. */
   /**
    * Writes the config file. A key the API cannot write keeps its value on disk, except those in
-   * `keep`: window-only keys the desktop window set in this request.
+   * `keep`: window-only keys the desktop window set in this request. `cleared`: the keys this
+   * request empties.
    */
   saveConfig(
     /** The file to write, or a change made from the file as the previous save left it. */
@@ -181,7 +182,7 @@ export interface ApiApp {
       | ((
           current: Partial<Record<SettingKey, SettingValue>>,
         ) => Partial<Record<SettingKey, SettingValue>>),
-    o?: { keep?: readonly SettingKey[] },
+    o?: { keep?: readonly SettingKey[]; cleared?: readonly string[] },
   ): Promise<LoadedConfig>;
   /** Vocabulary files changed on disk: forget what was read. */
   vocabChanged(): void;

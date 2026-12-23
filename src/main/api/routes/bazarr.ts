@@ -252,7 +252,7 @@ async function asr(c: Ctx): Promise<Response> {
   const choice =
     task === "translate"
       ? translateChoice(jobs, undefined, language, { diarize: false })
-      : chooseModel(jobs, {}, { diarize: false }, true);
+      : await chooseModel(jobs, {}, { diarize: false }, true);
   const audio = await audioOf(c, jobs);
   const job = await runJob(c, jobs, me, audio, choice, language, task);
   return renderResult(job, output === "txt" ? "text" : output);
@@ -265,7 +265,7 @@ async function detectLanguage(c: Ctx): Promise<Response> {
   const me = who(c);
   requireQueueRoom(jobs, me.id, null);
   // Only Qwen names the language it heard; there is no language-only pass.
-  const choice = chooseModel(jobs, { preset: "best" }, { diarize: false });
+  const choice = await chooseModel(jobs, { preset: "best" }, { diarize: false });
   const audio = await audioOf(c, jobs, DETECT_PCM_BYTES);
   const job = await runJob(c, jobs, me, audio, choice, "auto");
   const code = ((job.result as Record<string, unknown>).language ?? null) as string | null;

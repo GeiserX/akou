@@ -1965,7 +1965,7 @@ export class LiveAsr {
   /** Warm-ups of a dictation's models on the Worker, by token (DC-E7). */
   private readonly warms = new Map<
     number,
-    { resolve(): void; reject(e: Error): void; use: boolean }
+    { resolve(): void; reject(e: Error): void; use: boolean; recognizer: boolean }
   >();
   private failed: string | null = null;
   private closed = false;
@@ -2122,7 +2122,7 @@ export class LiveAsr {
     if (this.closed) return Promise.reject(new Error("the recognizer is closed"));
     const token = ++this.decodeToken;
     return new Promise<void>((resolve, reject) => {
-      this.warms.set(token, { resolve, reject, use });
+      this.warms.set(token, { resolve, reject, use, recognizer });
       this.transport.post({
         type: "dwarm",
         token,
@@ -2395,8 +2395,9 @@ export class LiveAsr {
     return this.used;
   }
 
-  /** Whether the Worker has its recognizer loaded, as far as it has said. */
+  /** Whether the Worker has its recognizer loaded, as far as it has said, or is loading it. */
   holdsRecognizer(): boolean {
+    for (const w of this.warms.values()) if (w.recognizer) return true;
     const id = modelNameFor(this.o.models);
     return (this.loads[id] ?? 0) > (this.freed[id] ?? 0);
   }
