@@ -13,9 +13,9 @@ import {
   cliReferenceDrifted,
   renderCliReference,
 } from "../scripts/cli-reference.ts";
-import { COMMANDS } from "../src/main/cli/cli.ts";
 import { EXIT } from "../src/main/cli/client.ts";
 import { commandHelp } from "../src/main/cli/help.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 import { PARITY } from "./contracts/parity.ts";
 
 const committed = () => readFileSync(CLI_REFERENCE_FILE, "utf8");

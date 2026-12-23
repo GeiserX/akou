@@ -40,7 +40,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { norm, unit } from "../asr/voiceprint.ts";
-import { defaultConfigDir, renameReplacing } from "../vocab/files.ts";
+import { defaultConfigDir } from "../config/paths.ts";
+import { renameReplacing } from "../vocab/files.ts";
 
 export const VOICES_VERSION = 1;
 export const VOICES_FILE = "voices.yaml";

@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseArgs, UsageError } from "../src/main/cli/args.ts";
-import { COMMANDS } from "../src/main/cli/cli.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 import { isSettingKey } from "../src/main/config/schema.ts";
 
 const ROOT = join(import.meta.dir, "..");

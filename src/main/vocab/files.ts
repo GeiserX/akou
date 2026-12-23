@@ -38,7 +38,6 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { FileVocabEntry } from "../../core/log/fold.ts";
 import { tokenize } from "../../core/vocab/correct.ts";
@@ -442,16 +441,6 @@ export async function renameReplacing(
       await new Promise((r) => setTimeout(r, Math.min(100, 5 * 2 ** i)));
     }
   }
-}
-
-/** `~/.config/akou` on macOS and Linux, `%APPDATA%\akou` on Windows. */
-export function defaultConfigDir(
-  env: Record<string, string | undefined> = process.env,
-  platform: string = process.platform,
-  home: string = homedir(),
-): string {
-  if (platform === "win32") return join(env.APPDATA ?? join(home, "AppData", "Roaming"), "akou");
-  return join(home, ".config", "akou");
 }
 
 /**
