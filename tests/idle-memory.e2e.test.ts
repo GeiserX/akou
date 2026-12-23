@@ -4,12 +4,13 @@
  * and its memory is read with `footprint`, which counts the compressed and swapped pages that RSS
  * hides: the reference Mac's app held 3.7 GB idle with 56 MB resident.
  *
- * A fresh start holds what a dictation needs to start fast: the streaming model. A short call and
- * its final pass load Parakeet on top of it, and a few dictations run on the streaming model. One
- * idle minute later the app must be back within `MARGIN_MB` of its fresh start. Before the fix a
- * fresh start already held Parakeet and the app never let it go: idle matched the fresh start
- * because both held it, so the check that the call adds Parakeet to a fresh start is the one that
- * fails there.
+ * A fresh start holds what a dictation needs to start fast: the streaming model. A short call with
+ * Parakeet as its live model loads it on top, its final pass runs, and a few dictations run on the
+ * streaming model. One idle minute later the app must be back within `MARGIN_MB` of its fresh
+ * start. Before the fix a fresh start already held Parakeet and the app never let it go: idle
+ * matched the fresh start because both held it, so the check that the call adds Parakeet to a fresh
+ * start is the one that fails there. That figure is read while the call runs: a call on the
+ * streaming model loads no Parakeet, and after the pass only the pass's leftovers would show.
  *
  * It needs macOS (`footprint`) and a models folder in `AKOU_LIVE_MODELS` with Parakeet, the VAD and
  * `nemotron-3.5-560`; without them it is skipped. It takes about three minutes:
@@ -48,10 +49,12 @@ const READY =
  */
 const MARGIN_MB = 1000;
 /**
- * Less than Parakeet adds to the footprint when it loads (2.2 GB measured), and more than a call
- * adds when Parakeet is loaded already (up to 850 MB measured on a busy Mac).
+ * What a call that loads Parakeet adds to the footprint by its end, at least. Its 2.2 GB do not come
+ * at once but as the model loads and decodes: after 20 s on a busy 16 GB Mac, three calls had added
+ * 858 to 1,610 MB. Three calls on a Parakeet that was loaded already added 205 MB at most. The load
+ * count is the exact check; this one says that the memory follows it.
  */
-const PARAKEET_MB = 1500;
+const CALL_ADDS_MB = 500;
 const CALL_SECONDS = 20;
 const DICTATIONS = 5;
 const MB = 1024 * 1024;
@@ -86,6 +89,7 @@ describe("an idle app gives back what a call loaded", () => {
         "provider.kind": "none",
         "asr.modelsDir": DIR,
         "asr.languages": ["en", "es"],
+        "asr.live": "parakeet",
         // Parakeet in the final pass's Worker too, with no llama-server to need.
         "asr.final.model": "parakeet",
         "asr.modelIdleMinutes": 1,
@@ -140,6 +144,8 @@ describe("an idle app gives back what a call loaded", () => {
         );
         await Bun.sleep(5000);
         const fresh = footprintMb(child.pid);
+        const loads = async () => (await api<Status>("GET", "/status")).body.asr?.loads ?? {};
+        expect((await loads())[RECOGNIZER] ?? 0).toBe(0);
 
         // A short call and its final pass.
         const started = await api<{ call: string }>("POST", "/calls", {
@@ -149,6 +155,7 @@ describe("an idle app gives back what a call loaded", () => {
         expect(started.status).toBe(201);
         const call = started.body.call;
         await Bun.sleep(CALL_SECONDS * 1000);
+        const inCall = footprintMb(child.pid);
         expect((await api("POST", "/calls/live/stop")).status).toBe(200);
         await until(
           async () =>
@@ -157,7 +164,8 @@ describe("an idle app gives back what a call loaded", () => {
           300_000,
           "the final pass",
         );
-        const afterCall = footprintMb(child.pid);
+        // The Worker says what the call loaded once the call has ended.
+        expect((await loads())[RECOGNIZER]).toBe(1);
 
         // A few dictations, on the streaming model.
         for (let i = 0; i < DICTATIONS; i++) {
@@ -187,11 +195,9 @@ describe("an idle app gives back what a call loaded", () => {
         );
         await Bun.sleep(5000);
         idle = footprintMb(child.pid);
-        console.log(
-          `footprint: fresh ${fresh} MB, after the call ${afterCall} MB, idle ${idle} MB`,
-        );
+        console.log(`footprint: fresh ${fresh} MB, in the call ${inCall} MB, idle ${idle} MB`);
         // A fresh start holds no Parakeet, so the call's load of it shows; the idle app lets it go.
-        expect(afterCall - fresh).toBeGreaterThan(PARAKEET_MB);
+        expect(inCall - fresh).toBeGreaterThan(CALL_ADDS_MB);
         expect(idle).toBeLessThanOrEqual(fresh + MARGIN_MB);
       } finally {
         child.stdin.end();
