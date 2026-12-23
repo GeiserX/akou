@@ -6,9 +6,10 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { COMMANDS, runCli } from "../src/main/cli/cli.ts";
+import { runCli } from "../src/main/cli/cli.ts";
 import { EXIT } from "../src/main/cli/client.ts";
 import type { Command } from "../src/main/cli/context.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
 
 const LONG = 60_000;

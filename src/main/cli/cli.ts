@@ -19,84 +19,93 @@
 import { APP_VERSION } from "../app-info.ts";
 import type { ModelSpecEntry } from "../asr/models.ts";
 import { installTrust } from "../tls-trust.ts";
-import { bool, parseArgs, SecretFlagError, UsageError } from "./args.ts";
+import { parseArgs, SecretFlagError, UsageError } from "./args.ts";
 import { ApiClient, EXIT, isCompiled, TargetError, Unreachable } from "./client.ts";
-import { callCommands } from "./commands/calls.ts";
-import { dictateCommand, dictationsCommand } from "./commands/dictate.ts";
-import { doctorCommand } from "./commands/doctor.ts";
-import { followCommands } from "./commands/follow.ts";
-import { handoffCommands } from "./commands/handoff.ts";
-import { jobsCommand } from "./commands/jobs.ts";
-import { noteCommands } from "./commands/notes.ts";
-import { serveCommand } from "./commands/serve.ts";
-import { serverCommands } from "./commands/server.ts";
-import { setupCommands } from "./commands/setup.ts";
-import { skillCommand } from "./commands/skill.ts";
-import { transcribeCommand } from "./commands/transcribe.ts";
-import { vocab } from "./commands/vocab.ts";
-import { voicesCommand } from "./commands/voices.ts";
-import { waitCommand } from "./commands/wait.ts";
-import { watch } from "./commands/watch.ts";
 import type { Command, Ctx, GrantChecker, Io, Keys } from "./context.ts";
 import { commandHelp } from "./help.ts";
 import { execve, largeCacheReexec } from "./large-cache.ts";
 
-const mcp: Command = {
-  name: "mcp",
-  summary: "Serve MCP on stdin and stdout for an agent (a thin client of the local API)",
-  usage: "akou mcp [--read-only]",
-  flags: {
-    json: { type: "boolean", desc: "ignored: MCP already speaks JSON-RPC on stdout" },
-    "read-only": {
-      type: "boolean",
-      desc: "list only the tools that change nothing; AKOU_MCP_READONLY=1 does the same",
-    },
+/**
+ * The module of each command, loaded when that command runs: loading them all costs more than most
+ * commands do. Each path is a string literal, so `bun build --compile` puts every command into the
+ * one binary. `tests/cli-lazy.test.ts` holds this to `registry.ts`, names and order.
+ */
+export const COMMAND_MODULES: readonly {
+  names: readonly string[];
+  load(): Promise<Command | readonly Command[]>;
+}[] = [
+  {
+    names: [
+      "start",
+      "stop",
+      "pause",
+      "resume",
+      "mute",
+      "unmute",
+      "restart",
+      "status",
+      "open",
+      "calls",
+      "workspaces",
+      "workspace",
+      "show",
+      "finalize",
+      "enhance",
+      "templates",
+      "quit",
+    ],
+    load: async () => (await import("./commands/calls.ts")).callCommands,
   },
-  notes: [
-    "AKOU_URL serves a remote akou instead of the app here; a plain http AKOU_URL to another machine is refused (the key would cross the network unencrypted) unless AKOU_ALLOW_HTTP=1.",
-  ],
-  examples: ["akou mcp", "akou mcp --read-only"],
-  run: async (ctx, p) => {
-    // Loaded only here, so the SDK never slows down the other commands.
-    const { plainHttpRefusal, runMcpStdio } = await import("../mcp/server.ts");
-    const refusal = plainHttpRefusal(ctx.io.env);
-    if (refusal) {
-      ctx.io.err(`akou mcp: ${refusal}`);
-      return EXIT.usage;
-    }
-    const envReadOnly = (ctx.io.env.AKOU_MCP_READONLY ?? "").trim().toLowerCase();
-    await runMcpStdio({
-      client: ctx.client,
-      version: ctx.version,
-      remote: !!ctx.io.env.AKOU_URL?.trim(),
-      readOnly: bool(p, "read-only") || envReadOnly === "1" || envReadOnly === "true",
-    });
-    return EXIT.ok;
+  {
+    names: ["tail", "events", "context", "ask", "answer", "presets", "search"],
+    load: async () => (await import("./commands/follow.ts")).followCommands,
   },
-};
-
-export const COMMANDS: readonly Command[] = [
-  ...callCommands,
-  ...followCommands,
-  waitCommand,
-  watch,
-  ...noteCommands,
-  voicesCommand,
-  ...handoffCommands,
-  jobsCommand,
-  vocab,
-  doctorCommand,
-  ...setupCommands,
-  ...serverCommands,
-  transcribeCommand,
-  dictateCommand,
-  dictationsCommand,
-  skillCommand,
-  mcp,
-  serveCommand,
+  { names: ["wait"], load: async () => (await import("./commands/wait.ts")).waitCommand },
+  { names: ["watch"], load: async () => (await import("./commands/watch.ts")).watch },
+  {
+    names: ["name", "note", "remember"],
+    load: async () => (await import("./commands/notes.ts")).noteCommands,
+  },
+  { names: ["voices"], load: async () => (await import("./commands/voices.ts")).voicesCommand },
+  {
+    names: ["export", "hooks", "import"],
+    load: async () => (await import("./commands/handoff.ts")).handoffCommands,
+  },
+  { names: ["jobs"], load: async () => (await import("./commands/jobs.ts")).jobsCommand },
+  { names: ["vocab"], load: async () => (await import("./commands/vocab.ts")).vocab },
+  { names: ["doctor"], load: async () => (await import("./commands/doctor.ts")).doctorCommand },
+  {
+    names: ["config", "token", "models", "share", "devices", "apps", "self-update"],
+    load: async () => (await import("./commands/setup.ts")).setupCommands,
+  },
+  {
+    names: ["keys", "admin"],
+    load: async () => (await import("./commands/server.ts")).serverCommands,
+  },
+  {
+    names: ["transcribe"],
+    load: async () => (await import("./commands/transcribe.ts")).transcribeCommand,
+  },
+  { names: ["dictate"], load: async () => (await import("./commands/dictate.ts")).dictateCommand },
+  {
+    names: ["dictations"],
+    load: async () => (await import("./commands/dictate.ts")).dictationsCommand,
+  },
+  { names: ["skill"], load: async () => (await import("./commands/skill.ts")).skillCommand },
+  { names: ["mcp"], load: async () => (await import("./commands/mcp.ts")).mcpCommand },
+  { names: ["serve"], load: async () => (await import("./commands/serve.ts")).serveCommand },
 ];
 
-function help(): string {
+/** The command named `name`, its module loaded now, or undefined when there is none. */
+async function commandNamed(name: string | undefined): Promise<Command | undefined> {
+  const m = COMMAND_MODULES.find((x) => name !== undefined && x.names.includes(name));
+  if (!m) return undefined;
+  const loaded = await m.load();
+  return [loaded].flat().find((c) => c.name === name);
+}
+
+async function help(): Promise<string> {
+  const { COMMANDS } = await import("./registry.ts");
   const w = Math.max(...COMMANDS.map((c) => c.name.length));
   return [
     `akou ${APP_VERSION}: record calls locally and question them live`,
@@ -135,7 +144,7 @@ export async function runCli(argv: readonly string[], io: Io, o: CliOptions = {}
   const [name, ...rest] = argv;
   if (name === "help" && rest.length > 0) {
     // `akou help tail` is `akou tail --help`, byte for byte.
-    const cmd = COMMANDS.find((c) => c.name === rest[0]);
+    const cmd = await commandNamed(rest[0]);
     if (!cmd || rest.length > 1) {
       io.err(`akou: unknown command "${rest.join(" ")}"; \`akou help\` lists them`);
       return EXIT.usage;
@@ -144,7 +153,7 @@ export async function runCli(argv: readonly string[], io: Io, o: CliOptions = {}
     return EXIT.ok;
   }
   if (name === undefined || name === "help" || name === "--help" || name === "-h") {
-    io.out(help());
+    io.out(await help());
     return name === undefined ? EXIT.usage : EXIT.ok;
   }
   if (name === "--version" || name === "-v" || name === "version") {
@@ -160,7 +169,7 @@ export async function runCli(argv: readonly string[], io: Io, o: CliOptions = {}
     io.err(text);
     return EXIT.usage;
   };
-  const cmd = COMMANDS.find((c) => c.name === name);
+  const cmd = await commandNamed(name);
   if (!cmd) {
     return usageError(
       `akou: unknown command "${name}"; \`akou help\` lists them`,

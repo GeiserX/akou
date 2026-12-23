@@ -10,8 +10,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { buildRouter } from "../../src/main/api/server.ts";
-import { COMMANDS } from "../../src/main/cli/cli.ts";
 import type { ApiClient } from "../../src/main/cli/client.ts";
+import { COMMANDS } from "../../src/main/cli/registry.ts";
 import { createMcpServer } from "../../src/main/mcp/server.ts";
 import { type Doors, PARITY, parityProblems, rpcMethods, WINDOW_RPC } from "./parity.ts";
 

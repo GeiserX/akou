@@ -904,6 +904,7 @@ akou/
     main/
       index.ts                app wiring, window, tray, hotkey, login item, single instance, headless mode
       config/schema.ts        the one settings registry: keys, ranges, defaults; docs generated from it
+      config/paths.ts         where akou keeps its own files
       call/                   state machine: idle, starting, recording, paused, stopping, ended, failed, interrupted
       capture/                engine.ts (CaptureEngine interface), helper.ts (spawn + packet reader), addon.ts (fallback), hark.ts (dialect)
       asr/                    live-worker.ts, finalize-worker.ts, speakers.ts, pad.ts, echo.ts, nemotron.ts (akou-diarize client), cloud.ts (the opt-in cloud engine, 3.6)
@@ -917,7 +918,7 @@ akou/
       mcp/                    server.ts
       share/                  transport.ts, local-link.ts
       handoff/                export.ts, hooks.ts, webhook.ts
-      cli/                    cli.ts, commands/*.ts
+      cli/                    cli.ts (loads the one command it runs), registry.ts (every command, for help and docs), commands/*.ts
       dictation/              dictation in the app (ux/DICTATION.md): the helper's dictate process, engine, store
       server/                 server mode (ux/SERVER.md): file jobs, keys, remotes, presets
       window/                 the desktop shell inside ElectroBun: window, tray, hotkey, login item, pill

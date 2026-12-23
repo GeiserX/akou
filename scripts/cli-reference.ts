@@ -10,10 +10,10 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { COMMANDS } from "../src/main/cli/cli.ts";
 import { EXIT } from "../src/main/cli/client.ts";
 import type { Command } from "../src/main/cli/context.ts";
 import { commandHelp } from "../src/main/cli/help.ts";
+import { COMMANDS } from "../src/main/cli/registry.ts";
 import { PARITY, type Row } from "../tests/contracts/parity.ts";
 
 export const CLI_REFERENCE_FILE = join(import.meta.dir, "..", "docs", "cli.md");

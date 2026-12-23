@@ -20,6 +20,7 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { COMMAND_MODULES } from "../src/main/cli/cli.ts";
 import { sourceVersion } from "./stamp-version.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -111,6 +112,9 @@ export function compileCli(exe: string, target: string, version: string): string
     process.execPath,
     "build",
     "--compile",
+    // One script per command and not one for all: Bun parses a whole script before it runs a line
+    // of it, which was most of the time a short command took.
+    "--splitting",
     `--target=bun-${target}`,
     join(ROOT, "src", "main", "cli", "cli.ts"),
     "--outfile",
@@ -126,6 +130,16 @@ export function compileCli(exe: string, target: string, version: string): string
   const said = run([exe, "--version"]);
   if (said !== version) fail(`the binary says ${JSON.stringify(said)}, package.json ${version}`);
   run([exe, "help"]);
+  // Each command's module is loaded when it runs, so each is asked for: one left out of the binary
+  // fails here and not on the user's machine.
+  for (const name of COMMAND_MODULES.flatMap((m) => m.names)) {
+    const r = spawnSync(exe, [name, "--help"], { encoding: "utf8" });
+    if (r.status !== 0 || !r.stdout.startsWith(`akou ${name}: `)) {
+      fail(
+        `\`${name} --help\` in the binary exited ${r.status}: ${(r.stderr || r.stdout).trim().slice(-400)}`,
+      );
+    }
+  }
   return said;
 }
 
