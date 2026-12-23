@@ -30,9 +30,11 @@ export function waylandSession(platform: string, env: Record<string, string | un
 
 /**
  * What a desktop's own keyboard shortcut runs to start a call, or stop the one that is live. On
- * this computer, as the hotkey does, also where the session's `AKOU_URL` names a server.
+ * this computer, as the hotkey does, also where the session's `AKOU_URL` names a server. It starts
+ * one only on `akou stop`'s exit code 3, nothing is live (`EXIT.notLive`): after any other failure
+ * the call may have been stopped. Single quotes, so a terminal it is pasted into leaves `$?` alone.
  */
-export const TOGGLE_COMMAND = 'sh -c "unset AKOU_URL; akou stop || akou start"';
+export const TOGGLE_COMMAND = "sh -c 'unset AKOU_URL; akou stop || { [ $? = 3 ] && akou start; }'";
 
 /** The hotkey from the settings, or the platform's default. */
 export function hotkeyFor(setting: string, platform: string): string {

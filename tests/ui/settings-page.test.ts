@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { RECOGNIZER } from "../../src/main/asr/models.ts";
 import { keychainStore } from "../../src/main/config/secrets.ts";
+import { TOGGLE_COMMAND } from "../../src/main/window/hotkey.ts";
 import { onDictationPage } from "../../src/ui/dictation-page.ts";
 import { MODELS_KEYS } from "../../src/ui/models-rows.ts";
 import { tempDir } from "../helpers.ts";
@@ -685,6 +686,27 @@ describe("the Settings page on a Linux desktop", () => {
         await late.page.click("#quit-go");
         await until(() => late.quits() === 1, 5000, "the quit that names the call");
         await late.close();
+
+        // The status cannot be read: the first yes stops no call it could not name.
+        let down = false;
+        const blind = await windowPage(rig, {
+          platform: "linux",
+          startsLate: "c3",
+          statusDown: () => down,
+        });
+        await openSettings(blind.page);
+        down = true;
+        await blind.page.click("#settings-quit");
+        await blind.page.waitForSelector("#quit-question[open]");
+        await blind.page.evaluate(() => {
+          (document.querySelector("#quit-question") as HTMLElement).dataset.first = "1";
+        });
+        await blind.page.click("#quit-go");
+        await blind.page.waitForSelector("#quit-question[open]:not([data-first])");
+        expect(blind.quits()).toBe(0);
+        await blind.page.click("#quit-go");
+        await until(() => blind.quits() === 1, 5000, "the quit that names the call");
+        await blind.close();
       });
     },
     UI_TIMEOUT,
@@ -704,9 +726,7 @@ describe("the Settings page on a Linux desktop", () => {
         const w = await windowPage(rig, { platform: "linux", hotkeyBlocked: "wayland" });
         await openSettings(w.page);
         expect(await w.page.$(`${row} button.record-key`)).toBeNull();
-        expect(await w.page.textContent("#settings-hotkey-command")).toBe(
-          'sh -c "unset AKOU_URL; akou stop || akou start"',
-        );
+        expect(await w.page.textContent("#settings-hotkey-command")).toBe(TOGGLE_COMMAND);
         expect(await w.page.textContent(row)).toContain("Wayland does not let akou listen");
         expect(w.configPatches).toEqual([]);
         await w.close();
