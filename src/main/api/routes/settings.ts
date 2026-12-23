@@ -23,7 +23,7 @@ import { fillPreset, type Preset, usesSpeaker } from "../../notes/presets.ts";
 import { shownVoices, voiceLabel } from "../../query/render.ts";
 import { isLocalUser } from "../caller.ts";
 import { errorsOf } from "../errors.ts";
-import { HttpError, json, OPEN_BODY, type Router } from "../http.ts";
+import { HttpError, json, OPEN_BODY, outcome, type Router } from "../http.ts";
 import type { ApiApp } from "../server.ts";
 import { CALL_REF_ERRORS, resolveRef } from "./common.ts";
 
@@ -345,22 +345,19 @@ export function settingsRoutes(r: Router<ApiApp>): void {
     "/quit",
     {
       id: "app.quit",
-      doc: "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. A start under way is waited for first.",
+      doc: "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. With `live`, a start under way is waited for first, for a little longer than a start may take, then the quit is refused: 409 `call_starting`. Without `live`, a start that has not begun its recording is refused.",
       access: "admin",
       modes: ["app"],
       body: { "live?": "string" },
       ok: 202,
-      errors: { 409: ["live_call"] },
+      errors: { 409: ["call_starting", "live_call"] },
     },
     async (c) => {
       const b = await c.body<{ live?: string }>();
       if (b.live === undefined) c.app.quit();
       else {
-        const other = await c.app.quitUnlessLive(b.live);
-        if (other !== null)
-          throw new HttpError(409, "live_call", "a call is recording; quitting would stop it", {
-            call: other,
-          });
+        const refused = await c.app.quitUnlessLive(b.live);
+        if (refused) return outcome(refused);
       }
       return json(202, { ok: true, quitting: true });
     },

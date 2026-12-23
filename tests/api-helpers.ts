@@ -102,6 +102,8 @@ export interface RigOptions {
   window?: AppOptions["window"];
   /** How long one step of the quit may take before the quit goes on without it (#351). */
   quitStepMs?: number;
+  /** How long a quit that names its live call waits for a start under way. */
+  quitStartWaitMs?: number;
   /** The macOS bundle the app takes itself to run from; none by default (a test runs from source). */
   bundle?: string | null;
   /** The machine's network interfaces, for a share's or the network listener's address. */
@@ -188,6 +190,7 @@ export async function appRig(o: RigOptions = {}): Promise<AppRig> {
     ...(o.supervise ? { supervise: true } : {}),
     ...(o.window ? { window: o.window } : {}),
     ...(o.quitStepMs ? { quitStepMs: o.quitStepMs } : {}),
+    ...(o.quitStartWaitMs ? { quitStartWaitMs: o.quitStartWaitMs } : {}),
     ...(o.bundle !== undefined ? { bundle: o.bundle } : {}),
     ...(o.interfaces ? { interfaces: o.interfaces } : {}),
     ...(o.noEngine ? { noEngine: o.noEngine } : {}),

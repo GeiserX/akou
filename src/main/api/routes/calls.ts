@@ -607,7 +607,7 @@ export function callRoutes(r: Router<ApiApp>): void {
           "restart_in_progress",
           "stale_restart",
         ],
-        503: ["capture_failed"],
+        503: ["capture_failed", "quitting"],
       }),
     },
     async (c) => {

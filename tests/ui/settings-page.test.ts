@@ -687,6 +687,17 @@ describe("the Settings page on a Linux desktop", () => {
         await until(() => late.quits() === 1, 5000, "the quit that names the call");
         await late.close();
 
+        // A start that does not settle: the window says so and stays, with nothing quit.
+        const startStuck = "a recording is still starting, so akou did not quit";
+        const stuck = await windowPage(rig, { platform: "linux", startStuck });
+        await openSettings(stuck.page);
+        await stuck.page.click("#settings-quit");
+        await stuck.page.waitForSelector("#toast:not([hidden])");
+        expect(await stuck.page.textContent("#toast")).toContain(startStuck);
+        expect(await stuck.page.$("#quit-question")).toBeNull();
+        expect(stuck.quits()).toBe(0);
+        await stuck.close();
+
         // The status cannot be read: the first yes stops no call it could not name.
         let down = false;
         const blind = await windowPage(rig, {

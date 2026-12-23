@@ -113,11 +113,13 @@ export type Outcome<T extends object = object> =
       already_recording?: LiveBrief;
     };
 
+export type Refusal = Extract<Outcome, { ok: false }>;
+
 export function fail(
   status: number,
   code: string,
   error: string,
   extra: { stage?: string; call?: string; already_recording?: LiveBrief } = {},
-): Extract<Outcome, { ok: false }> {
+): Refusal {
   return { ok: false, status, code, error, ...extra };
 }

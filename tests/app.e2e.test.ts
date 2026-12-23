@@ -156,6 +156,101 @@ describe("[T2.51] Quit untested / [spike] Signals swallowed by the shell", () =>
   );
 
   test(
+    "[DK-T6] a start that never settles refuses the quit after a while, and akou stays usable",
+    async () => {
+      const rig = await appRig({ quitStartWaitMs: 300 });
+      const manager = rig.app.manager as unknown as { o: { folderStall?: () => Promise<void> } };
+      let held = false;
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      manager.o.folderStall = async () => {
+        held = true;
+        await gate;
+      };
+      const start = rig.api("POST", "/calls", { workspace: "work", title: "Sync" });
+      await until(() => held, 5000, "the start held");
+      const q = await Promise.race([
+        rig.api("POST", "/quit", { live: "" }),
+        Bun.sleep(5000).then(() => null),
+      ]);
+      expect([q?.status, q?.body.error, q?.body.call]).toEqual([409, "call_starting", undefined]);
+      expect(q?.body.message).toContain("a recording is still starting");
+      expect((await rig.api("GET", "/status")).body.app.quitting).toBe(false);
+      // The disk answers: the call records, and its own quit works.
+      release();
+      const s = await start;
+      expect(s.status).toBe(201);
+      expect((await rig.api("GET", "/status")).body.live?.call).toBe(s.body.call);
+      expect((await rig.api("POST", "/quit", { live: s.body.call })).status).toBe(202);
+      await rig.app.closed;
+      await rig.close();
+    },
+    LONG,
+  );
+
+  // Asked for after the quit was accepted, or on its way when it was: neither opens a part that the
+  // quit would stop.
+  for (const [what, when] of [
+    ["restart", "after"],
+    ["restart", "before"],
+    ["start", "after"],
+    ["start", "before"],
+  ] as const) {
+    test(
+      `[DK-T6] a ${what} asked for ${when} the quit is refused, and opens no part`,
+      async () => {
+        const rig = await appRig();
+        const id = await rig.startCall();
+        const folder = (await rig.api("GET", `/calls/${id}`)).body.folder as string;
+        expect((await rig.api("POST", "/calls/live/stop")).status).toBe(200);
+        const gate = () => {
+          let open = () => {};
+          const shut = new Promise<void>((r) => {
+            open = r;
+          });
+          return { open: () => open(), shut };
+        };
+        // The quit waits before it stops the calls, so the API still answers.
+        const teardown = gate();
+        const quitCalls = rig.app.manager.quit.bind(rig.app.manager);
+        rig.app.manager.quit = async () => {
+          await teardown.shut;
+          await quitCalls();
+        };
+        const asked = gate();
+        let held = false;
+        if (when === "before") {
+          const hold = async () => {
+            held = true;
+            await asked.shut;
+          };
+          if (what === "start") (rig.app as unknown as { loadVocab: unknown }).loadVocab = hold;
+          else (rig.app.manager.controller(id) as unknown as { settled: unknown }).settled = hold;
+        }
+        const ask = () =>
+          what === "start"
+            ? rig.api("POST", "/calls", { workspace: "work", title: "Late" })
+            : rig.api("POST", `/calls/${id}/restart`, {});
+        const early = when === "before" ? ask() : null;
+        if (early) await until(() => held, 5000, `the ${what} held`);
+        expect((await rig.api("POST", "/quit")).status).toBe(202);
+        asked.open();
+        const r = await (early ?? ask());
+        expect([r.status, r.body.error]).toEqual([503, "quitting"]);
+        teardown.open();
+        await rig.app.closed;
+        const log = readFileSync(join(folder, "events.jsonl"), "utf8").trim().split("\n");
+        expect(log.filter((l) => JSON.parse(l).type === "part.started")).toHaveLength(1);
+        expect(rig.app.manager.calls().map((c) => c.id)).toEqual([id]);
+        await rig.close();
+      },
+      LONG,
+    );
+  }
+
+  test(
     "POST /quit mid-recording stops the helper, ends the log, removes runtime.json and the lock",
     async () => {
       const rig = await appRig();
