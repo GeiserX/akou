@@ -17,7 +17,7 @@ import { LiveAsr } from "../src/main/asr/live-worker.ts";
 import { QWEN_ASR } from "../src/main/asr/llama-catalog.ts";
 import type { ModelSpecEntry } from "../src/main/asr/models.ts";
 import { NEMOTRON, RECOGNIZER } from "../src/main/asr/models.ts";
-import { type AppRig, appRig, speechWav } from "./api-helpers.ts";
+import { type AppRig, appRig, FAKE_MODELS, speechWav } from "./api-helpers.ts";
 import { until } from "./capture-helpers.ts";
 import { modelRegistry } from "./fixtures/model-registry.ts";
 import { tempDir } from "./helpers.ts";
@@ -68,6 +68,8 @@ async function room(o: {
   /** The pass's audio: readable (the default), a file that is not there, or none at all. */
   audio?: "ok" | "gone" | "none";
   home?: string;
+  /** The live Worker runs on its own thread, and its recognizer takes this long to load, ms. */
+  loadMs?: number;
 }): Promise<Room> {
   const files = tempDir("akou-room-");
   cleanups.push(files.cleanup);
@@ -92,6 +94,17 @@ async function room(o: {
     modelRegistry: catalog,
     helperArgs: ["--wav", wav],
     memoryGb: o.gb,
+    ...(o.loadMs
+      ? {
+          asrInThread: false,
+          models: {
+            kind: "module" as const,
+            path: FAKE_MODELS,
+            model: "fake-parakeet",
+            options: { loadMs: o.loadMs },
+          },
+        }
+      : {}),
     finalAudio: ({ parts }) =>
       o.audio === "none"
         ? null
@@ -257,6 +270,18 @@ describe("nothing in use is let go", () => {
     expect(x.r.app.asr?.loads[STREAM]).toBe(2);
   });
 
+  test("a call that starts during the pass loads its model, keeps it and writes its lines", async () => {
+    const x = await room({ gb: 16 });
+    await call(x);
+    await reach(x.steps, "release");
+    await live(x.r);
+    expect(x.r.app.asr?.loads[STREAM]).toBe(2);
+    await reach(x.steps, "warm");
+    expect(x.steps).toEqual(["final.started", "release", "final.done", "warm"]);
+    await warmed(x.r);
+    expect(x.r.app.asr?.loads[STREAM]).toBe(2);
+  });
+
   test("a call under way keeps its models through another call's pass, and goes on writing lines", async () => {
     const x = await room({ gb: 16 });
     const first = await call(x);
@@ -276,6 +301,28 @@ describe("nothing in use is let go", () => {
       "the second call's pass",
     );
     expect(count(x.steps, "release")).toBe(1);
+  });
+});
+
+describe("a warm-up still loading", () => {
+  test("a pass that starts during dictation's first load gets the room once it is loaded", async () => {
+    const home = tempDir("akou-room-home-");
+    cleanups.push(home.cleanup);
+    const before = await room({ gb: 16, audio: "none", home: home.dir });
+    await call(before);
+    await reach(before.steps, "warm");
+    await before.r.app.quit();
+
+    // The start finds the call without its pass while Parakeet, dictation's text, still loads.
+    const settings = { "dictation.final": "parakeet" };
+    const after = await room({ gb: 16, home: home.dir, settings, loadMs: 1000 });
+    await reach(after.steps, "final.done");
+    await until(() => after.steps.at(-1) === "warm", 10_000, "the warm-up after the pass");
+    // Refused while the load runs, then let go, all before the pass is over.
+    const during = after.steps.slice(0, after.steps.indexOf("final.done"));
+    expect(during).toContain("refused");
+    expect(during.at(-1)).toBe("release");
+    expect(count(after.steps, "release")).toBe(1);
   });
 });
 

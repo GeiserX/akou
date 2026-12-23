@@ -3172,8 +3172,8 @@ export class AkouApp implements ApiApp {
 
   /**
    * Lets the live models go as a final pass starts, never under a call or a dictation: those keep
-   * theirs, and one that starts during the pass loads what it needs. The Worker lets go in its own
-   * turn, after any load it is in (`LiveAsr.releaseNow`).
+   * theirs, and one that starts during the pass loads what it needs. A warm-up still loading keeps
+   * them too (`LiveAsr.releaseNow`): its end asks again.
    */
   private makeRoom(): void {
     const dictating = this.dictationSvc?.session()?.state;
@@ -4351,6 +4351,9 @@ export class AkouApp implements ApiApp {
       .catch((err: Error) => this.log("warn", `dictation: models not loaded ahead: ${err.message}`))
       .finally(() => {
         this.dictationWarming--;
+        // A pass that started while this loaded (a call left from an earlier run, at start) could
+        // not have the room yet.
+        if (this.roomFor.size > 0) this.makeRoom();
       });
   }
 
