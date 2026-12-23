@@ -683,15 +683,26 @@ class App {
 
   /**
    * Quit from the window, for a desktop with no tray (DK-T6): the tray's own question while a call
-   * is live, and while the status is unknown, then the one quit path.
+   * is live, and while the status is unknown, then the one quit path. The quit names the call that
+   * was agreed to stop, or none, so a call that started since is asked about and not stopped.
    */
   private async quit(): Promise<void> {
     const st = await this.t.request<AppStatus>("GET", "/status").catch(() => null);
-    const idle = st?.status === 200 && !st.body.live;
-    if (!idle && !(await askQuit(QUIT_QUESTION))) return;
-    const r = await this.t.request("POST", "/quit").catch(() => null);
-    // No answer is the app gone, which is what was asked.
-    if (r && r.status >= 400) toast(message(r.body, "akou did not quit"));
+    let live = st?.status === 200 ? (st.body.live?.call ?? "") : undefined;
+    for (;;) {
+      if (live !== "" && !(await askQuit(QUIT_QUESTION))) return;
+      const r = await this.t
+        .request<{ call?: string }>("POST", "/quit", live === undefined ? {} : { live })
+        .catch(() => null);
+      if (r?.status === 409 && r.body.call) {
+        live = r.body.call;
+        continue;
+      }
+      // With no answer the app is gone, and this page with it, or the request never reached it.
+      if (!r) toast("akou did not answer. If it is still open, quit again.");
+      else if (r.status >= 400) toast(message(r.body, "akou did not quit"));
+      return;
+    }
   }
 
   /**

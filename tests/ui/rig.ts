@@ -972,6 +972,8 @@ export async function windowPage(
     lost?: string[];
     /** The answer to `recordDictationKeys`: false, no helper hears keys (DC-N2). */
     hearing?: boolean;
+    /** A call that started after the page read the status: a quit that does not name it is refused. */
+    startsLate?: string;
     /** The streaming model and the resolved text inserted on `GET /dictation` (DC-E7). */
     live?: string | null;
     final?: string | null;
@@ -1010,6 +1012,9 @@ export async function windowPage(
     if (p.path === "/status") return { status: 200, body: await status() };
     // Counted, never run: a quit would end the rig's app under the test.
     if (p.path === "/quit" && p.method === "POST") {
+      const named = (p.body as { live?: string } | undefined)?.live;
+      if (o.startsLate && named !== undefined && named !== o.startsLate)
+        return { status: 409, body: { error: "live_call", call: o.startsLate } };
       quits++;
       return { status: 202, body: { ok: true } };
     }

@@ -51,6 +51,25 @@ describe("single instance", () => {
 
 describe("[T2.51] Quit untested / [spike] Signals swallowed by the shell", () => {
   test(
+    "[DK-T6] a quit that names another call, or none, never stops the one that records",
+    async () => {
+      const rig = await appRig();
+      const id = await rig.startCall();
+      for (const live of ["", "another"]) {
+        const r = await rig.api("POST", "/quit", { live });
+        expect(r.status).toBe(409);
+        expect(r.body).toMatchObject({ error: "live_call", call: id });
+      }
+      const st = (await rig.api("GET", "/status")).body;
+      expect([st.live?.call, st.app.quitting]).toEqual([id, false]);
+      expect((await rig.api("POST", "/quit", { live: id })).status).toBe(202);
+      await rig.app.closed;
+      await rig.close();
+    },
+    LONG,
+  );
+
+  test(
     "POST /quit mid-recording stops the helper, ends the log, removes runtime.json and the lock",
     async () => {
       const rig = await appRig();

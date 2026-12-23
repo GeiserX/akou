@@ -989,7 +989,7 @@ example: akou serve
 | Choose the live transcript's model (asr.live) and its second pass (asr.review.*), and see what a call runs | `config`, `start`, `models`, `status` | `PATCH /config`, `POST /calls`, `GET /models`, `GET /status` | `akou_status` | `src/ui/models-page.ts`, `src/ui/live-picker.ts`, `src/ui/app.ts` |
 | Open the window | `open` | `POST /window` | `akou_open_window` | none: it is the window |
 | Play the audio | none: playback happens in the window | `GET /calls/:id/audio/:part` | none: playback happens in the window | `src/ui/window.ts` |
-| Quit | `quit` | `POST /quit` | none: left out on purpose (PG-M4 exclusions) | `src/main/window/shell.ts` |
+| Quit | `quit` | `POST /quit` | none: left out on purpose (PG-M4 exclusions) | `src/main/window/shell.ts`, `src/ui/settings-page.ts`, `src/ui/app.ts` |
 | Import from hark-viewer | `import` | `POST /import/hark-viewer` | none: left out on purpose (PG-M4 exclusions) | none: a one-time migration; the CLI is enough |
 | Devices and apps | `devices`, `apps` | `GET /devices`, `GET /apps` | `akou_devices` | `src/ui/dictation-mic.ts`, `src/ui/settings-page.ts`, `src/ui/call-picker.ts` |
 | Update the CLI | `self-update` | none: the CLI replaces its own binary; not built yet | none: touches only akou's own folders or the terminal (docs/ux/CLI.md section 14) | none: the app's update notice is DK-U1 |

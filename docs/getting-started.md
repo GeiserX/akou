@@ -1,13 +1,13 @@
 # Getting started
 
-akou runs on Macs with Apple silicon and macOS 14.4 or later, and on [Linux](#linux) on 64-bit Intel and AMD computers. Every release on the [releases page](https://github.com/GeiserX/akou/releases) has these files:
+akou runs on Macs with Apple silicon and macOS 14.4 or later, and on [Linux](#linux) on 64-bit Intel, AMD and ARM computers. Every release on the [releases page](https://github.com/GeiserX/akou/releases) has these files:
 
 | File | What it is |
 |---|---|
 | `akou-<version>-macos-arm64.dmg` | The app, to drag into Applications |
 | `akou-<version>-macos-arm64.zip` | The same app, zipped |
-| `akou-<version>-linux-x64.deb` | The app for Ubuntu 24.04 or newer and Debian 13, from the first release after 1.8.3 |
-| `akou-<version>-linux-x64.rpm` | The app for Fedora, from the first release after 1.8.3 |
+| `akou-<version>-linux-x64.deb`, `akou-<version>-linux-arm64.deb` | The app for Ubuntu 24.04 or newer and Debian 13, from the first release after 1.8.3 |
+| `akou-<version>-linux-x64.rpm`, `akou-<version>-linux-arm64.rpm` | The app for Fedora, from the first release after 1.8.3 |
 | `akou-cli-<version>-darwin-arm64.tar.gz` | The `akou` command line for macOS |
 | `akou-cli-<version>-linux-x64.tar.gz`, `akou-cli-<version>-linux-arm64.tar.gz`, `akou-cli-<version>-windows-x64.zip` | The command line alone, for Linux and Windows. It can manage models, the skill and the settings, but cannot record |
 | `akou-diarize-<version>-darwin-arm64.tar.gz` | The speaker-label helper on its own, for a server run from a source checkout on a Mac ([server.md](server.md#a-mac-as-the-server)) |
@@ -35,27 +35,27 @@ Since 0.6.1 the app and the `akou` command line are signed with a Developer ID a
 
 ## Linux
 
-1. Download the `.deb` (Ubuntu, Debian) or the `.rpm` (Fedora) and open it with your software app. Or use a terminal:
+1. Download the `.deb` (Ubuntu, Debian) or the `.rpm` (Fedora) and open it with your software app. Take `x64` for an Intel or AMD computer and `arm64` for an ARM one. Or use a terminal, in the folder you downloaded it to:
 
     ```sh
-    sudo apt install ./akou-<version>-linux-x64.deb
-    sudo dnf install ./akou-<version>-linux-x64.rpm
+    sudo apt install ./akou-*-linux-*.deb   # Ubuntu, Debian
+    sudo dnf install ./akou-*-linux-*.rpm   # Fedora
     ```
 
 2. Open akou from the applications menu, or run `akou open`.
 
 The package manager installs what the app needs, WebKitGTK and GTK among it. The `akou` command comes with the package. Linux asks for no microphone or system audio permission.
 
-**Where it runs.** Ubuntu 24.04 or newer, Debian 13 and Fedora, on x64, with PipeWire or PulseAudio. Older systems, such as Debian 12 and Ubuntu 22.04, have an older C library, and their package manager refuses the package. There is no Linux app for arm64 yet.
+**Where it runs.** Ubuntu 24.04 or newer, Debian 13 and Fedora, on x64 and arm64, with PipeWire or PulseAudio. Older systems, such as Debian 12 and Ubuntu 22.04, have an older C library, and their package manager refuses the package.
 
-**What has been tested.** Every release is installed in clean containers of Ubuntu 24.04, Ubuntu 26.04, Debian 13 and Fedora. In each one the window opens, a call records the microphone and the call audio on their own sides, the live and the final transcript are right, and akou quits. The containers use a virtual display and virtual sound devices. akou has not been tested on a real Linux desktop, sound card or graphics card, or on a GNOME or KDE session. If something is wrong on yours, please [open an issue](https://github.com/GeiserX/akou/issues).
+**What has been tested.** Every release is installed in clean containers: the `.deb` in Ubuntu 24.04, Ubuntu 26.04 and Debian 13, the `.rpm` in Fedora. The arm64 files are tried in Ubuntu 24.04 and Fedora. In each one the window opens, a call records the microphone and the call audio on their own sides, the live and the final transcript are right, and akou quits. The containers use a virtual display and virtual sound devices. akou has not been tested on a real Linux desktop, sound card or graphics card, or on a GNOME or KDE session. If something is wrong on yours, please [open an issue](https://github.com/GeiserX/akou/issues).
 
 **No icon in the top bar.** GNOME shows no tray icons by default. You can do everything from the window, and **Settings** has **Quit akou** at the bottom. To see the tray icon, install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Ubuntu includes it.
 
 **The record shortcut on Wayland.** On X11, `Ctrl+Shift+F9` starts and stops a recording from any app. Most current desktops use Wayland, where akou cannot listen for a shortcut. Settings says so there. Add a shortcut in your desktop's keyboard settings that runs this command:
 
 ```sh
-sh -c "akou stop || akou start"
+sh -c "unset AKOU_URL; akou stop || akou start"
 ```
 
 It starts a recording, or stops the one that is running. The akou window runs through XWayland, which these desktops install by default.
@@ -127,7 +127,7 @@ akou also runs as a self-hosted transcription server in Docker. See [Server mode
 5. Your recordings are in `~/Recordings/akou` (or the folder you chose). Keep or delete them as you like.
 6. To remove the grants, open System Settings, then Privacy & Security, and remove akou from Microphone and from Screen & System Audio Recording.
 
-On Linux, turn off "Open at login", quit akou, and run `sudo apt remove akou` or `sudo dnf remove akou`. Then delete `~/.config/akou`, `~/.local/share/akou` (the speech models) and `~/.local/share/io.github.geiserx.akou`. Your recordings stay in `~/Recordings/akou`.
+On Linux, turn off "Open at login", quit akou, and run `sudo apt remove akou` or `sudo dnf remove akou`. Your recordings are in `~/Recordings/akou`, or in the folder that `recordings.root` names in `~/.config/akou/config.json`. If you chose a folder inside one of the three below, move your recordings out first. Then delete `~/.config/akou`, `~/.local/share/akou` (the speech models) and `~/.local/share/io.github.geiserx.akou`.
 
 ## Your first call
 

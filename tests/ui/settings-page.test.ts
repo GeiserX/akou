@@ -652,7 +652,7 @@ describe("the Settings page on a Linux desktop", () => {
         await openSettings(mac.page);
         expect(await mac.page.$("#settings-quit")).toBeNull();
         expect(await mac.page.$("#settings-releases")).toBeNull();
-        await mac.page.close();
+        await mac.close();
 
         const w = await windowPage(rig, { platform: "linux", call: true });
         await openSettings(w.page);
@@ -666,7 +666,7 @@ describe("the Settings page on a Linux desktop", () => {
         await w.page.click("#settings-quit");
         await w.page.click("#quit-go");
         await until(() => w.quits() === 1, 5000, "the quit sent");
-        await w.page.close();
+        await w.close();
 
         // No call: it quits with no question.
         const idle = await windowPage(rig, { platform: "linux" });
@@ -674,6 +674,17 @@ describe("the Settings page on a Linux desktop", () => {
         await idle.page.click("#settings-quit");
         await until(() => idle.quits() === 1, 5000, "the idle quit sent");
         expect(await idle.page.$("#quit-question")).toBeNull();
+        await idle.close();
+
+        // A call that started after the status was read: asked about, and stopped only on a yes.
+        const late = await windowPage(rig, { platform: "linux", startsLate: "c2" });
+        await openSettings(late.page);
+        await late.page.click("#settings-quit");
+        await late.page.waitForSelector("#quit-question[open]");
+        expect(late.quits()).toBe(0);
+        await late.page.click("#quit-go");
+        await until(() => late.quits() === 1, 5000, "the quit that names the call");
+        await late.close();
       });
     },
     UI_TIMEOUT,
@@ -688,16 +699,17 @@ describe("the Settings page on a Linux desktop", () => {
         await openSettings(x11.page);
         expect(await x11.page.$(`${row} button.record-key`)).not.toBeNull();
         expect(await x11.page.$("#settings-hotkey-command")).toBeNull();
-        await x11.page.close();
+        await x11.close();
 
         const w = await windowPage(rig, { platform: "linux", hotkeyBlocked: "wayland" });
         await openSettings(w.page);
         expect(await w.page.$(`${row} button.record-key`)).toBeNull();
         expect(await w.page.textContent("#settings-hotkey-command")).toBe(
-          'sh -c "akou stop || akou start"',
+          'sh -c "unset AKOU_URL; akou stop || akou start"',
         );
         expect(await w.page.textContent(row)).toContain("Wayland does not let akou listen");
         expect(w.configPatches).toEqual([]);
+        await w.close();
       });
     },
     UI_TIMEOUT,

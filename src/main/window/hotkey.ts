@@ -28,8 +28,11 @@ export function waylandSession(platform: string, env: Record<string, string | un
   return !!env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === "wayland";
 }
 
-/** What a desktop's own keyboard shortcut runs to start a call, or stop the one that is live. */
-export const TOGGLE_COMMAND = 'sh -c "akou stop || akou start"';
+/**
+ * What a desktop's own keyboard shortcut runs to start a call, or stop the one that is live. On
+ * this computer, as the hotkey does, also where the session's `AKOU_URL` names a server.
+ */
+export const TOGGLE_COMMAND = 'sh -c "unset AKOU_URL; akou stop || akou start"';
 
 /** The hotkey from the settings, or the platform's default. */
 export function hotkeyFor(setting: string, platform: string): string {
