@@ -368,7 +368,8 @@ async function main(argv: string[]): Promise<void> {
     fail(`the build ran Hutch ${ran ?? "(unknown)"}, the release pins ${PINS.hutch}`);
   if (process.platform !== "darwin") {
     for (const dir of [BUILD_DIR, ARTIFACTS_DIR]) listTree(dir);
-    // The installer Hutch makes, under the release's name. Not published yet (release.yml).
+    // The installer Hutch makes, under the release's name. Not published (release.yml): Linux
+    // ships the packages `package-linux.ts` makes from the same build, Windows nothing yet.
     const setup = existsSync(ARTIFACTS_DIR)
       ? readdirSync(ARTIFACTS_DIR).filter((f) => f.includes("-Setup."))
       : [];

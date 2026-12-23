@@ -6,8 +6,9 @@ name: release
 # opening anything,
 # and publishes a GitHub Release (a prerelease while the version is 0.x) with SHA256SUMS, a build
 # attestation for every asset, and notes that start with the version's CHANGELOG.md section.
-# It then replaces the update feed the app's updater reads (docs/CI-CD.md CI-23). It also builds and
-# checks the desktop app on Windows and Linux, which it does not publish yet.
+# It then replaces the update feed the app's updater reads (docs/CI-CD.md CI-23). The Linux app is
+# built once, packed as a .deb and an .rpm, and tried on every distribution akou supports before it
+# is published. The desktop app on Windows is built and checked, and not published yet.
 #
 # A tag runs no tests: it releases only a commit whose ci-ok is green (docs/CI-CD.md CI-19).
 #
@@ -61,6 +62,9 @@ on:
       - scripts/post-wrap.ts
       - scripts/patch-plist.sh
       - scripts/first-open.ts
+      - scripts/package-linux.ts
+      - scripts/linux/**
+      - scripts/capture-rig.sh
       - Dockerfile
       - .dockerignore
   workflow_dispatch:
@@ -324,17 +328,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The desktop app on Windows x64 and Linux x64 (ROADMAP G1, G2), each built on its own runner
-  # because ElectroBun cannot cross-compile, then checked without opening a window. Not published:
-  # the artifacts stay on the run until the Windows and Linux milestones ship an installer, so the
-  # release does not wait for this job.
+  # The desktop app on Windows x64 (ROADMAP G1, G2), built on its own runner because ElectroBun
+  # cannot cross-compile, then checked without opening a window. Not published: the artifact stays
+  # on the run until the Windows milestone ships an installer, so the release does not wait for
+  # this job.
   app-desktop:
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 60
     defaults:
       run:
@@ -380,25 +380,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
       # G1, the shell (ROADMAP): the packaged app's window, tray item, global hotkey, login item
-      # and headless start. Linux runs on an X display (Xvfb with Openbox) and a session bus with a
-      # StatusNotifierWatcher, so Wayland is not covered. It records and never blocks: the verdict
-      # is in the JSON, which docs/gates/M0-results.md carries.
-      - name: G1 tools (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends xvfb xauth openbox wmctrl xdotool \
-            imagemagick dbus dbus-x11 python3-gi gir1.2-glib-2.0 libgtk-3-0t64 \
-            libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+      # and headless start. It records and never blocks: the verdict is in the JSON, which
+      # docs/gates/M0-results.md carries.
       - name: G1, the shell of the packaged app (ROADMAP)
         continue-on-error: true
-        run: |
-          gate=(bun scripts/gates/g1-shell.ts --models eval-models --out "gate-g1-$RUNNER_OS.json" --shots gate-g1-shots)
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- "${gate[@]}"
-          else
-            "${gate[@]}"
-          fi
+        run: bun scripts/gates/g1-shell.ts --models eval-models --out "gate-g1-$RUNNER_OS.json" --shots gate-g1-shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -414,6 +400,151 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
           retention-days: 14
+
+  # The Linux desktop app (ROADMAP M4): built once, packed as a .deb and an .rpm
+  # (scripts/package-linux.ts), and published. `linux-distros` installs these same two files on
+  # every distribution akou supports before the release goes out. The build is published, so no
+  # cache is restored here (docs/CI-CD.md CI-16).
+  app-linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          cargo --version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: build the app (helpers, pages, Workers, ElectroBun through Hutch)
+        run: bun scripts/build-app.ts
+      - name: check the built app without opening it
+        run: bun scripts/smoke-app.ts
+      - name: rpmbuild, and what the app's window needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends rpm xvfb xauth openbox wmctrl xdotool \
+            imagemagick dbus dbus-x11 python3-gi gir1.2-glib-2.0 libgtk-3-0t64 \
+            libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+      - name: pack the .deb and the .rpm
+        run: |
+          bun scripts/package-linux.ts
+          ls -l dist/release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux-x64
+          path: |
+            dist/release/*.deb
+            dist/release/*.rpm
+          if-no-files-found: error
+          retention-days: 14
+      # As in the `app` job, recorded and not enforced: `linux-distros` below is what must pass.
+      - name: G2, recognition in a Worker of the packaged app (ROADMAP; recorded, not enforced)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: bun scripts/gates/g2-worker.ts --models eval-models --out gate-g2-Linux.json
+      # G1 runs on an X display (Xvfb with Openbox) and a session bus with a StatusNotifierWatcher:
+      # the tray item and the hotkey, which `linux-distros` does not press.
+      - name: G1, the shell of the packaged app (ROADMAP; recorded, not enforced)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+            bun scripts/gates/g1-shell.ts --models eval-models --out gate-g1-Linux.json --shots gate-g1-shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gates-Linux
+          path: |
+            gate-g1-Linux.json
+            gate-g1-shots/
+            gate-g2-Linux.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # The two packages, installed in a clean container of each distribution akou supports and used
+  # there (docs/CI-CD.md CI-31, scripts/linux/check.sh): the package's own dependencies are enough,
+  # the window opens and is drawn, a call records the right tone on the right side and is read live
+  # and by the final pass, the app quits and leaves nothing, and it starts under a Wayland
+  # compositor. A hidden library makes the same check fail. Containers have no real desktop, sound
+  # card or GPU, which docs/getting-started.md says.
+  linux-distros:
+    needs: app-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            package: deb
+          - image: ubuntu:26.04
+            package: deb
+          - image: debian:13
+            package: deb
+          - image: fedora:45
+            package: rpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: ${{ matrix.image }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux-x64
+          path: packages
+      # The release waits for this job, so it restores no cache either: the models are downloaded
+      # and checked against their pins.
+      - name: the models a call uses, and the smoke clip
+        run: |
+          bun scripts/linux/models.ts "$RUNNER_TEMP/models"
+          chmod -R a+rwX "$RUNNER_TEMP/models"
+      # From mirror.gcr.io, as every image here (docs/CI-CD.md CI-30).
+      - name: install, record and quit on ${{ matrix.image }}
+        run: |
+          mkdir -p results
+          docker run --rm --shm-size=1g -e AKOU_MODELS_DIR=/models \
+            -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/models:/models" -v "$PWD/results:/results" \
+            "mirror.gcr.io/library/$IMAGE" bash -c "/repo/scripts/linux/check.sh /repo/packages/akou-*.$PACKAGE /results"
+      - name: the times and the memory, in the summary
+        if: always()
+        run: |
+          {
+            echo "### $IMAGE"
+            for f in results/*.json; do
+              [ -e "$f" ] || continue
+              echo
+              basename "$f"
+              echo '```json'
+              cat "$f"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: the artifact's name
+        if: always()
+        id: name
+        run: echo "name=linux-check-${IMAGE/:/-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
 
   # The CLI on each machine it is released for, built on that machine (linux-arm64 is the
   # Raspberry Pi and arm64 server build, SV-P8).
@@ -568,7 +699,7 @@ jobs:
   # Every asset gets a build provenance attestation, the one signature (docs/CI-CD.md CI-21):
   # keyless, so there is no key to guard. `gh attestation verify <file> -R GeiserX/akou` checks one.
   release:
-    needs: [app, cli, image-manifest]
+    needs: [app, app-linux, linux-distros, cli, image-manifest]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     # The app bundle goes up twice: to the versioned release and to the update feed.
@@ -623,7 +754,9 @@ jobs:
           case "$version" in 0.*|*-*) prerelease="--prerelease" ;; esac
           { cat ../notes/changelog.md; echo; } > notes.md
           cat >> notes.md <<'EOF'
-          **Signed and notarized.** The app and the `akou` command line are signed with a Developer ID and notarized by Apple, so macOS opens them without an extra step, and the microphone and system audio grants should survive updates. Coming from 0.6.0 or older, which were not signed, macOS asks for both grants once more. The speech models are downloaded on first run. See [docs/getting-started.md](https://github.com/GeiserX/akou/blob/main/docs/getting-started.md).
+          **Signed and notarized.** The macOS app and the `akou` command line are signed with a Developer ID and notarized by Apple, so macOS opens them without an extra step, and the microphone and system audio grants should survive updates. Coming from 0.6.0 or older, which were not signed, macOS asks for both grants once more. The speech models are downloaded on first run. See [docs/getting-started.md](https://github.com/GeiserX/akou/blob/main/docs/getting-started.md).
+
+          **Linux.** Open the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora. Each was installed and used in a clean container of those systems before this release went out; see [what that does and does not cover](https://github.com/GeiserX/akou/blob/main/docs/getting-started.md#linux).
           EOF
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
