@@ -20,6 +20,7 @@ import {
   LivePipeline,
   type LiveReview,
   LOAD_TIMING,
+  STREAM_NO_HOTWORDS,
   type VocabSource,
   WorkerSide,
 } from "../src/main/asr/live-worker.ts";
@@ -1207,7 +1208,23 @@ describe("#378: a streaming call loads no recognizer it does not decode on", () 
     name: "Parakeet",
     reviewer: { decode: () => new Promise(() => {}) },
     everySeconds: 60,
+    onRecognizer: true,
   };
+  /** The same on Qwen, which runs in a process of its own. */
+  const QWEN: LiveReview = { ...REVIEW, name: "Qwen", onRecognizer: false };
+  /** A workspace whose files hold `terms`. */
+  const entries = (terms: string[]): VocabSource => ({
+    entries: terms.map((term) => ({
+      term,
+      heard: [],
+      source: "user",
+      confirmed: true,
+      added_at: "2026-09-01",
+      scope: "workspace",
+      file: "work.yaml",
+    })),
+    files: [],
+  });
 
   test("a default call (stream engine, no second pass, greedy) never loads Parakeet, and still writes vocab.used", async () => {
     const r = rig({ fake: { greedy: true }, live: LIVE });
@@ -1223,7 +1240,7 @@ describe("#378: a streaming call loads no recognizer it does not decode on", () 
     expect(used.map((v) => [v.entries, v.model])).toEqual([[[], "fake-parakeet"]]);
   });
 
-  test("control: the same call with a second pass loads Parakeet as it starts", async () => {
+  test("control: the same call with Parakeet's second pass loads Parakeet as it starts", async () => {
     const r = rig({ fake: { greedy: true }, live: LIVE, review: REVIEW });
     await startCall(r);
     r.engine.last.play(HELLO, silence(1.6));
@@ -1232,13 +1249,53 @@ describe("#378: a streaming call loads no recognizer it does not decode on", () 
     expect(ofType(r.events, "vocab.used")).toHaveLength(1);
   });
 
-  test("control: under beam search, which checks the words against the loaded model, it loads Parakeet", async () => {
-    const r = rig({ live: LIVE });
+  test("a call Qwen reviews never loads Parakeet, greedy or beam, and still writes vocab.used", async () => {
+    for (const greedy of [true, false]) {
+      const r = rig({ fake: { greedy }, live: LIVE, review: QWEN });
+      await startCall(r);
+      r.engine.last.play(HELLO, silence(1.6));
+      await r.mgr.stop();
+      expect(segs(r.events).map((x) => x.text)).toEqual(["hello world"]);
+      expect(r.models().loads["fake-parakeet"]).toBeUndefined();
+      const used = ofType(r.events, "vocab.used");
+      expect(used.map((v) => [v.entries, v.model])).toEqual([[[], "fake-parakeet"]]);
+    }
+  });
+
+  test("under beam search a streaming call loads no Parakeet: vocab.used lists no word, since none biases a line", async () => {
+    const r = rig({ live: LIVE, vocab: entries(["Hetzner"]) });
+    await startCall(r);
+    r.engine.last.play(HELLO, silence(1.6));
+    await r.mgr.stop();
+    expect(r.models().loads["fake-parakeet"]).toBeUndefined();
+    expect(ofType(r.events, "vocab.used").map((v) => v.entries)).toEqual([[]]);
+    expect(r.logs).toContainEqual({ level: "warn", msg: STREAM_NO_HOTWORDS });
+  });
+
+  test("control: under beam search the calls that decode on Parakeet load it, and vocab.used lists the word", async () => {
+    // Its own lines, then its second pass.
+    for (const o of [{}, { live: LIVE, review: REVIEW }]) {
+      const r = rig({ ...o, vocab: entries(["Hetzner"]) });
+      await startCall(r);
+      r.engine.last.play(HELLO, silence(1.6));
+      await r.mgr.stop();
+      expect(r.models().loads["fake-parakeet"]).toBe(1);
+      expect(ofType(r.events, "vocab.used").map((v) => v.entries)).toEqual([["Hetzner"]]);
+    }
+  });
+
+  test("a call whose streaming engine does not load falls back to Parakeet, with its words in force", async () => {
+    const r = rig({
+      fake: { liveFails: true },
+      live: LIVE,
+      review: QWEN,
+      vocab: entries(["Hetzner"]),
+    });
     await startCall(r);
     r.engine.last.play(HELLO, silence(1.6));
     await r.mgr.stop();
     expect(r.models().loads["fake-parakeet"]).toBe(1);
-    expect(ofType(r.events, "vocab.used")).toHaveLength(1);
+    expect(ofType(r.events, "vocab.used").map((v) => v.entries)).toEqual([["Hetzner"]]);
   });
 
   test("a word added mid-call writes a new vocab.used, still with no recognizer", async () => {
@@ -1257,7 +1314,7 @@ describe("#378: a streaming call loads no recognizer it does not decode on", () 
     await settle(r, () => ofType(r.events, "vocab.used").length === 2);
     await r.mgr.stop();
     expect(r.models().loads["fake-parakeet"]).toBeUndefined();
-    expect(r.logs.some((l) => l.level === "warn" && l.msg === GREEDY_NO_HOTWORDS)).toBe(true);
+    expect(r.logs.some((l) => l.level === "warn" && l.msg === STREAM_NO_HOTWORDS)).toBe(true);
   });
 });
 

@@ -412,7 +412,9 @@ describe("DC-E7: the live Worker shares its streaming model", () => {
   test("release lets go of the call's engine and the recognizer; the dictation's warm-up loads only its own again", async () => {
     const models = new FakeModels();
     const p = new LivePipeline(models, {}, () => {});
-    await p.beginCall({ ...noSpeakers, live: { engine: "nemotron-3.5-560", lang: "auto" } });
+    // A second pass on Parakeet: the call loads the recognizer beside its streaming engine.
+    const live = { engine: "nemotron-3.5-560", lang: "auto" } as const;
+    await p.beginCall({ ...noSpeakers, live, recognizer: true });
     p.setDecodeList(null, 1);
     expect(models.loads).toMatchObject({ "fake-parakeet": 1, "nemotron-3.5-560": 1 });
     p.release();
