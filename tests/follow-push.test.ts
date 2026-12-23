@@ -18,12 +18,15 @@ import {
 } from "../src/main/api/routes/follow.ts";
 import type { ApiApp, Levels } from "../src/main/api/server.ts";
 import type { Bridge } from "../src/main/window/bridge.ts";
+import { type IndicatorSend, indicatorRpc } from "../src/main/window/indicator.ts";
 import { SEEN_WAIT_MS, type WindowSend, windowRpc } from "../src/main/window/rpc.ts";
 import { takeFollowed } from "../src/ui/followed.ts";
 import type { FollowSink as PageSink } from "../src/ui/protocol.ts";
 import { until } from "./capture-helpers.ts";
 
 const EV = (seq: number) => ({ seq, t: seq, type: "note" }) as unknown as LogEvent;
+
+const upTo = (n: number, from = 1) => Array.from({ length: n - from + 1 }, (_, i) => i + from);
 
 /** One live call whose words, levels and events the test drives; counts who listens. */
 function liveCall(log: LogEvent[] = []) {
@@ -33,6 +36,7 @@ function liveCall(log: LogEvent[] = []) {
   let pseq = 0;
   let onRead = () => {};
   let beforeRead = () => {};
+  let gate: Promise<void> | undefined;
   const call = {
     view: {
       call: { tz: "UTC" },
@@ -49,6 +53,7 @@ function liveCall(log: LogEvent[] = []) {
       beforeRead();
       const out = log.filter((e) => e.seq > after);
       onRead();
+      await gate;
       return out;
     },
     subscribe: (_id: string, fn: (e: LogEvent) => void) => {
@@ -81,6 +86,15 @@ function liveCall(log: LogEvent[] = []) {
     beforeRead: (fn: () => void) => {
       beforeRead = fn;
     },
+    /** Holds every read started from here on until the returned function is called. */
+    holdReads: () => {
+      const g = Promise.withResolvers<void>();
+      gate = g.promise;
+      return () => {
+        gate = undefined;
+        g.resolve();
+      };
+    },
     listeners: () => events.size + board.listening,
   };
 }
@@ -103,6 +117,27 @@ function recorder(o: Partial<FollowSink> = {}) {
 }
 
 const words = (g: { data: unknown }) => (g.data as { text: string }[]).map((l) => l.text).join("");
+
+/** The middle one of `n` waits, from just before `back()` until `done()`. */
+async function middleWait(
+  n: number,
+  round: (i: number) => Promise<{ back(): void; done(): boolean }>,
+) {
+  const waits: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const { back, done } = await round(i);
+    const t0 = performance.now();
+    back();
+    await until(done, 2000, "the newest words");
+    waits.push(performance.now() - t0);
+  }
+  return waits.sort((a, b) => a - b)[n >> 1] as number;
+}
+
+/** Longer than a push waits for the one before it, so a push that was skipped is past its time. */
+const PAST_PUSH_MS = PUSH_MIN_MS + 10;
+/** Well under the tick: of 11 rounds that wait for the tick, six under this is one in 500. */
+const AT_ONCE_MS = STREAM_TICK_MS / 6;
 
 describe("the line being spoken", () => {
   test("reaches a follower when it changes, not at the next tick", async () => {
@@ -216,6 +251,58 @@ describe("the line being spoken", () => {
     stop();
   });
 
+  test("nothing is sent before the backlog is out, and words said meanwhile come right after it", async () => {
+    const c = liveCall(upTo(3).map(EV));
+    const release = c.holdReads();
+    const r = recorder();
+    const opening = openFollow(c.app, "c1", 0, r.sink);
+    c.level(-20);
+    c.say("said while it opened");
+    await Bun.sleep(STREAM_TICK_MS * 1.5);
+    expect(r.got).toEqual([]);
+    release();
+    const stop = await opening;
+    expect(r.got.map((g) => g.kind)).toEqual(["event", "event", "event"]);
+    await until(() => r.of("partial").length > 0, 2000, "the words");
+    expect(words(r.of("partial")[0] as { data: unknown })).toBe("said while it opened");
+    stop();
+  });
+
+  test("words said while it opened go out with the backlog, not at the next tick", async () => {
+    const wait = await middleWait(5, async (i) => {
+      const c = liveCall();
+      const release = c.holdReads();
+      const r = recorder();
+      const opening = openFollow(c.app, "c1", 0, r.sink);
+      await until(() => c.listeners() === 2, 2000, "the follow under way");
+      c.say(`early ${i}`);
+      return {
+        back: release,
+        done: () => {
+          if (r.of("partial").length === 0) return false;
+          void opening.then((stop) => stop());
+          return true;
+        },
+      };
+    });
+    expect(wait).toBeLessThan(AT_ONCE_MS);
+  });
+
+  test("a line the tick sent counts as a push: the next one keeps its distance", async () => {
+    const c = liveCall();
+    const at: number[] = [];
+    const r = recorder({
+      partial: () => {
+        // The first is the tick's, the empty state; words follow it at once.
+        if (at.push(performance.now()) === 1) c.say("right behind");
+      },
+    });
+    const stop = await openFollow(c.app, "c1", 0, r.sink);
+    await until(() => at.length === 2, 2000, "both");
+    expect((at[1] as number) - (at[0] as number)).toBeGreaterThan(PUSH_MIN_MS - 3);
+    stop();
+  });
+
   test("a sink that cannot say it keeps up is sent changes on the slow tick only", async () => {
     const c = liveCall();
     const r = recorder({ ready: undefined });
@@ -274,6 +361,31 @@ describe("the line being spoken", () => {
     await reader.cancel();
     expect(c.listeners()).toBe(0);
   });
+
+  test("an SSE client that reads again gets the newest words at once, not at the next tick", async () => {
+    const c = liveCall();
+    const ctl = new AbortController();
+    const res = sseFollow(c.app, "c1", 0, ctl.signal);
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const dec = new TextDecoder();
+    let text = "";
+    const readTo = async (want: string) => {
+      while (!text.includes(want)) text += dec.decode((await reader.read()).value);
+    };
+    await readTo("event: partial");
+    const wait = await middleWait(11, async (i) => {
+      await Bun.sleep(PAST_PUSH_MS);
+      // The first takes the room there is, so the second is skipped.
+      c.say(`old ${i}`);
+      await Bun.sleep(PAST_PUSH_MS);
+      c.say(`new ${i}`);
+      await Bun.sleep(PAST_PUSH_MS);
+      return { back: () => void readTo(`"new ${i}"`), done: () => text.includes(`"new ${i}"`) };
+    });
+    expect(wait).toBeLessThan(AT_ONCE_MS);
+    ctl.abort();
+    await reader.cancel();
+  }, 15_000);
 });
 
 /** `windowRpc` over a call, recording what it pushes to the page. */
@@ -304,8 +416,6 @@ function windowOn(c: ReturnType<typeof liveCall>) {
     );
   return { rpc, pushed, seqs };
 }
-
-const upTo = (n: number, from = 1) => Array.from({ length: n - from + 1 }, (_, i) => i + from);
 
 describe("the window's backlog", () => {
   test("a long call arrives in a few messages, whole and in order", async () => {
@@ -361,10 +471,64 @@ describe("the window's backlog", () => {
     }
     const waited = Math.ceil((performance.now() - t0) / SEEN_WAIT_MS);
     expect(partials().length).toBeLessThanOrEqual(1 + waited);
-    // It answers again: the newest words come at once.
     await w.rpc.handlers.seen({ stream: "s1" });
     await until(() => words(partials().at(-1) as { data: unknown }) === "w49", 2000, "the newest");
     w.rpc.close();
+  });
+
+  test("words said before the page answered go out when it does, not at the next tick", async () => {
+    const c = liveCall();
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+    const last = () => {
+      const m = w.pushed.filter((m) => m.kind === "partial").at(-1);
+      return m ? words({ data: m.data }) : "";
+    };
+    const answer = () => void w.rpc.handlers.seen({ stream: "s1" });
+    const wait = await middleWait(11, async (i) => {
+      answer();
+      c.say(`old ${i}`);
+      await until(() => last() === `old ${i}`, 2000, "the first words");
+      c.say(`new ${i}`);
+      await Bun.sleep(PAST_PUSH_MS);
+      expect(last()).toBe(`old ${i}`);
+      return { back: answer, done: () => last() === `new ${i}` };
+    });
+    expect(wait).toBeLessThan(AT_ONCE_MS);
+    w.rpc.close();
+  }, 15_000);
+
+  test("a backlog holding events at or before the cursor, or one twice, sends each new one once", async () => {
+    const c = liveCall();
+    c.app.events = async () => [1, 2, 3, 3, 4, 5].map(EV);
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 2 });
+    expect(w.seqs()).toEqual([3, 4, 5]);
+    w.rpc.close();
+  });
+
+  test("a follow that failed or was closed waits for no answer", async () => {
+    const c = liveCall();
+    const release = c.holdReads();
+    c.duringRead(() => c.say("while it opens"));
+    const read = c.app.events;
+    c.app.events = async (id, after) => {
+      await read(id, after);
+      throw new Error("the log is gone");
+    };
+    const w = windowOn(c);
+    const opening = w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+    await Bun.sleep(STREAM_TICK_MS * 1.5);
+    release();
+    expect(await opening).toEqual({ ok: false });
+    expect(w.pushed.map((m) => m.kind)).toEqual(["open", "closed"]);
+    expect(await w.rpc.handlers.seen({ stream: "s1" })).toEqual({ ok: false });
+
+    c.app.events = read;
+    await w.rpc.handlers.follow({ stream: "s2", call: "c1", after: 0 });
+    await until(() => w.pushed.at(-1)?.kind === "partial", 2000, "a line to answer");
+    w.rpc.close();
+    expect(await w.rpc.handlers.seen({ stream: "s2" })).toEqual({ ok: false });
   });
 
   test("a level neither holds the words back nor answers for them", async () => {
@@ -379,6 +543,71 @@ describe("the window's backlog", () => {
     // Nothing the page has to answer is on its way.
     expect(await w.rpc.handlers.seen({ stream: "s1" })).toEqual({ ok: false });
     w.rpc.close();
+  });
+});
+
+/** `indicatorRpc` over a call, recording what it pushes to its page. */
+function indicatorOn(c: ReturnType<typeof liveCall>) {
+  const pushed: { kind: string; data?: unknown }[] = [];
+  const bridge = {
+    app: c.app,
+    watchLifecycle: () => () => {},
+    follow: (_call: string, after: number, sink: FollowSink) =>
+      openFollow(c.app, "c1", after, sink),
+  } as unknown as Bridge;
+  const send = { followed: (m: { kind: string }) => pushed.push(m) } as unknown as IndicatorSend;
+  const rpc = indicatorRpc(bridge, () => send, { openMain: async () => {}, fit: () => {} });
+  return { rpc, pushed };
+}
+
+describe.each([
+  ["window", windowOn],
+  ["indicator", indicatorOn],
+] as const)("a follow the %s ends while it opens", (_name, on) => {
+  const PAUSE = (seq: number) => ({ seq, t: seq, type: "pause", wall: seq }) as unknown as LogEvent;
+
+  test("unfollow and close stop it as soon as it opens, and it sends nothing", async () => {
+    for (const end of ["unfollow", "close"] as const) {
+      const c = liveCall([PAUSE(1)]);
+      const w = on(c);
+      const release = c.holdReads();
+      const opening = w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+      await until(() => c.listeners() > 0, 2000, "the follow under way");
+      if (end === "close") w.rpc.close();
+      else await w.rpc.handlers.unfollow({ stream: "s1" });
+      release();
+      expect(await opening).toEqual({ ok: false });
+      expect(c.listeners()).toBe(0);
+      c.append(PAUSE(2));
+      expect(w.pushed.map((m) => m.kind)).toEqual(["open"]);
+      w.rpc.close();
+    }
+  });
+
+  test("the same stream opened twice in a row follows once, whichever opens first", async () => {
+    for (const slow of ["first", "second"] as const) {
+      const c = liveCall([PAUSE(1), PAUSE(2)]);
+      const w = on(c);
+      const go = () => w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+      const release = c.holdReads();
+      const first = go();
+      await until(() => c.listeners() > 0, 2000, "the first under way");
+      if (slow === "second") release();
+      const second = go();
+      if (slow === "first") {
+        await Bun.sleep(10);
+        release();
+      }
+      expect([await first, await second]).toEqual([{ ok: false }, { ok: true }]);
+      c.append(PAUSE(3));
+      const got = w.pushed.flatMap((m) =>
+        m.kind === "events" ? (m.data as unknown[]) : m.kind === "event" ? [m.data] : [],
+      );
+      expect(got.length).toBe(3);
+      await w.rpc.handlers.unfollow({ stream: "s1" });
+      expect(c.listeners()).toBe(0);
+      w.rpc.close();
+    }
   });
 });
 

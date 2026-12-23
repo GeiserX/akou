@@ -151,6 +151,8 @@ export interface FollowSink {
    * gets the line on the tick alone.
    */
   ready?(): boolean;
+  /** Takes the function to call once the reader is ready again: a line that waited goes out then. */
+  onReady?(again: () => void): void;
 }
 
 /** `Last-Event-ID` as a cursor, or 0 when absent or not a sequence number. */
@@ -175,10 +177,14 @@ export async function openFollow(
   const call = await app.call(id);
   let sent = after;
   let stopped = false;
-  const sendEvent = (e: LogEvent) => {
-    if (stopped || e.seq <= sent) return;
+  /** Whether `e` is still to be sent, moving the cursor past it: each goes out once, in order. */
+  const take = (e: LogEvent): boolean => {
+    if (stopped || e.seq <= sent) return false;
     sent = e.seq;
-    sink.event(e);
+    return true;
+  };
+  const sendEvent = (e: LogEvent) => {
+    if (take(e)) sink.event(e);
   };
   // Subscribe first and hold live events until the backlog is out, so none is lost or doubled.
   let held: LogEvent[] | null = [];
@@ -222,7 +228,16 @@ export async function openFollow(
     }
     if (lines.length > 0) sink.read({ all: false, lines });
   };
+  /** When the provisional line was last sent, by whichever timer. */
+  let pushedAt = Number.NEGATIVE_INFINITY;
+  /** A change found the backlog or the reader in the way, and goes out once it is not. */
+  let owed = false;
   const sendPartial = () => {
+    if (sink.ready && !sink.ready()) {
+      owed = true;
+      return;
+    }
+    owed = false;
     const tz = call.view.call?.tz ?? "UTC";
     const lines: PartialLine[] = call.view.provisional.current(app.now()).map((x) => ({
       ch: x.ch,
@@ -236,13 +251,16 @@ export async function openFollow(
     const partial = JSON.stringify(lines);
     if (partial !== lastPartial) {
       lastPartial = partial;
+      pushedAt = performance.now();
       sink.partial(lines);
     }
   };
   // clock: the stream's push tick to a reader over the network.
   const tick = setInterval(() => {
+    // The backlog comes first.
+    if (held) return;
     sendRead();
-    if (!sink.ready || sink.ready()) sendPartial();
+    sendPartial();
     const lv = app.levels(id);
     if (lv) {
       // A level that has not changed is sent again once a second while packets still arrive, so a
@@ -260,21 +278,25 @@ export async function openFollow(
   // A change is noted where it happens and sent from a timer, so following a call never runs inside
   // the recognizer's path, and a burst of changes is one push.
   let push: ReturnType<typeof setTimeout> | null = null;
-  let pushedAt = Number.NEGATIVE_INFINITY;
   const pushSoon = () => {
-    if (stopped || push || held) return;
+    if (stopped || push) return;
+    if (held) {
+      owed = true;
+      return;
+    }
     // clock: the least time between two pushes to a reader.
     push = setTimeout(
       () => {
         push = null;
-        // A reader that has not caught up gets the newest line from the tick.
-        if (!sink.ready?.()) return;
-        pushedAt = performance.now();
         sendPartial();
       },
       Math.max(0, pushedAt + PUSH_MIN_MS - performance.now()),
     );
   };
+  const pushOwed = () => {
+    if (owed) pushSoon();
+  };
+  sink.onReady?.(pushOwed);
   const unwatch = sink.ready ? call.view.provisional.onChange(pushSoon) : null;
   // clock: a keep-alive comment, so a reader can tell a quiet stream from a dead connection.
   const keepalive = setInterval(() => {
@@ -293,9 +315,8 @@ export async function openFollow(
     const backlog = await app.events(id, after);
     if (sink.events) {
       for (let i = 0; i < backlog.length; i += BACKLOG_BATCH) {
-        const batch = backlog.slice(i, i + BACKLOG_BATCH);
-        sink.events(batch);
-        sent = (batch.at(-1) as LogEvent).seq;
+        const batch = backlog.slice(i, i + BACKLOG_BATCH).filter(take);
+        if (batch.length > 0) sink.events(batch);
       }
     } else for (const e of backlog) sendEvent(e);
   } catch (err) {
@@ -310,6 +331,7 @@ export async function openFollow(
     feed = call.view.changesSince(0).cursor;
     sendAll();
   }
+  pushOwed();
   return stop;
 }
 
@@ -333,6 +355,7 @@ export function sseFollow(
 ): Response {
   const enc = new TextEncoder();
   let cleanup = () => {};
+  let readAgain = () => {};
   const stream = new ReadableStream<Uint8Array>({
     start: async (ctl) => {
       let closed = false;
@@ -369,7 +392,14 @@ export function sseFollow(
           ...(eph ? { read: (r) => send(`event: read\ndata: ${JSON.stringify(r)}\n\n`) } : {}),
           keepalive: () => send(": keep-alive\n\n"),
           // Nothing waits in the stream's queue: the reader's socket takes what is sent.
-          ...(eph ? { ready: () => (ctl.desiredSize ?? 0) > 0 } : {}),
+          ...(eph
+            ? {
+                ready: () => (ctl.desiredSize ?? 0) > 0,
+                onReady: (again: () => void) => {
+                  readAgain = again;
+                },
+              }
+            : {}),
         });
       } catch {
         stop();
@@ -377,6 +407,8 @@ export function sseFollow(
       }
       if (closed) stopFollow();
     },
+    // The reader took what was queued.
+    pull: () => readAgain(),
     cancel: () => cleanup(),
   });
   return new Response(stream, {
