@@ -27,6 +27,12 @@ export interface IndicatorSend {
   status(s: Messages["status"]): void;
 }
 
+/** One stream the page opened: `ended` before `stop` is there when it closed while it opened. */
+interface Following {
+  ended: boolean;
+  stop?: () => void;
+}
+
 export interface IndicatorRpcHandlers {
   handlers: { [K in keyof Requests]: Handler<K> };
   close(): void;
@@ -62,28 +68,34 @@ export function indicatorRpc(
   send: () => IndicatorSend,
   host: { openMain(): Promise<void>; fit(width: number): void },
 ): IndicatorRpcHandlers {
-  const follows = new Map<string, () => void>();
+  const follows = new Map<string, Following>();
   const status = async () => indicatorStatus(await bridge.app.status());
   const unwatch = bridge.watchLifecycle(() => {
     void status().then((s) => send().status(s));
   });
   const stopFollow = (stream: string) => {
-    follows.get(stream)?.();
+    const f = follows.get(stream);
+    if (!f) return;
     follows.delete(stream);
+    f.ended = true;
+    f.stop?.();
   };
 
   return {
     handlers: {
       follow: async ({ stream, call, after }) => {
         stopFollow(stream);
+        const f: Following = { ended: false };
+        follows.set(stream, f);
         const followed = (
           kind: Messages["followed"]["kind"],
           data?: Messages["followed"]["data"],
-        ) => send().followed({ stream, kind, data });
-        let stop: () => void;
+        ) => {
+          if (!f.ended) send().followed({ stream, kind, data });
+        };
         try {
           followed("open");
-          stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
+          f.stop = await bridge.follow(call, Math.max(0, Math.floor(after)), {
             event: (e) => {
               const slim = indicatorEvent(e);
               if (slim) followed("event", slim);
@@ -95,10 +107,12 @@ export function indicatorRpc(
           });
         } catch (err) {
           followed("closed", (err as Error).message);
+          if (!f.ended) stopFollow(stream);
           return { ok: false };
         }
-        follows.set(stream, stop);
-        return { ok: true };
+        // Closed, or its stream opened again, while it opened: nothing else would stop it.
+        if (f.ended) f.stop();
+        return { ok: !f.ended };
       },
 
       unfollow: async ({ stream }) => {
