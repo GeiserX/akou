@@ -197,8 +197,16 @@ describe("the window's RPC handlers (main side)", () => {
         async () => false,
       );
       expect((await rpc.handlers.follow({ stream: "s1", call: id, after: 0 })).ok).toBe(true);
-      await until(() => pushed.filter((m) => m.kind === "event").length >= 3, 5000, "backlog");
-      const seqs = pushed.filter((m) => m.kind === "event").map((m) => (m.data as LogEvent).seq);
+      const events = () =>
+        pushed.flatMap((m) =>
+          m.kind === "events"
+            ? (m.data as LogEvent[])
+            : m.kind === "event"
+              ? [m.data as LogEvent]
+              : [],
+        );
+      await until(() => events().length >= 3, 5000, "backlog");
+      const seqs = events().map((e) => e.seq);
       expect(seqs).toEqual([...new Set(seqs)].sort((a, b) => a - b));
       expect(seqs[0]).toBe(1);
       const api = await rpc.handlers.api({ method: "GET", path: `/calls/${id}` });

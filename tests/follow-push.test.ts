@@ -1,13 +1,14 @@
 /**
  * What a follower of a live call feels (src/main/api/routes/follow.ts `openFollow`): the line being
  * spoken and the levels are pushed when they change, at most every `PUSH_MIN_MS`, and never pile up
- * behind a client that does not keep up.
+ * behind a client that does not keep up; the backlog comes in batches, whole and in order.
  */
 
 import { describe, expect, test } from "bun:test";
 import type { LogEvent } from "../src/core/log/events.ts";
 import { type Provisional, ProvisionalBoard } from "../src/core/log/fold.ts";
 import {
+  BACKLOG_BATCH,
   type FollowSink,
   openFollow,
   PUSH_MIN_MS,
@@ -18,6 +19,8 @@ import type { ApiApp, Levels } from "../src/main/api/server.ts";
 import type { Bridge } from "../src/main/window/bridge.ts";
 import { SEEN_WAIT_MS, type WindowSend, windowRpc } from "../src/main/window/rpc.ts";
 import { until } from "./capture-helpers.ts";
+
+const EV = (seq: number) => ({ seq, t: seq, type: "note" }) as unknown as LogEvent;
 
 /** One live call whose words, levels and events the test drives; counts who listens. */
 function liveCall(log: LogEvent[] = []) {
@@ -285,7 +288,49 @@ function windowOn(c: ReturnType<typeof liveCall>) {
   return { rpc, pushed, seqs };
 }
 
-describe("the window", () => {
+const upTo = (n: number, from = 1) => Array.from({ length: n - from + 1 }, (_, i) => i + from);
+
+describe("the window's backlog", () => {
+  test("a long call arrives in a few messages, whole and in order", async () => {
+    const c = liveCall(upTo(1500).map(EV));
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+    expect(w.seqs()).toEqual(upTo(1500));
+    expect(w.pushed.filter((m) => m.kind.startsWith("event")).length).toBe(
+      Math.ceil(1500 / BACKLOG_BATCH),
+    );
+    // Live events come one by one, after it.
+    c.append(EV(1501));
+    expect(w.pushed.at(-1)).toMatchObject({ kind: "event", data: { seq: 1501 } });
+    w.rpc.close();
+    expect(c.listeners()).toBe(0);
+  });
+
+  test("events that land while the backlog is read come after it, each once", async () => {
+    const c = liveCall(upTo(700).map(EV));
+    // One lands before the read and is in it too; two land after it.
+    c.beforeRead(() => c.append(EV(701)));
+    c.duringRead(() => {
+      c.append(EV(702));
+      c.append(EV(703));
+    });
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 0 });
+    c.append(EV(704));
+    expect(w.seqs()).toEqual(upTo(704));
+    w.rpc.close();
+  });
+
+  test("a follow from a cursor gets only what is past it, and an empty backlog sends nothing", async () => {
+    const c = liveCall(upTo(600).map(EV));
+    const w = windowOn(c);
+    await w.rpc.handlers.follow({ stream: "s1", call: "c1", after: 590 });
+    expect(w.seqs()).toEqual(upTo(600, 591));
+    await w.rpc.handlers.follow({ stream: "s2", call: "c1", after: 600 });
+    expect(w.seqs()).toEqual(upTo(600, 591));
+    w.rpc.close();
+  });
+
   test("a page that stops answering is sent live updates once a second, not one per change", async () => {
     const c = liveCall();
     const w = windowOn(c);
