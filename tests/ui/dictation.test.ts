@@ -1014,6 +1014,7 @@ describe("DC-S1: the draft box", () => {
         answer: (name) => (name === "language" ? false : undefined),
       });
       try {
+        refused.requests.length = 0;
         await refused.send("open", draft({ id: "l3", languageSwitch: true }));
         await refused.page.click("#draft-lang");
         await refused.page.waitForFunction(
@@ -1036,6 +1037,7 @@ describe("DC-S1: the draft box", () => {
       });
       try {
         const p = r.page;
+        r.requests.length = 0;
         // An automatic open leaves the keyboard alone, so the field does not have it.
         await r.send("open", draft({ id: "t1", focus: false }));
         expect(await active(p)).not.toBe("draft-text");
