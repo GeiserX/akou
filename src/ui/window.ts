@@ -6,24 +6,20 @@
  */
 
 import { Electroview } from "electrobun/view";
-import type { LogEvent } from "../core/log/events.ts";
 import { askQuit, boot, showCall, showSettings } from "./app.ts";
+import { takeFollowed } from "./followed.ts";
 import type {
   AkouRpc,
   AppStatus,
   AskSink,
   FollowSink,
-  Levels,
   Method,
-  PartialLine,
   QuitQuestion,
-  ReadLines,
   Reply,
   SettingsPane,
   Transport,
 } from "./protocol.ts";
 
-type Followed = AkouRpc["webview"]["messages"]["followed"];
 type Asked = AkouRpc["webview"]["messages"]["asked"];
 
 const followers = new Map<string, FollowSink>();
@@ -32,28 +28,14 @@ const statusWatchers = new Set<(s: AppStatus) => void>();
 const keyWatchers = new Set<(name: string) => void>();
 const levelWatchers = new Set<(db: number) => void>();
 
+const seen = (stream: string) => void rpc.request.seen({ stream }).catch(() => {});
+
 const rpc = Electroview.defineRPC<AkouRpc>({
   maxRequestTime: 30_000,
   handlers: {
     requests: {},
     messages: {
-      followed: (m: Followed) => {
-        const sink = followers.get(m.stream);
-        if (!sink) return;
-        if (m.kind === "open") sink.open();
-        else if (m.kind === "event") sink.event(m.data as LogEvent);
-        else if (m.kind === "events") for (const e of m.data as LogEvent[]) sink.event(e);
-        else if (m.kind === "partial" || m.kind === "level") {
-          void rpc.request.seen({ stream: m.stream }).catch(() => {});
-          if (m.kind === "partial") sink.partial(m.data as PartialLine[]);
-          else sink.level(m.data as Levels);
-        } else if (m.kind === "read") sink.read(m.data as ReadLines);
-        else if (m.kind === "alive") sink.alive();
-        else {
-          followers.delete(m.stream);
-          sink.closed(String(m.data ?? "closed"));
-        }
-      },
+      followed: (m) => takeFollowed(followers, m, seen),
       asked: (m: Asked) => {
         const sink = askers.get(m.stream);
         if (!sink) return;

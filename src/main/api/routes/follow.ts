@@ -7,8 +7,8 @@
  *   no `partial`, `level` or `read`. A monitor is not flooded by what it does not read.
  * - `GET /calls/{id}/stream?after=SEQ`: Server-Sent Events. Every log event after the cursor, in
  *   `seq` order and each exactly once (the backlog from disk, then live events), plus the
- *   ephemeral `partial` (the provisional line, never in the log), `level` and `read` events. The
- *   first two are pushed as they change, and skipped rather than queued for a reader that is slow.
+ *   ephemeral `partial` (the provisional line, never in the log), `level` and `read` events.
+ *   `partial` is pushed as it changes, and skipped rather than queued for a reader that is slow.
  *   `read` is the app's own rendering of the lines its vocabulary corrects (section 5.4): a
  *   follower that folds the raw events has neither the vocabulary files nor the word lists, so it
  *   shows these texts instead of its own for the lines they name.
@@ -40,15 +40,12 @@ import { CALL_ID, CALL_REF_ERRORS, callId, callOf } from "./common.ts";
 /** Longest a long poll waits, seconds. */
 export const MAX_WAIT_SECONDS = 30;
 /**
- * How often a stream looks at the lines the vocabulary corrects, and again at the provisional line
- * and the levels, ms: a line that expired and a steady level change nothing that would push them.
+ * How often a stream looks at the levels, the lines the vocabulary corrects and, for one that
+ * expired, the provisional line, ms.
  */
 export const STREAM_TICK_MS = 250;
-/** The provisional line and the levels are pushed when they change, at most this often: two frames. */
+/** The provisional line is pushed when it changes, at most this often, ms: two frames. */
 export const PUSH_MIN_MS = 32;
-/** A level is pushed between two ticks when it moved this far, dB, above where the meters start. */
-const LEVEL_STEP_DB = 1;
-const LEVEL_FLOOR_DB = -60;
 /** Log events in one message of the backlog, for a sink that takes them together. */
 export const BACKLOG_BATCH = 200;
 export const KEEPALIVE_MS = 15_000;
@@ -149,9 +146,9 @@ export interface FollowSink {
   /** Every `KEEPALIVE_MS`, so a reader can tell a quiet call from a dead connection. */
   keepalive(): void;
   /**
-   * Whether the reader took what it was sent. While it has not, the provisional line and the levels
-   * wait, and it gets the newest ones afterwards, so a slow reader never has old ones queued. A sink
-   * without it gets them on the tick alone.
+   * Whether the reader took what it was sent. While it has not, the provisional line waits, and it
+   * gets the newest one afterwards, so a slow reader never has old ones queued. A sink without it
+   * gets the line on the tick alone.
    */
   ready?(): boolean;
 }
@@ -164,9 +161,10 @@ export function lastEventId(req: Request): number {
 
 /**
  * Follows a call from a cursor: every log event after `after`, in `seq` order and each exactly
- * once (the backlog from disk, then live events), plus the provisional line and the levels when
- * they change, at most every `PUSH_MIN_MS`. The window's RPC, the page server and the SSE route all follow a call through this
- * one function. Returns the function that stops it.
+ * once (the backlog from disk, then live events), plus the provisional line when it changes, at most
+ * every `PUSH_MIN_MS`, and the levels, at most every `STREAM_TICK_MS`. The window's RPC, the page
+ * server and the SSE route all follow a call through this one function. Returns the function that
+ * stops it.
  */
 export async function openFollow(
   app: ApiApp,
@@ -191,7 +189,6 @@ export async function openFollow(
   let lastPartial = "";
   let lastLevel = "";
   let levelSentAt = 0;
-  let levelSent: { mic: number; call: number } | null = null;
   // The view's change feed, read once the backlog is out: which lines may render differently.
   let feed: number | null = null;
   const corrected = new Set<string>();
@@ -242,39 +239,26 @@ export async function openFollow(
       sink.partial(lines);
     }
   };
-  const sendLevel = () => {
-    const lv = app.levels(id);
-    if (!lv) return;
-    // A level that has not changed is sent again once a second while packets still arrive, so a
-    // reader can tell a steady (or silent) channel from a capture that stopped sending.
-    const level = JSON.stringify({ mic: lv.mic, call: lv.call });
-    const now = app.now();
-    const fresh = now - lv.at < LEVEL_REPEAT_MS * 2;
-    if (level !== lastLevel || (fresh && now - levelSentAt >= LEVEL_REPEAT_MS)) {
-      lastLevel = level;
-      levelSentAt = now;
-      levelSent = { mic: lv.mic, call: lv.call };
-      sink.level({ mic: lv.mic, call: lv.call });
-    }
-  };
-  /** Whether a meter would show the move: the noise of a quiet room is left to the tick. */
-  const levelMoved = () => {
-    const lv = app.levels(id);
-    if (!lv) return false;
-    const shown = (db: number) => Math.max(LEVEL_FLOOR_DB, db);
-    return (["mic", "call"] as const).some(
-      (ch) => Math.abs(shown(lv[ch]) - shown(levelSent?.[ch] ?? -120)) >= LEVEL_STEP_DB,
-    );
-  };
   // clock: the stream's push tick to a reader over the network.
   const tick = setInterval(() => {
     sendRead();
-    if (sink.ready && !sink.ready()) return;
-    sendPartial();
-    sendLevel();
+    if (!sink.ready || sink.ready()) sendPartial();
+    const lv = app.levels(id);
+    if (lv) {
+      // A level that has not changed is sent again once a second while packets still arrive, so a
+      // reader can tell a steady (or silent) channel from a capture that stopped sending.
+      const level = JSON.stringify({ mic: lv.mic, call: lv.call });
+      const now = app.now();
+      const fresh = now - lv.at < LEVEL_REPEAT_MS * 2;
+      if (level !== lastLevel || (fresh && now - levelSentAt >= LEVEL_REPEAT_MS)) {
+        lastLevel = level;
+        levelSentAt = now;
+        sink.level({ mic: lv.mic, call: lv.call });
+      }
+    }
   }, STREAM_TICK_MS);
   // A change is noted where it happens and sent from a timer, so following a call never runs inside
-  // the capture or the recognizer, and a burst of changes is one push.
+  // the recognizer's path, and a burst of changes is one push.
   let push: ReturnType<typeof setTimeout> | null = null;
   let pushedAt = Number.NEGATIVE_INFINITY;
   const pushSoon = () => {
@@ -283,23 +267,15 @@ export async function openFollow(
     push = setTimeout(
       () => {
         push = null;
-        // A reader that has not caught up gets the newest state from the tick.
+        // A reader that has not caught up gets the newest line from the tick.
         if (!sink.ready?.()) return;
         pushedAt = performance.now();
         sendPartial();
-        if (levelMoved()) sendLevel();
       },
       Math.max(0, pushedAt + PUSH_MIN_MS - performance.now()),
     );
   };
-  const unwatch = sink.ready
-    ? [
-        call.view.provisional.onChange(pushSoon),
-        call.onAudio(() => {
-          if (!push && levelMoved()) pushSoon();
-        }),
-      ]
-    : [];
+  const unwatch = sink.ready ? call.view.provisional.onChange(pushSoon) : null;
   // clock: a keep-alive comment, so a reader can tell a quiet stream from a dead connection.
   const keepalive = setInterval(() => {
     if (!stopped) sink.keepalive();
@@ -310,7 +286,7 @@ export async function openFollow(
     clearInterval(tick);
     clearInterval(keepalive);
     if (push) clearTimeout(push);
-    for (const off of unwatch) off();
+    unwatch?.();
     unsubscribe();
   };
   try {
