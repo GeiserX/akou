@@ -345,7 +345,7 @@ export function settingsRoutes(r: Router<ApiApp>): void {
     "/quit",
     {
       id: "app.quit",
-      doc: "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`.",
+      doc: "Quit akou cleanly, after the answer is sent. A live call is stopped first. With `live`, the id of the call that may be stopped, or empty for none, any other live call refuses the quit: 409 `live_call`, with its id under `call`. A start under way is waited for first.",
       access: "admin",
       modes: ["app"],
       body: { "live?": "string" },
@@ -354,12 +354,14 @@ export function settingsRoutes(r: Router<ApiApp>): void {
     },
     async (c) => {
       const b = await c.body<{ live?: string }>();
-      const live = b.live === undefined ? undefined : c.app.manager.live()?.id;
-      if (live !== undefined && live !== b.live)
-        throw new HttpError(409, "live_call", "a call is recording; quitting would stop it", {
-          call: live,
-        });
-      c.app.quit();
+      if (b.live === undefined) c.app.quit();
+      else {
+        const other = await c.app.quitUnlessLive(b.live);
+        if (other !== null)
+          throw new HttpError(409, "live_call", "a call is recording; quitting would stop it", {
+            call: other,
+          });
+      }
       return json(202, { ok: true, quitting: true });
     },
   );

@@ -69,6 +69,92 @@ describe("[T2.51] Quit untested / [spike] Signals swallowed by the shell", () =>
     LONG,
   );
 
+  // Each place a start can be held before its call is live: the checks before the manager, and the
+  // folder stage.
+  for (const at of ["vocabulary", "folder"] as const) {
+    for (const fails of [false, true]) {
+      test(
+        `[DK-T6] a quit that names no call waits for a start held at its ${at}, which ${fails ? "fails: it quits" : "records: it is refused"}`,
+        async () => {
+          const rig = await appRig();
+          let held = false;
+          let release = () => {};
+          const gate = new Promise<void>((r) => {
+            release = r;
+          });
+          const hold = async () => {
+            held = true;
+            await gate;
+          };
+          const manager = rig.app.manager as unknown as {
+            o: { folderStall?: () => Promise<void> };
+          };
+          const app = rig.app as unknown as { loadVocab: (ws: string) => Promise<void> };
+          if (at === "vocabulary") app.loadVocab = hold;
+          manager.o.folderStall = async () => {
+            if (at === "folder") await hold();
+            if (fails) throw new Error("disk full");
+          };
+          const start = rig.api("POST", "/calls", { workspace: "work", title: "Sync" });
+          await until(() => held, 5000, "the start held");
+          let answered = false;
+          const quit = rig.api("POST", "/quit", { live: "" }).then((r) => {
+            answered = true;
+            return r;
+          });
+          await Bun.sleep(200);
+          expect(answered).toBe(false);
+          release();
+          const [s, q] = await Promise.all([start, quit]);
+          if (fails) {
+            expect([s.status, q.status]).toEqual([503, 202]);
+            await rig.app.closed;
+          } else {
+            expect(s.status).toBe(201);
+            expect([q.status, q.body.error, q.body.call]).toEqual([409, "live_call", s.body.call]);
+            const st = (await rig.api("GET", "/status")).body;
+            expect([st.live?.call, st.live?.state, st.app.quitting]).toEqual([
+              s.body.call,
+              "recording",
+              false,
+            ]);
+          }
+          await rig.close();
+        },
+        LONG,
+      );
+    }
+  }
+
+  test(
+    "[DK-T6] a quit that names no call never stops a saved call that is being reopened",
+    async () => {
+      const rig = await appRig();
+      const id = await rig.startCall();
+      expect((await rig.api("POST", "/calls/live/stop")).status).toBe(200);
+      const c = rig.app.manager.controller(id) as unknown as { settled: () => Promise<void> };
+      let held = false;
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      c.settled = async () => {
+        held = true;
+        await gate;
+      };
+      const again = rig.api("POST", `/calls/${id}/restart`, {});
+      await until(() => held, 5000, "the restart held");
+      const quit = rig.api("POST", "/quit", { live: "" });
+      await Bun.sleep(200);
+      release();
+      expect((await again).status).toBe(200);
+      const q = await quit;
+      expect([q.status, q.body.call]).toEqual([409, id]);
+      await rig.close();
+    },
+    LONG,
+  );
+
   test(
     "POST /quit mid-recording stops the helper, ends the log, removes runtime.json and the lock",
     async () => {

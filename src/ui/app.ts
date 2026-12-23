@@ -688,11 +688,11 @@ class App {
    */
   private async quit(): Promise<void> {
     const st = await this.t.request<AppStatus>("GET", "/status").catch(() => null);
-    let live = st?.status === 200 ? (st.body.live?.call ?? "") : undefined;
+    let live = st?.status === 200 ? (st.body.live?.call ?? "") : null;
     for (;;) {
       if (live !== "" && !(await askQuit(QUIT_QUESTION))) return;
       const r = await this.t
-        .request<{ call?: string }>("POST", "/quit", live === undefined ? {} : { live })
+        .request<{ call?: string }>("POST", "/quit", { live: live ?? "" })
         .catch(() => null);
       if (r?.status === 409 && r.body.call) {
         live = r.body.call;

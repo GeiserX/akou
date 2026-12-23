@@ -974,6 +974,8 @@ export async function windowPage(
     hearing?: boolean;
     /** A call that started after the page read the status: a quit that does not name it is refused. */
     startsLate?: string;
+    /** While it answers true, `GET /status` fails. */
+    statusDown?: () => boolean;
     /** The streaming model and the resolved text inserted on `GET /dictation` (DC-E7). */
     live?: string | null;
     final?: string | null;
@@ -1009,6 +1011,7 @@ export async function windowPage(
   };
   let quits = 0;
   const api = async (p: { method: string; path: string; body?: unknown }) => {
+    if (p.path === "/status" && o.statusDown?.()) return { status: 500, body: null };
     if (p.path === "/status") return { status: 200, body: await status() };
     // Counted, never run: a quit would end the rig's app under the test.
     if (p.path === "/quit" && p.method === "POST") {
