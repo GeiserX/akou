@@ -35,3 +35,5 @@ sink = mountDraft({
 // While the box has the keyboard, a dictation key press appends to it (DC-A4).
 window.addEventListener("focus", () => quiet(rpc.request.focused({ on: true })));
 window.addEventListener("blur", () => quiet(rpc.request.focused({ on: false })));
+// Last: the main side sends the first draft once it hears this.
+rpc.send.ready({});

@@ -17,6 +17,7 @@ akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debia
 - **The live speaker labels give their memory back when the call ends.** Their helper process used to stay for as long as akou kept its speech models, five minutes by default.
 - **Room for the final transcript on a 16 GB computer.** With 16 GB of memory or less, akou lets go of the live speech models before a call's final transcript starts, and loads dictation's again when it is done. A computer with more memory does the same only when both would hold Parakeet. It never happens while you dictate or another call records. A dictation started while a final transcript is being written loads its model first, which can take a few seconds.
 - **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording.
+- **Dictation opens the draft box only when you need it.** The box's window is made at the first draft instead of with dictation. If it cannot open, akou says so, and your words stay in the dictation history.
 
 ## 1.8.3 — optional cloud transcription and dictation
 
