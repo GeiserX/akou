@@ -478,6 +478,33 @@ describe("an engine process that does not do its part", () => {
     expect(text(await w.run(input()))).toBe("deploy today");
   });
 
+  test("a kill that the system refuses does not stop the rest", async () => {
+    const real = process.kill.bind(process);
+    const refuse = () => {
+      throw Object.assign(new Error("kill EACCES"), { code: "EACCES" });
+    };
+    const refused = (child: EngineChild) =>
+      Object.defineProperty((child as unknown as { proc: object }).proc, "kill", { value: refuse });
+    // macOS and Linux try the group first.
+    const group = spyOn(process, "kill").mockImplementation((pid, signal) =>
+      pid < 0 ? refuse() : real(pid, signal),
+    );
+    try {
+      const told = deaf().child;
+      refused(told);
+      told.terminate();
+      expect(told.ended).toBe(true);
+      const { child, errors } = deaf(300);
+      refused(child);
+      child.postMessage({ type: "job", samples: clip() });
+      expect(await until(() => errors.length > 0, 3000)).toBe(true);
+      expect(errors[0]).toContain("no answer in 0.3 s");
+      expect(child.ended).toBe(true);
+    } finally {
+      group.mockRestore();
+    }
+  });
+
   // The id is free once the process is reaped, so a second signal may reach another program.
   test.skipIf(process.platform === "win32")(
     "a process group is signalled once (POSIX only)",
@@ -506,7 +533,9 @@ describe("an engine process that does not do its part", () => {
   );
 });
 
-describe("whatever an engine's helpers started goes with it", () => {
+// On Windows this holds for a helper that is itself a Bun program, as here, and for no other: what
+// another program starts is not in Bun's job object, and lives on.
+describe("what an engine's helper started goes with it (Windows: when the helper runs on Bun)", () => {
   const ENGINE = JSON.stringify(
     join(import.meta.dir, "..", "src", "main", "asr", "engine-process.ts"),
   );
@@ -587,8 +616,14 @@ setInterval(() => {
       );
       const p = Bun.spawn([process.execPath, app], { stdout: "pipe", stderr: "inherit" });
       // One line; the pipe itself stays open for as long as an engine lives.
-      const said = await p.stdout.getReader().read();
-      const pid = Number(new TextDecoder().decode(said.value));
+      const reader = p.stdout.pipeThrough(new TextDecoderStream()).getReader();
+      let said = "";
+      while (!said.includes("\n")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        said += value;
+      }
+      const pid = Number(said);
       pids.add(pid);
       const both = await helpers(out);
       if (how === "quits") writeFileSync(`${out}.quit`, "");
@@ -600,52 +635,49 @@ setInterval(() => {
   );
 });
 
-// Windows gives a pid to another program as soon as the first has gone (docs: the job object ends the
-// helpers). The engine here ends by itself at the worst moment: after the app decided to kill it, and
-// before the kill has looked its pid up.
-test.skipIf(process.platform !== "win32")(
-  "no kill is given a pid that may be another program's (Windows only)",
-  async () => {
-    const late: string[] = [];
-    const kill = process.kill.bind(process);
-    const start = Bun.spawn;
-    const spawned = spyOn(Bun, "spawn").mockImplementation(((cmd: string[], o: object) => {
-      if (cmd[0] !== "taskkill") return start(cmd, o);
-      const pid = Number(cmd[2]);
-      kill(pid, "SIGKILL");
-      while (alive(pid)) Bun.sleepSync(5);
-      late.push(`taskkill, on an engine that had ended`);
-      return start(["cmd", "/c", "exit"], o);
-    }) as typeof Bun.spawn);
-    const killed = spyOn(process, "kill").mockImplementation((pid, signal) => {
-      if (signal !== 0 && !alive(pid)) late.push(`${signal}, on a helper that had ended`);
-      return kill(pid, signal);
-    });
-    try {
-      // Cancelled in the middle of a job.
-      const s = spec({ slowMs: 60_000 });
-      const w = worker(s, "child");
-      const run = w.run(input()).catch(() => {});
-      const busy = await decoding(s);
-      w.cancel();
-      await run;
-      await gone(busy);
-      // Ended by itself, with a helper it had reported.
-      const t = spec({ report: true });
-      const v = worker(t, "child");
-      await v.run(input());
-      const idle = engines(t)[0] as Engine;
-      kill(idle.pid, "SIGKILL");
-      expect(await until(() => !existsSync(idle.tmp))).toBe(true);
-      await gone(idle);
-    } finally {
-      spawned.mockRestore();
-      killed.mockRestore();
-    }
-    expect(late).toEqual([]);
-  },
-  30_000,
-);
+// A pid goes to another program once the first has gone, on Windows at once. So the app signals no
+// helper by its pid, alive or not: the engine's end takes it. On macOS and Linux that is the kill of
+// the group (a negative pid). For `taskkill` the engine ends by itself at the worst moment: after the
+// app decided to kill it, and before the kill has looked its pid up.
+test("no kill is given a pid that may be another program's", async () => {
+  const late: string[] = [];
+  const kill = process.kill.bind(process);
+  const start = Bun.spawn;
+  const spawned = spyOn(Bun, "spawn").mockImplementation(((cmd: string[], o: object) => {
+    if (cmd[0] !== "taskkill") return start(cmd, o);
+    const pid = Number(cmd[2]);
+    kill(pid, "SIGKILL");
+    while (alive(pid)) Bun.sleepSync(5);
+    late.push(`taskkill, on an engine that had ended`);
+    return start(["cmd", "/c", "exit"], o);
+  }) as typeof Bun.spawn);
+  const killed = spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (signal !== 0 && pid > 0) late.push(`${signal}, by a pid`);
+    return kill(pid, signal);
+  });
+  try {
+    // Cancelled in the middle of a job.
+    const s = spec({ slowMs: 60_000, report: true });
+    const w = worker(s, "child");
+    const run = w.run(input()).catch(() => {});
+    const busy = await decoding(s);
+    w.cancel();
+    await run;
+    await gone(busy);
+    // Ended by itself, with a helper it had reported.
+    const t = spec({ report: true });
+    const v = worker(t, "child");
+    await v.run(input());
+    const idle = engines(t)[0] as Engine;
+    kill(idle.pid, "SIGKILL");
+    expect(await until(() => !existsSync(idle.tmp))).toBe(true);
+    await gone(idle);
+  } finally {
+    spawned.mockRestore();
+    killed.mockRestore();
+  }
+  expect(late).toEqual([]);
+}, 30_000);
 
 describe("a call's final pass in a process of its own", () => {
   function call(name: string) {

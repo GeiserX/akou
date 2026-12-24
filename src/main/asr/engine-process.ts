@@ -9,10 +9,11 @@
  *
  * - **Stopping is a kill.** Nothing is asked of the engine, so a cancel never waits for a model load
  *   or a decode. On macOS and Linux the engine leads a process group of its own and the kill takes
- *   the group, so its llama-server, diarizer or decoder go with it, reported or not. On Windows Bun
- *   keeps a program and what it starts in a job object that ends with it, so the engine alone is
- *   killed, through the handle Bun holds and never by a pid: Windows gives a pid to another program
- *   as soon as the first has gone.
+ *   the group, so its llama-server, diarizer or decoder go with it, reported or not. On Windows the
+ *   engine alone is killed, through the handle Bun holds and never by a pid: Windows gives a pid to
+ *   another program as soon as the first has gone. Bun keeps the programs it starts in a job object
+ *   that ends with it, so the engine's own helpers go too, and what a helper that is itself a Bun
+ *   program started. What any other helper started is in no such job, and lives on.
  * - **The engine never outlives the app.** Its stdin is a pipe only the app holds and nobody writes
  *   to. A thread of the engine waits for that pipe's end and kills the group: the engine's own event
  *   loop does not turn while a model loads or decodes, so it could not see the app go.
@@ -103,13 +104,15 @@ export class EngineChild {
         windowsHide: true,
         ipc: (m: FromChild) => {
           if (m.k === "took") this.took?.();
-          // The host would kill a helper by this pid, which may be another program's by then.
-          else if (WIN && (m.m as { type?: string }).type === "child") return;
+          // The kill below takes the helpers. The host would signal this pid after it, when it may be
+          // another program's.
+          else if ((m.m as { type?: string }).type === "child") return;
           else this.onmessage?.({ data: m.m } as MessageEvent);
         },
         onExit: (_proc, code, signal) => {
           // It died by itself: what it started may live on in its group. After a kill of ours nothing
-          // does, and the group's id may be another program's by now.
+          // does, and the group's id may be another program's by now. Accepted on macOS and Linux: an
+          // engine that left no helper has freed the id a moment before this one signal.
           if (!this.over) this.killTree();
           this.clean();
           this.end(`the speech engine's process ended (${signal ?? `exit ${code}`})`);
@@ -225,7 +228,11 @@ export class EngineChild {
     } catch {
       // No such group: the engine alone, below.
     }
-    if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+    try {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+    } catch {
+      // Windows can refuse this for a process that is ending already. The rest of the stop goes on.
+    }
   }
 
   private clean(): void {
@@ -287,7 +294,7 @@ export function unpackDirs(spec: ModelSpec): string[] {
 
 /**
  * Waits for the end of stdin, then removes the engine's temporary folder and kills its process group
- * (on Windows the engine, which takes its helpers with it). Plain JavaScript in a string: the
+ * (on Windows the engine alone; its own helpers end with it, as above). Plain JavaScript in a string: the
  * packaged app ships no file for it.
  */
 const WATCH = `
