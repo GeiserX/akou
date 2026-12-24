@@ -379,31 +379,89 @@ export function pcm16(x: Float32Array): Int16Array<ArrayBuffer> {
   return out;
 }
 
+/** Longer than one chunk of speech can be, in letters: such a delta is a whole transcript. */
+const CHUNK_LETTERS = 100;
+/** Letters compared one by one; a longer change is cut by its length. */
+const COMPARED_LETTERS = 2000;
+
 /**
- * The part of a transcript not sent before. The server sends what each decode appended; when a
- * decode changed something earlier (a late full stop), it sends the whole transcript instead. A
- * word shown is never taken back, so of a whole transcript only the words past the known ones count.
+ * The part of a transcript not sent before. The server sends the end that a decode added when the
+ * new transcript starts with all of the last one, and else (a late full stop) the whole transcript,
+ * with nothing to say which. A word shown is never taken back, so of a whole transcript only what
+ * is past the known words counts. `last` is the transcript as the server has it.
  */
-export function appended(known: string, delta: string): string {
-  if (known === "" || delta === "" || /^\s/.test(delta)) return delta;
-  const key = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-  const count = (x: string) => x.trim().split(/\s+/).length;
-  // The same start, or as long as what is known and longer than one chunk can say.
-  const whole =
-    key(delta).startsWith(key(known).slice(0, 8)) ||
-    (count(known) >= 6 && count(delta) >= count(known) - 1);
-  return whole ? beyond(known, delta) : delta;
+export function appended(last: string, delta: string): string {
+  return isWhole(last, delta) ? beyond(last, delta) : delta;
 }
 
-/** What a whole transcript has beyond the text already taken from it. */
-function beyond(known: string, whole: string): string {
-  if (whole.startsWith(known)) return whole.slice(known.length);
-  const had = known.split(/\s+/).filter((w) => w !== "").length;
-  const words = whole.split(/\s+/).filter((w) => w !== "");
-  return words
-    .slice(had)
-    .map((w) => ` ${w}`)
-    .join("");
+function isWhole(last: string, delta: string): boolean {
+  // An added end starts with a space, a mark or the rest of a cut word. A transcript starts with
+  // none of the first two, and with all of the last one it would have come as its end.
+  if (last === "" || /^[\s.,;:!?…。、，？！'’)\]%-]/u.test(delta) || delta.startsWith(last))
+    return false;
+  const a = letters(last);
+  const b = letters(delta);
+  if (b.length < a.length * 0.75) return false;
+  if (b.length > CHUNK_LETTERS) return true;
+  return match(a, b).cost <= a.length / 4;
+}
+
+interface Letter {
+  key: string;
+  /** Where the letter ends in its text. */
+  end: number;
+}
+
+/** The letters and digits of a text, without case. */
+function letters(text: string): Letter[] {
+  const out: Letter[] = [];
+  let at = 0;
+  for (const c of text) {
+    at += c.length;
+    if (/[\p{L}\p{N}]/u.test(c)) out.push({ key: c.toLowerCase(), end: at });
+  }
+  return out;
+}
+
+/** How many of `b`'s letters say what `a` says, as an edit distance, and at what cost. */
+function match(a: readonly Letter[], b: readonly Letter[]): { upTo: number; cost: number } {
+  let same = 0;
+  while (same < a.length && same < b.length && a[same]?.key === b[same]?.key) same++;
+  const n = a.length - same;
+  if (n === 0) return { upTo: same, cost: 0 };
+  if (n > COMPARED_LETTERS) return { upTo: Math.min(a.length, b.length), cost: n };
+  // No more of `b` than `a` can stand for: past twice its length another end is never closer.
+  const m = Math.min(b.length - same, 2 * n);
+  let cost = Array.from({ length: m + 1 }, (_, i) => i);
+  for (let i = 1; i <= n; i++) {
+    const row = [i];
+    const key = a[same + i - 1]?.key;
+    for (let k = 1; k <= m; k++)
+      row.push(
+        Math.min(
+          (cost[k - 1] as number) + (b[same + k - 1]?.key === key ? 0 : 1),
+          (cost[k] as number) + 1,
+          (row[k - 1] as number) + 1,
+        ),
+      );
+    cost = row;
+  }
+  let best = 0;
+  cost.forEach((c, k) => {
+    if (c <= (cost[best] as number)) best = k;
+  });
+  return { upTo: same + best, cost: cost[best] as number };
+}
+
+/** What a whole transcript has beyond the last one. */
+function beyond(last: string, whole: string): string {
+  if (whole.startsWith(last)) return whole.slice(last.length);
+  const a = letters(last);
+  const b = letters(whole);
+  const { upTo } = match(a, b);
+  const rest = whole.slice(b[upTo - 1]?.end ?? 0);
+  // The last word came out differently: the shown one stays, and no half of the new one follows.
+  return a.at(-1)?.key === b[upTo - 1]?.key ? rest : rest.replace(/^[\p{L}\p{N}]+/u, "");
 }
 
 /**
@@ -500,7 +558,7 @@ class GpuStream implements LiveStream {
   private answered = 0;
   /** Samples pushed at the last commit: the child's timeline starts again there. */
   private base = 0;
-  /** The child's transcript since then, as returned. */
+  /** The child's transcript since then, as the child has it. */
   private known = "";
   /** Where the last answer's words ended, seconds. */
   private heardTo = 0;
@@ -607,7 +665,10 @@ class GpuStream implements LiveStream {
     } else if (m.type === "input_audio_buffer.committed") {
       this.commits.shift()?.();
     } else if (m.type?.endsWith(".delta")) {
-      this.take(appended(this.known, m.delta ?? ""), m.audio_processed);
+      const delta = m.delta ?? "";
+      const whole = isWhole(this.known, delta);
+      this.take(whole ? beyond(this.known, delta) : delta, m.audio_processed);
+      this.known = whole ? delta : this.known + delta;
     } else if (m.type?.endsWith(".completed")) {
       this.take(beyond(this.known, m.transcript ?? ""), m.audio_processed);
       this.known = "";
@@ -622,7 +683,6 @@ class GpuStream implements LiveStream {
     if (text.trim() === "") return;
     // The transcript's first word has no space before it, and it starts a word all the same.
     const fresh = this.known === "" && !/^\s/.test(text);
-    this.known += text;
     this.ready.push(...spread(fresh ? ` ${text}` : text, from, to));
   }
 

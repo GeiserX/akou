@@ -445,7 +445,12 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
     await r.p.beginCall({ ...noSpeakers, live });
     await call(r.p, MIC, FAR, SPEED);
     await r.p.endPart(1);
-    expectWhole(r);
+    // Each word's full stop comes with the next word. One that comes after its line has closed is
+    // left out: the next line starts with a word.
+    const got = r.lines("mic").map((l) => l.text);
+    expect(got.map((t) => t.replaceAll(".", ""))).toEqual(texts(SAID));
+    expect(got.filter((t) => !/^\p{L}/u.test(t))).toEqual([]);
+    expect(got[0]).toContain(". ");
   });
 
   test("the English engine has no GPU version: no child starts for it", async () => {
@@ -595,21 +600,51 @@ describe("[ASR-GPU] where it runs", () => {
 describe("[ASR-GPU] the words of the child as tokens", () => {
   const tok = (text: string, t: number): LiveToken => ({ text, t, conf: 1 });
 
-  test("a delta is taken as it is; a whole transcript gives only what is past the known words", () => {
+  test("a delta is taken as it is, whatever it starts with", () => {
     expect(appended("", "hello")).toBe("hello");
     expect(appended("hello world", " again")).toBe(" again");
     expect(appended("hello world", "s")).toBe("s");
-    expect(appended("hello world", "hello world again")).toBe(" again");
+    // As the real server sent it: five words after six known ones, and no space before the comma.
+    const said = "Plants make oxygen which humans breathe";
+    expect(appended(said, ", and they take in")).toBe(", and they take in");
+    expect(appended("no", ", no")).toBe(", no");
+    // The rest of a word cut by the chunk, and more words.
+    expect(appended("Plants make oxygen which hu", "mans breathe and they take")).toBe(
+      "mans breathe and they take",
+    );
+    expect(appended("we should move the new box", "es to")).toBe("es to");
+    // The same piece again goes on with the text: a whole transcript that starts with all of the
+    // last one would have come as its end only.
+    expect(appended("谢", "谢")).toBe("谢");
+  });
+
+  test("a transcript sent whole again gives only what is past the known words", () => {
     // An earlier word changed: it stays as shown, and only the new word comes.
     expect(appended("hello world we", "hello world. We should")).toBe(" should");
-    expect(appended("hello world", "hello world.")).toBe(".");
+    expect(appended("hello world", "Hello world.")).toBe(".");
+    expect(appended("¿que hora es", "¿Qué hora es ya?")).toBe(" ya?");
     // The start itself changed.
     expect(appended("hello world", "Hello, world again")).toBe(" again");
     expect(appended("we should move the new box", "He should move the new box today")).toBe(
       " today",
     );
-    // A piece that only goes on with the last word is no transcript, however long that is.
-    expect(appended("we should move the new box", "es to")).toBe("es to");
+    // A word split in two, or two joined, does not shift the words after it.
+    expect(appended("we need a car pool for the box", "We need a carpool for the box today")).toBe(
+      " today",
+    );
+    expect(appended("we need a carpool for the box", "We need a car pool for the box today")).toBe(
+      " today",
+    );
+    // The last word changed: the shown one stays, and no half of the new one comes.
+    expect(
+      appended("we should move it and then he sat", "We should move it and then he said it"),
+    ).toBe(" it");
+    // An hour of words with an early change is cut at once.
+    const hour = Array.from({ length: 9000 }, (_, i) => `word${i}`).join(" ");
+    const t = performance.now();
+    expect(appended(hour, `W${hour.slice(1)}. Now`)).toBe(". Now");
+    expect(appended(hour, `The ${hour} now`).endsWith(" now")).toBe(true);
+    expect(performance.now() - t).toBeLessThan(1000);
   });
 
   test("a chunk's words are spread over its time", () => {

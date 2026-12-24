@@ -78,6 +78,9 @@ export interface StreamLine {
   stopped: boolean;
 }
 
+/** A mark that ends or joins what was said before it. */
+const LATE_MARK = /^[.,;:!?…。、，？！]+$/;
+
 /** Tokens joined into text: one space between words, none at the ends. */
 export function tokenText(tokens: readonly LiveToken[]): string {
   return tokens
@@ -239,6 +242,8 @@ export class StreamChannel {
       }
       if (!this.line) {
         if (tok.text.trim() === "") continue;
+        // The GPU engine can send a line's full stop with the next words, after the line closed.
+        if (this.stream.recover && LATE_MARK.test(tok.text)) continue;
         this.line = { tokens: [], first: tok.t, last: tok.t };
       }
       const open = this.line as OpenLine;

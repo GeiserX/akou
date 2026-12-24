@@ -18,8 +18,8 @@
  * `--fake-log FILE` appends one JSON line per start (`{pid, argv}`), per `session.update` (`{session}`);
  * `--fake-refuse TEXT` writes TEXT to stderr and exits 3 before it listens; `--fake-die-after S` exits
  * 70 once a stream's audio passes S seconds; `--fake-slow-after S` holds the thread for a minute there, as a
- * GPU that hangs; `--fake-rewrite` sends the whole transcript in place of every new word, as the
- * real server does when a decode changed an earlier word; `--fake-deaf WORD` never hears WORD.
+ * GPU that hangs; `--fake-rewrite` puts a full stop after a word once the next one comes, and so
+ * sends the whole transcript each time, as the real server does when it does not start with the last one; `--fake-deaf WORD` never hears WORD.
  */
 
 import { appendFileSync } from "node:fs";
@@ -87,11 +87,13 @@ const serve = () =>
         const say = (words: string[]) => {
           for (const w of words) {
             const before = s.transcript;
-            s.transcript = before === "" ? w : `${before} ${w}`;
+            s.transcript = before === "" ? w : `${before}${rewrite ? "." : ""} ${w}`;
             ws.send(
               JSON.stringify({
                 type: `${EVENT}.delta`,
-                delta: rewrite || before === "" ? s.transcript : ` ${w}`,
+                delta: s.transcript.startsWith(before)
+                  ? s.transcript.slice(before.length)
+                  : s.transcript,
                 audio_processed: s.samples / RATE,
               }),
             );
@@ -102,7 +104,7 @@ const serve = () =>
           if (e.type === "session.update") log({ session: e.session });
           if (e.type !== "input_audio_buffer.commit") return;
           const last = heard(s.stream.flush());
-          s.transcript = [s.transcript, ...last].filter((w) => w !== "").join(" ");
+          s.transcript = [s.transcript, ...last].filter((w) => w !== "").join(rewrite ? ". " : " ");
           ws.send(
             JSON.stringify({
               type: `${EVENT}.completed`,
