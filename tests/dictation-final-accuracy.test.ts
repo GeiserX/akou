@@ -112,9 +112,9 @@ function liveDictation(
   const audio = new Float32Array(samples.length + POST_ROLL);
   audio.set(samples);
   for (let at = 0; at < audio.length; at += PIECE)
-    got.push(...p.dictationAudio(t, audio.subarray(at, at + PIECE)));
+    got.push(...p.dictationAudio(t, audio.subarray(at, at + PIECE)).tokens);
   const start = performance.now();
-  got.push(...p.closeDictation(t, true));
+  got.push(...p.closeDictation(t, true).tokens);
   return { text: tokenText(got), wait: (performance.now() - start) / 1000 };
 }
 

@@ -159,6 +159,10 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
       ["beam", "Beam"],
     ],
   },
+  "asr.live.gpu": {
+    label: "Live words on the GPU (experimental)",
+    help: "Macs with Apple silicon only. Needs two more downloads, named in the settings reference. The processor takes over when it fails. Applies after a restart.",
+  },
   "asr.threads": { label: "Threads per recognizer", unit: "threads" },
   "asr.modelIdleMinutes": {
     label: "Unload the speech models after",

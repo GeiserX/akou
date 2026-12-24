@@ -1,0 +1,803 @@
+/**
+ * The experimental GPU live engine (`asr.live.gpu`, docs/DESIGN.md section 3.1): a streaming
+ * Nemotron 3.5 on a Mac's GPU, run by NVIDIA's NeMo-Speech.cpp in a child process, with the
+ * sherpa-onnx CPU engine behind it.
+ *
+ * - `NemoSpeechServer` starts and stops the one child, `nemo-speech serve` on a loopback port. One
+ *   loaded model serves every stream, each on a WebSocket of its own.
+ * - `GpuStream` is one channel (or one dictation) as a `LiveStream`. `push` sends the audio and
+ *   returns the words that have come back so far; `drain` waits for the rest before a `flush`.
+ * - `GpuLiveEngine` ties them together. When the child does not start, exits, or falls more than
+ *   `BEHIND_SECONDS` behind, every stream goes on with the CPU engine: `recover` decodes the audio
+ *   since the consumer's last closed line again, so no audio is lost and no word is written twice.
+ *   It then stays on the CPU until the models are let go.
+ * - `withLiveGpu` puts the engine in front of a model set's own `liveEngine`.
+ *
+ * Why the runtime's own server and not a helper over its C library: both give a stream's words
+ * without their times until the stream ends, so a helper would tell akou nothing more, and it
+ * would be one more native program to build, sign and ship.
+ */
+
+import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import {
+  ASR_RATE,
+  type LiveEngine,
+  type LiveStream,
+  type LiveToken,
+  type ModelSet,
+} from "./engine.ts";
+import { isLiveEngine, LIVE_ENGINES, type LiveEngineInfo } from "./live-engines.ts";
+import { extractBuild, freePort } from "./llama-server.ts";
+import { NEMO_SPEECH_BUILD, NEMO_SPEECH_NAME, NEMOTRON_GGUF } from "./nemo-speech-catalog.ts";
+
+/** What the live Worker needs to run the GPU engine. */
+export interface LiveGpuSpec {
+  /** The GGUF's path. */
+  model: string;
+  /** The pinned build, unpacked on first use. */
+  build?: { dir: string; archives: readonly string[]; platform: string };
+  /** A program to run in its place, first the program: a test's fake. */
+  command?: readonly string[];
+  /** How long the child may take to load its model and decode the first silence. */
+  startMs?: number;
+  /** Tests only; default `BEHIND_SECONDS`. */
+  behindSeconds?: number;
+}
+
+export interface LiveGpuHooks {
+  log(level: "info" | "warn" | "error", msg: string): void;
+}
+
+/** An answer this late means the GPU engine has fallen behind the audio. */
+export const BEHIND_SECONDS = 2;
+/**
+ * The engine must take a burst (the audio that waited for the model to load, a whole clip) at
+ * least this many times faster than real time; a burst is late only against that.
+ */
+const BURST_SPEED = 4;
+/** How long the child may take to be ready. The first decode on a machine compiles its shaders. */
+const START_MS = 30_000;
+/** How often a stream checks that its answers still come. */
+const CHECK_MS = 250;
+/** How long a closed socket waits for the child's exit to be read. */
+const EXIT_GRACE_MS = 300;
+/** A stream with nothing to send asks for a sign of life this often. */
+const IDLE_PING_MS = 5_000;
+/** Audio decoded again before the point a stream recovers from, so the CPU engine starts warm. */
+const CONTEXT_SECONDS = 2;
+/** How far apart two engines may time the same word. */
+const SAME_WORD_SECONDS = 1;
+/** The child refuses a stream longer than this many MiB of 16-bit audio: about 37 hours. */
+const STREAM_MAX_MB = 4096;
+
+/** The chunk sizes the model was trained at, as the right context the server takes. */
+const RIGHT_CONTEXT: Readonly<Record<number, number>> = { 80: 0, 160: 1, 320: 3, 560: 6, 1120: 13 };
+
+/** Whether the GPU engine runs this live engine: Nemotron 3.5 at any chunk size, never the English one. */
+export function gpuRuns(id: string): boolean {
+  if (!isLiveEngine(id)) return false;
+  const e: LiveEngineInfo = LIVE_ENGINES[id];
+  return e.multilingual && RIGHT_CONTEXT[e.tierMs] !== undefined;
+}
+
+/** The arguments the child starts with: loopback, no web page, one stream at a time per decode. */
+export function serveArgs(model: string, port: number, tierMs: number): string[] {
+  return [
+    "serve",
+    "--asr-model",
+    model,
+    "--host",
+    "127.0.0.1",
+    "--port",
+    String(port),
+    // Two channels, a dictation, the health check, and room for a stream that is just closing.
+    "--threads",
+    "8",
+    "--max-upload-mb",
+    String(STREAM_MAX_MB),
+    "--no-ui",
+    // akou decodes its own silence, through the path a call takes.
+    "--no-warmup",
+    // The server batches by default and warms a batch of 16; akou has two channels.
+    "--asr.batching.enabled=false",
+    `--asr.streaming.rnnt_right_context=${RIGHT_CONTEXT[tierMs]}`,
+  ];
+}
+
+/**
+ * Runs a program that cannot outlive akou. The server does not watch its parent, and a hard kill of
+ * the app runs none of its code, so a small shell loop holds the read end of a pipe whose other end
+ * only akou has. When akou or its live Worker goes, however it goes, the loop reads the end of the file and kills the
+ * server. The server replaces the shell (`exec`), so its pid is the one akou knows. The loop is the
+ * server's child: it kills only while that is still so, and never a later process with the same pid.
+ */
+export const GUARD = [
+  "exec 3<&0",
+  "p=$$",
+  '( while IFS= read -r _; do :; done <&3; me=$(exec sh -c \'echo $PPID\'); [ "$(ps -o ppid= -p "$me" | tr -d " ")" = "$p" ] && kill -9 "$p" ) >/dev/null 2>&1 &',
+  "exec 3<&-",
+  'exec "$@" </dev/null',
+].join("\n");
+
+export function guarded(command: readonly string[]): string[] {
+  // The GPU engine is a Mac's; Windows runs only the tests' fake, with nothing to guard.
+  if (process.platform === "win32") return [...command];
+  return ["/bin/sh", "-c", GUARD, "akou-guard", ...command];
+}
+
+/** The one child: started, asked for a first decode, and stopped. */
+export class NemoSpeechServer {
+  private proc: ReturnType<typeof Bun.spawn> | null = null;
+  private port = 0;
+  private stderr: string[] = [];
+  /** A key for this run only: another program on the machine, or a web page, cannot use the port. */
+  private readonly key = randomBytes(24).toString("hex");
+  private stopped = false;
+  /** Set once `start` resolved: an exit before that is `start`'s own error. */
+  private started = false;
+
+  constructor(
+    private readonly spec: LiveGpuSpec,
+    private readonly tierMs: number,
+    private readonly hooks: LiveGpuHooks,
+    /** The child ended without being asked to. */
+    private readonly onExit: (why: string) => void,
+  ) {}
+
+  /** Starts the child and resolves once it has decoded a first silence. Throws with why not. */
+  async start(): Promise<void> {
+    const startMs = this.spec.startMs ?? START_MS;
+    const began = performance.now();
+    const left = () => startMs - (performance.now() - began);
+    const program = this.spec.command ?? [this.unpack()];
+    if (!existsSync(this.spec.model)) throw new Error(missing());
+    this.port = await freePort();
+    if (this.stopped) throw new Error("stopped while it was starting");
+    const proc = Bun.spawn(
+      guarded([...program, ...serveArgs(this.spec.model, this.port, this.tierMs)]),
+      {
+        stdin: "pipe",
+        stdout: "ignore",
+        stderr: "pipe",
+        cwd: this.spec.build?.dir ?? tmpdir(),
+        // Its settings also come from NEMO_SPEECH_ variables: it gets none of the user's.
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          HOME: process.env.HOME ?? "",
+          TMPDIR: process.env.TMPDIR ?? "",
+          ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+          NEMO_SPEECH_HTTP_API_KEY: this.key,
+        },
+      },
+    );
+    this.proc = proc;
+    const drained = this.drain(proc.stderr as ReadableStream<Uint8Array>);
+    void proc.exited.then(async () => {
+      // Lets the guard's loop end too.
+      void (proc.stdin as { end(): unknown }).end();
+      // clock: a bound on reading what the dead child last wrote.
+      await Promise.race([drained, Bun.sleep(200)]);
+      if (this.started && !this.stopped) this.onExit(this.exitText());
+    });
+    const exited = proc.exited.then(() => true);
+    const died = async () => {
+      // clock: a bound on reading what the dead child last wrote.
+      await Promise.race([drained, Bun.sleep(200)]);
+      return new Error(this.exitText());
+    };
+    for (;;) {
+      if (this.stopped) throw new Error("stopped while it was starting");
+      if (left() <= 0) throw new Error(`it was not ready within ${startMs / 1000} s`);
+      try {
+        const r = await fetch(`http://127.0.0.1:${this.port}/health`, {
+          headers: { Authorization: `Bearer ${this.key}` },
+          signal: AbortSignal.timeout(2000),
+        });
+        if (r.ok) break;
+      } catch {
+        // Not listening yet.
+      }
+      // clock: the health check's poll while the model loads, bounded by `startMs`.
+      if (await Promise.race([exited, Bun.sleep(50).then(() => false)])) throw await died();
+    }
+    const loaded = performance.now() - began;
+    try {
+      await this.firstDecode(left());
+    } catch (err) {
+      // clock: a child that died says why a moment after its socket closed.
+      if (await Promise.race([exited, Bun.sleep(EXIT_GRACE_MS).then(() => false)]))
+        throw await died();
+      throw err;
+    }
+    this.started = true;
+    this.hooks.log(
+      "info",
+      `the GPU engine is ready: loaded in ${Math.round(loaded)} ms, first decode ${Math.round(performance.now() - began - loaded)} ms`,
+    );
+  }
+
+  /** A stream's socket, not open yet. */
+  open(): WebSocket {
+    const ws = new WebSocket(`ws://127.0.0.1:${this.port}/v1/audio/transcriptions/realtime`, {
+      headers: { Authorization: `Bearer ${this.key}` },
+    } as unknown as string[]);
+    ws.binaryType = "arraybuffer";
+    return ws;
+  }
+
+  /** Ends the child at once: it holds nothing that needs saving. */
+  stop(): void {
+    this.stopped = true;
+    this.proc?.kill("SIGKILL");
+  }
+
+  private unpack(): string {
+    const b = this.spec.build;
+    if (!b) throw new Error("there is no NeMo-Speech.cpp to run");
+    if (!b.archives.every((a) => existsSync(a))) throw new Error(missing());
+    return extractBuild(b.dir, b.archives, b.platform, NEMO_SPEECH_NAME);
+  }
+
+  /** Two seconds of silence through a stream: the first decode compiles the GPU's shaders. */
+  private firstDecode(ms: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const ws = this.open();
+      const end = (err?: Error) => {
+        clearTimeout(timer);
+        ws.onclose = null;
+        ws.close();
+        if (err) reject(err);
+        else resolve();
+      };
+      // clock: a bound on a real decode.
+      const timer = setTimeout(
+        () => end(new Error("its first decode did not finish in time")),
+        Math.max(1, ms),
+      );
+      ws.onopen = () => {
+        ws.send(new Int16Array(2 * ASR_RATE));
+        ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+      };
+      ws.onmessage = (e) => {
+        const m = parse(e.data);
+        if (m?.type === "input_audio_buffer.committed") end();
+        else if (m?.type === "error") end(new Error(`its first decode failed: ${errorText(m)}`));
+      };
+      ws.onclose = () => end(new Error("it closed the stream of its first decode"));
+    });
+  }
+
+  private exitText(): string {
+    const p = this.proc;
+    const tail = this.stderr.slice(-3).join(" | ");
+    return `it exited with ${p?.signalCode ?? p?.exitCode}${tail ? `: ${tail}` : ""}`;
+  }
+
+  private async drain(stream: ReadableStream<Uint8Array>): Promise<void> {
+    const dec = new TextDecoder();
+    let rest = "";
+    try {
+      for await (const chunk of stream) {
+        const lines = (rest + dec.decode(chunk, { stream: true })).split("\n");
+        rest = (lines.pop() ?? "").slice(-1000);
+        for (const l of lines) if (l.trim()) this.stderr.push(l.trim().slice(0, 300));
+        this.stderr = this.stderr.slice(-20);
+      }
+    } catch {
+      // The child went away.
+    }
+  }
+}
+
+function missing(): string {
+  return `its files are not downloaded: run \`akou models pull ${NEMO_SPEECH_BUILD}\` and \`akou models pull ${NEMOTRON_GGUF}\``;
+}
+
+interface ServerEvent {
+  type?: string;
+  delta?: string;
+  transcript?: string;
+  audio_processed?: number;
+  error?: { message?: string };
+}
+
+function parse(data: unknown): ServerEvent | null {
+  if (typeof data !== "string") return null;
+  try {
+    return JSON.parse(data) as ServerEvent;
+  } catch {
+    return null;
+  }
+}
+
+function errorText(m: ServerEvent): string {
+  return String(m.error?.message ?? "no reason given").slice(0, 200);
+}
+
+/** A 16 kHz float buffer as the 16-bit samples the server takes. */
+export function pcm16(x: Float32Array): Int16Array<ArrayBuffer> {
+  const out = new Int16Array(x.length);
+  for (let i = 0; i < x.length; i++) {
+    const v = Math.max(-1, Math.min(1, x[i] as number));
+    out[i] = Math.round(v * 32767);
+  }
+  return out;
+}
+
+/**
+ * The part of a transcript not sent before. The server sends what each decode appended; when a
+ * decode changed something earlier (a late full stop), it sends the whole transcript instead. A
+ * word shown is never taken back, so of a whole transcript only the words past the known ones count.
+ */
+export function appended(known: string, delta: string): string {
+  if (known === "" || delta === "" || /^\s/.test(delta)) return delta;
+  const probe = known.slice(0, 8);
+  if (!delta.startsWith(probe)) return delta;
+  return beyond(known, delta);
+}
+
+/** What a whole transcript has beyond the text already taken from it. */
+function beyond(known: string, whole: string): string {
+  if (whole.startsWith(known)) return whole.slice(known.length);
+  const had = known.split(/\s+/).filter((w) => w !== "").length;
+  const words = whole.split(/\s+/).filter((w) => w !== "");
+  return words
+    .slice(had)
+    .map((w) => ` ${w}`)
+    .join("");
+}
+
+/**
+ * Text decoded over `(from, to]` seconds as tokens, one per word, spread evenly over that time: the
+ * server gives a word's own time only when the stream ends. The span is one chunk, so a time is off
+ * by less than the chunk.
+ */
+export function spread(text: string, from: number, to: number): LiveToken[] {
+  const parts = text.match(/\s*\S+/g) ?? [];
+  const step = (to - from) / Math.max(1, parts.length);
+  return parts.map((p, i) => ({ text: p, t: from + step * (i + 0.5), conf: 1 }));
+}
+
+interface Word {
+  tokens: LiveToken[];
+  t: number;
+  key: string;
+}
+
+/** Tokens as words: a leading space starts one. */
+function words(tokens: readonly LiveToken[]): Word[] {
+  const out: Word[] = [];
+  for (const t of tokens) {
+    const last = out.at(-1);
+    if (last && !/^\s/.test(t.text)) last.tokens.push(t);
+    else out.push({ tokens: [t], t: t.t, key: "" });
+  }
+  for (const w of out) {
+    w.key = w.tokens
+      .map((t) => t.text)
+      .join("")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "");
+  }
+  return out;
+}
+
+/**
+ * The tokens of a second decode that come after the words already closed. `closed` are the tokens
+ * before `from`; the second decode started earlier, for context, so it holds some of them again. The
+ * two engines time a word differently, so the last closed word is found by its text near its time,
+ * with the word before it deciding between two equal ones; without a match the time decides.
+ */
+export function afterClosed(
+  closed: readonly LiveToken[],
+  again: readonly LiveToken[],
+  from: number,
+): LiveToken[] {
+  const had = words(closed).filter((w) => w.key !== "");
+  const got = words(again);
+  const last = had.at(-1);
+  if (!last) return got.flatMap((w) => w.tokens);
+  const before = had.at(-2);
+  let best = -1;
+  let score = Number.POSITIVE_INFINITY;
+  got.forEach((w, i) => {
+    const off = Math.abs(w.t - last.t);
+    if (w.key !== last.key || off > SAME_WORD_SECONDS) return;
+    const s = off + (before && got[i - 1]?.key !== before.key ? SAME_WORD_SECONDS : 0);
+    if (s <= score) {
+      score = s;
+      best = i;
+    }
+  });
+  if (best >= 0) return got.slice(best + 1).flatMap((w) => w.tokens);
+  return got.filter((w) => w.t >= from).flatMap((w) => w.tokens);
+}
+
+/** One stream on the child's model, and on the CPU engine once the child is lost. */
+class GpuStream implements LiveStream {
+  private ws: WebSocket | null = null;
+  /** Sent once the socket opens. */
+  private queue: (() => void)[] | null = [];
+  /** Tokens that came back and were not returned yet. */
+  private ready: LiveToken[] = [];
+  /** Tokens returned, as far back as a recovery can need them. */
+  private returned: LiveToken[] = [];
+  /** Samples pushed, and those the child has answered for. */
+  private pushed = 0;
+  private answered = 0;
+  /** Samples pushed at the last commit: the child's timeline starts again there. */
+  private base = 0;
+  /** The child's transcript since then, as returned. */
+  private known = "";
+  /** Where the last answer's words ended, seconds. */
+  private heardTo = 0;
+  /** Answers still to come, in order: how much audio each covers and when it is late. */
+  private readonly waiting: { samples: number; due: number }[] = [];
+  private lateTicks = 0;
+  private lastSent = performance.now();
+  private commits: (() => void)[] = [];
+  /** The audio a recovery may decode again, and where on the stream it starts. */
+  private kept: Float32Array[] = [];
+  private keptFrom = 0;
+  private lost = false;
+  private cpu: { stream: LiveStream; at: number } | null = null;
+  private readonly timer: ReturnType<typeof setInterval>;
+
+  constructor(
+    private readonly engine: GpuLiveEngine,
+    server: NemoSpeechServer | null,
+    private readonly lang: string,
+    private readonly tierMs: number,
+    private readonly behindMs: number,
+  ) {
+    // clock: a real process answers in real time.
+    this.timer = setInterval(() => this.check(), CHECK_MS);
+    if (server) this.connect(server);
+    else this.lose();
+  }
+
+  private connect(server: NemoSpeechServer): void {
+    const ws = server.open();
+    this.ws = ws;
+    ws.onopen = () => {
+      const q = this.queue ?? [];
+      this.queue = null;
+      for (const send of q) send();
+    };
+    ws.onmessage = (e) => this.message(e.data);
+    ws.addEventListener("pong" as "message", () => this.answer());
+    // A child that died says why a moment later, which is the better reason to log.
+    ws.onclose = () => {
+      // clock: a bound on a real process's exit.
+      setTimeout(() => {
+        if (!this.lost) this.engine.fail("it closed a stream");
+      }, EXIT_GRACE_MS);
+    };
+    this.send(() =>
+      ws.send(
+        JSON.stringify({
+          type: "session.update",
+          session: { sample_rate: ASR_RATE, language: this.lang, verbatim: true },
+        }),
+      ),
+    );
+  }
+
+  private send(f: () => void): void {
+    if (this.queue) this.queue.push(f);
+    else f();
+  }
+
+  /** Asks the child to answer once it has done everything sent so far: pings are read in order. */
+  private mark(samples: number): void {
+    const ws = this.ws as unknown as { ping(): void };
+    const now = performance.now();
+    const free = Math.max(this.waiting.at(-1)?.due ?? 0, now);
+    this.waiting.push({ samples, due: free + (samples / ASR_RATE / BURST_SPEED) * 1000 });
+    this.lastSent = now;
+    this.send(() => ws.ping());
+  }
+
+  private answer(): void {
+    const w = this.waiting.shift();
+    if (w) this.answered += w.samples;
+  }
+
+  private check(): void {
+    if (this.lost) return;
+    const now = performance.now();
+    const head = this.waiting[0];
+    if (!head) {
+      this.lateTicks = 0;
+      if (now - this.lastSent >= IDLE_PING_MS) this.mark(0);
+      return;
+    }
+    // Two checks in a row: after this thread was busy itself, the first one may run before the
+    // answers that waited meanwhile are read.
+    this.lateTicks = now - head.due > this.behindMs ? this.lateTicks + 1 : 0;
+    if (this.lateTicks >= 2)
+      this.engine.fail(`it fell more than ${this.behindMs / 1000} s behind the audio`);
+  }
+
+  private message(data: unknown): void {
+    if (this.lost) return;
+    const m = parse(data);
+    if (!m) return;
+    if (m.type === "error") {
+      this.engine.fail(`it refused a stream: ${errorText(m)}`);
+    } else if (m.type === "input_audio_buffer.committed") {
+      this.commits.shift()?.();
+    } else if (m.type?.endsWith(".delta")) {
+      this.take(appended(this.known, m.delta ?? ""), m.audio_processed);
+    } else if (m.type?.endsWith(".completed")) {
+      this.take(beyond(this.known, m.transcript ?? ""), m.audio_processed);
+      this.known = "";
+    }
+  }
+
+  private take(text: string, processed: number | undefined): void {
+    const base = this.base / ASR_RATE;
+    const to = Math.max(this.heardTo, base + (processed ?? 0));
+    const from = Math.min(to, Math.max(this.heardTo, to - this.tierMs / 1000));
+    this.heardTo = to;
+    if (text.trim() === "") return;
+    // The transcript's first word has no space before it, and it starts a word all the same.
+    const fresh = this.known === "" && !/^\s/.test(text);
+    this.known += text;
+    this.ready.push(...spread(fresh ? ` ${text}` : text, from, to));
+  }
+
+  push(samples: Float32Array): LiveToken[] {
+    if (this.cpu) return this.fromCpu(this.cpu.stream.push(samples));
+    this.pushed += samples.length;
+    this.kept.push(samples.slice());
+    if (!this.lost) {
+      const ws = this.ws as WebSocket;
+      // At most one chunk at a time, so each answer's words belong to one chunk of audio.
+      const step = Math.round((this.tierMs / 1000) * ASR_RATE);
+      for (let at = 0; at < samples.length; at += step) {
+        const part = pcm16(samples.subarray(at, at + step));
+        this.send(() => ws.send(part));
+        this.mark(part.length);
+      }
+    }
+    return this.collect();
+  }
+
+  /** Resolves once everything pushed is decoded, or the child is lost. */
+  async drain(): Promise<void> {
+    if (this.lost || this.cpu || this.pushed === this.base) return;
+    const ws = this.ws as WebSocket;
+    const done = new Promise<void>((resolve) => this.commits.push(resolve));
+    this.send(() => ws.send(JSON.stringify({ type: "input_audio_buffer.commit" })));
+    this.mark(0);
+    await done;
+    this.base = this.pushed;
+    this.heardTo = this.pushed / ASR_RATE;
+  }
+
+  flush(): LiveToken[] {
+    return this.cpu ? this.fromCpu(this.cpu.stream.flush()) : this.collect();
+  }
+
+  behind(): number {
+    return this.cpu ? 0 : this.pushed - this.answered;
+  }
+
+  /**
+   * Null while the child runs, and the audio before `from` is let go. Once it is lost: the tokens of
+   * the CPU engine for everything since `from`, in place of all this stream returned since then.
+   */
+  recover(from: number): LiveToken[] | null {
+    if (this.cpu) return null;
+    this.returned = this.returned.filter((t) => t.t >= from - CONTEXT_SECONDS);
+    this.trim(Math.round((from - CONTEXT_SECONDS) * ASR_RATE));
+    if (!this.lost) return null;
+    this.ready = [];
+    const at = this.keptFrom / ASR_RATE;
+    // A stream that lost nothing yet: its first audio goes straight to the CPU engine.
+    const stream = this.engine.cpu(this.lang);
+    this.cpu = { stream, at };
+    const again: LiveToken[] = [];
+    for (const k of this.kept) again.push(...this.fromCpu(stream.push(k)));
+    this.kept = [];
+    const out = afterClosed(
+      this.returned.filter((t) => t.t < from),
+      again,
+      from,
+    );
+    this.returned = [];
+    return out;
+  }
+
+  /** The child is gone: what waits on it goes on, and the next push or flush recovers. */
+  lose(): void {
+    if (this.lost) return;
+    this.lost = true;
+    clearInterval(this.timer);
+    this.drop();
+    for (const done of this.commits.splice(0)) done();
+  }
+
+  close(): void {
+    clearInterval(this.timer);
+    this.lost = true;
+    this.drop();
+    for (const done of this.commits.splice(0)) done();
+    this.kept = [];
+    this.cpu?.stream.close();
+    this.engine.forget(this);
+  }
+
+  private drop(): void {
+    const ws = this.ws;
+    this.ws = null;
+    this.queue = null;
+    if (!ws) return;
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.onopen = null;
+    ws.close();
+  }
+
+  private collect(): LiveToken[] {
+    const out = this.ready;
+    this.ready = [];
+    this.returned.push(...out);
+    return out;
+  }
+
+  private fromCpu(tokens: LiveToken[]): LiveToken[] {
+    const at = this.cpu?.at ?? 0;
+    return at === 0 ? tokens : tokens.map((t) => ({ ...t, t: t.t + at }));
+  }
+
+  private trim(before: number): void {
+    let first = this.kept[0];
+    while (first && this.keptFrom + first.length <= before) {
+      this.keptFrom += first.length;
+      this.kept.shift();
+      first = this.kept[0];
+    }
+  }
+}
+
+/** The GPU engine under the id of the CPU engine it stands in for. */
+export class GpuLiveEngine implements LiveEngine {
+  readonly tierMs: number;
+  readonly languages: readonly string[];
+  private server: NemoSpeechServer | null = null;
+  private starting: Promise<void> | null = null;
+  /** Why the child does not run: it stays on the CPU from there. */
+  private down: string | null = null;
+  private up = false;
+  private readonly streams = new Set<GpuStream>();
+  private cpuTold = false;
+
+  constructor(
+    readonly id: string,
+    private readonly spec: LiveGpuSpec,
+    private readonly own: (id: string) => LiveEngine,
+    private readonly hooks: LiveGpuHooks,
+    /** The child loaded its model. */
+    private readonly onLoad: () => void,
+  ) {
+    const info: LiveEngineInfo = LIVE_ENGINES[id as keyof typeof LIVE_ENGINES];
+    this.tierMs = info.tierMs;
+    this.languages = info.languages;
+  }
+
+  /** Resolves once the child is ready or will not run. Never rejects. */
+  async start(): Promise<void> {
+    if (this.up || this.down !== null) return;
+    this.starting ??= (async () => {
+      const server = new NemoSpeechServer(this.spec, this.tierMs, this.hooks, (why) =>
+        this.fail(why),
+      );
+      this.server = server;
+      try {
+        await server.start();
+        if (this.down !== null) return;
+        this.up = true;
+        this.onLoad();
+      } catch (err) {
+        this.fail(`it did not start: ${(err as Error).message}`);
+      }
+    })();
+    await this.starting;
+  }
+
+  open(lang: string): LiveStream {
+    const s = new GpuStream(
+      this,
+      this.up ? this.server : null,
+      lang,
+      this.tierMs,
+      (this.spec.behindSeconds ?? BEHIND_SECONDS) * 1000,
+    );
+    this.streams.add(s);
+    return s;
+  }
+
+  forget(s: GpuStream): void {
+    this.streams.delete(s);
+  }
+
+  /** The child is of no more use: it is ended and every stream goes on with the CPU engine. */
+  fail(why: string): void {
+    if (this.down !== null) return;
+    this.down = why;
+    this.up = false;
+    this.hooks.log(
+      "warn",
+      `the GPU engine stopped (${why}); live words go on with ${this.id} on the CPU`,
+    );
+    this.server?.stop();
+    for (const s of this.streams) s.lose();
+  }
+
+  /** Lets go of the child, for good: a stream still open goes on with the CPU engine. */
+  stop(): void {
+    this.down ??= "stopped";
+    this.up = false;
+    this.server?.stop();
+    for (const s of this.streams) s.lose();
+  }
+
+  /**
+   * A CPU stream in place of a lost one. Without the CPU engine's files it says so, once, and gives
+   * a stream with no words: the recording goes on and the final pass covers the call.
+   */
+  cpu(lang: string): LiveStream {
+    try {
+      return this.own(this.id).open(lang);
+    } catch (err) {
+      if (!this.cpuTold)
+        this.hooks.log(
+          "error",
+          `there are no more live words: the GPU engine stopped, and the CPU model ${this.id} did not load (${(err as Error).message}). The recording goes on and the final transcript covers it. \`akou models pull ${this.id}\` downloads the CPU model`,
+        );
+      this.cpuTold = true;
+      return { push: () => [], flush: () => [], close: () => {} };
+    }
+  }
+}
+
+/**
+ * Puts the GPU engine in front of a set's streaming engines. An engine it cannot run (the English
+ * Nemotron) stays the set's own, and so does everything else of the set.
+ */
+export function withLiveGpu(models: ModelSet, spec: LiveGpuSpec, hooks: LiveGpuHooks): ModelSet {
+  const own = models.liveEngine?.bind(models);
+  if (!own) return models;
+  const release = models.release?.bind(models);
+  const loads = models.loads as Record<string, number>;
+  let gpu: GpuLiveEngine | null = null;
+  const told = new Set<string>();
+  const engine = (id: string): LiveEngine => {
+    if (gpu?.id === id) return gpu;
+    gpu?.stop();
+    gpu = null;
+    if (!gpuRuns(id)) {
+      if (!told.has(id)) hooks.log("info", `${id} has no GPU version, so it runs on the CPU`);
+      told.add(id);
+      return own(id);
+    }
+    gpu = new GpuLiveEngine(id, spec, own, hooks, () => {
+      loads[NEMOTRON_GGUF] = (loads[NEMOTRON_GGUF] ?? 0) + 1;
+    });
+    return gpu;
+  };
+  models.liveEngine = engine;
+  models.liveReady = async (id) => {
+    if (gpuRuns(id)) await (engine(id) as GpuLiveEngine).start();
+  };
+  models.release = async () => {
+    gpu?.stop();
+    gpu = null;
+    await release?.();
+  };
+  return models;
+}

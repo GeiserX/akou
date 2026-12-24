@@ -177,6 +177,7 @@ import {
   RECOGNIZER,
   WHISPER_LARGE_V3,
 } from "./asr/models.ts";
+import { liveGpuSpec } from "./asr/nemo-speech-catalog.ts";
 import { DIARIZE_HELPER_NAME } from "./asr/nemotron.ts";
 import { QwenEngine } from "./asr/qwen.ts";
 import { availableMemory, StartWarm, type WarmSetting } from "./asr/start-warm.ts";
@@ -1555,7 +1556,8 @@ export class AkouApp implements ApiApp {
       };
       return;
     }
-    const spec: ModelSpec | null = this.o.models !== undefined ? this.o.models : this.sherpaSpec(s);
+    const spec: ModelSpec | null =
+      this.o.models !== undefined ? this.o.models : this.liveSherpaSpec(s);
     if (!spec) {
       this.asrState = { state: "unavailable", reason: "no recognizer configured" };
       return;
@@ -3042,6 +3044,20 @@ export class AkouApp implements ApiApp {
    */
   finalSherpaSpec(): ModelSpec {
     return this.sherpaSpec(this.cfg.settings, this.runningDiarizer(), this.runningDecoding());
+  }
+
+  /**
+   * The real engines of the live Worker: `sherpaSpec`, and the GPU's live engine when it is on. The
+   * final pass never gets that one. Public so a test can read it without real models.
+   */
+  liveSherpaSpec(s: Settings = this.cfg.settings): ModelSpec {
+    const liveGpu = liveGpuSpec({
+      on: s["asr.live.gpu"],
+      platform: hostPlatform(),
+      server: this.runMode === "server",
+      modelsDir: s["asr.modelsDir"],
+    });
+    return { ...this.sherpaSpec(s), ...(liveGpu ? { liveGpu } : {}) };
   }
 
   /** Where the final pass reads a call's audio: the test's choice, or `partsAudio`. */

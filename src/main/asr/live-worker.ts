@@ -86,7 +86,7 @@ import {
 } from "./engine.ts";
 import { DEFAULT_FINAL, timelinePieces } from "./finalize-worker.ts";
 import { isLiveEngine, LIVE_ENGINES, type LiveChoice, streamLanguage } from "./live-engines.ts";
-import { CausalGain, StreamChannel, type StreamLine } from "./live-stream.ts";
+import { CausalGain, LINE_TAIL_SECONDS, StreamChannel, type StreamLine } from "./live-stream.ts";
 import { RECOGNIZER } from "./models.ts";
 import { type NativeFlag, nativeFlag, stopWorker, useNativeFlag } from "./native-guard.ts";
 import { gainFor, prepareSpan } from "./pad.ts";
@@ -351,6 +351,21 @@ interface ChannelState {
   shown: string;
 }
 
+/** A dictation's stream, and where a second decode of it would start. */
+interface Dictation {
+  stream: LiveStream;
+  gain: CausalGain;
+  /** The last word's time and the end of the last pause between two words, seconds. */
+  last: number;
+  from: number;
+}
+
+/** Words of a dictation; with `from`, they take the place of every word since then. */
+interface DictationWords {
+  tokens: LiveToken[];
+  from?: number;
+}
+
 // ---------------------------------------------------------------------------
 // The pipeline, one per Worker (or per test)
 
@@ -379,7 +394,7 @@ export class LivePipeline {
   private streamStarts = 0;
   private dictationVad: Vad | null = null;
   /** Dictations streaming their words (DC-E5 live words), by the host's token. */
-  private readonly dictations = new Map<number, { stream: LiveStream; gain: CausalGain }>();
+  private readonly dictations = new Map<number, Dictation>();
   /** The call's streaming engine, or null for VAD windows re-decoded by the recognizer. */
   private engine: LiveEngine | null = null;
   /** The call has a second pass: each closed utterance goes to the host for review. */
@@ -451,6 +466,7 @@ export class LivePipeline {
       if (st.part === null) continue;
       open = true;
       this.flushPending(st);
+      await this.drained(st);
       this.closeOpen(st);
     }
     if (this.stream || this.pending.length > 0) await this.settleStream();
@@ -461,6 +477,7 @@ export class LivePipeline {
     for (const st of this.chans.values()) this.resetChannel(st, null, 0);
     // The host numbers each call's lists from 1 again.
     this.vocabShown = -1;
+    if (state.live) await this.models.liveReady?.(state.live.engine);
     this.startEngine(state.live);
     this.upgrade = this.engine !== null && state.upgrade === true;
     this.recognizes = this.engine === null || state.recognizer === true;
@@ -771,6 +788,22 @@ export class LivePipeline {
     if (st.ch === "call") this.embedder ??= this.models.embedder();
   }
 
+  /** Waits for the words of an engine in another process, so that `closeOpen` has them all. */
+  private async drained(st: ChannelState): Promise<void> {
+    const wait = st.live?.drain();
+    if (wait) await wait;
+  }
+
+  /**
+   * What to await before `audio` with the same arguments: its channel's words, when the audio does
+   * not continue what came before and so closes the open line. Null for nothing.
+   */
+  beforeAudio(part: number, ch: Channel, start: number): Promise<void> | null {
+    const st = this.chans.get(ch);
+    if (!st?.live || st.part === null || (st.part === part && start <= st.pos)) return null;
+    return st.live.drain();
+  }
+
   /** Closes an open segment at the newest audio (part end, flush, skipped audio). */
   private closeOpen(st: ChannelState): void {
     if (st.live) {
@@ -1002,6 +1035,7 @@ export class LivePipeline {
     for (const st of this.chans.values()) {
       if (st.part !== part) continue;
       this.flushPending(st);
+      await this.drained(st);
       this.closeOpen(st);
       this.resetChannel(st, null, 0);
     }
@@ -1018,6 +1052,7 @@ export class LivePipeline {
     try {
       for (const st of this.chans.values()) {
         this.flushPending(st);
+        await this.drained(st);
         this.closeOpen(st);
         this.resetChannel(st, null, 0);
       }
@@ -1238,7 +1273,12 @@ export class LivePipeline {
           ? streamLanguage(engine.id, languages)
           : "auto";
     this.dictations.get(token)?.stream.close();
-    this.dictations.set(token, { stream: engine.open(lang), gain: new CausalGain() });
+    this.dictations.set(token, {
+      stream: engine.open(lang),
+      gain: new CausalGain(),
+      last: 0,
+      from: 0,
+    });
     return { engine: engine.id, lang };
   }
 
@@ -1257,20 +1297,58 @@ export class LivePipeline {
     if (!this.engine) this.models.liveEngine(want.engine);
   }
 
+  /** What to await before a dictation's stream opens or warms on `want`: its engine's start. */
+  engineReady(want: LiveChoice | null, callActive: boolean): Promise<void> | null {
+    if (!want || (callActive && this.engine)) return null;
+    return this.models.liveReady?.(want.engine) ?? null;
+  }
+
   /** A dictation's audio: the words its stream decoded since the last push. */
-  dictationAudio(token: number, samples: Float32Array): LiveToken[] {
+  dictationAudio(token: number, samples: Float32Array): DictationWords {
     const d = this.dictations.get(token);
-    return d ? d.stream.push(d.gain.apply(samples)) : [];
+    if (!d) return { tokens: [] };
+    const again = this.dictationAgain(d);
+    return this.dictationWords(d, d.stream.push(d.gain.apply(samples)), again);
+  }
+
+  /** What to await before `closeDictation` with `flush`: the stream's last words. */
+  dictationDrain(token: number): Promise<void> | null {
+    return this.dictations.get(token)?.stream.drain?.() ?? null;
   }
 
   /** Ends a dictation's stream: with `flush`, the words its last audio still held. */
-  closeDictation(token: number, flush: boolean): LiveToken[] {
+  closeDictation(token: number, flush: boolean): DictationWords {
     const d = this.dictations.get(token);
-    if (!d) return [];
+    if (!d) return { tokens: [] };
     this.dictations.delete(token);
-    const tail = flush ? d.stream.flush() : [];
+    let out: DictationWords = { tokens: [] };
+    if (flush) {
+      const again = this.dictationAgain(d);
+      out = this.dictationWords(d, d.stream.flush(), again);
+    }
     d.stream.close();
-    return tail;
+    return out;
+  }
+
+  /** The words another engine gives since the dictation's last pause, when its engine was lost. */
+  private dictationAgain(d: Dictation): DictationWords | null {
+    const tokens = d.stream.recover?.(d.from);
+    return tokens ? { tokens, from: d.from } : null;
+  }
+
+  private dictationWords(
+    d: Dictation,
+    tokens: LiveToken[],
+    again: DictationWords | null,
+  ): DictationWords {
+    if (again) d.last = d.from;
+    const all = again ? [...again.tokens, ...tokens] : tokens;
+    for (const t of all) {
+      // A pause between two words is where a second decode can start with no word cut.
+      if (t.t - d.last >= this.o.segmentPause) d.from = Math.min(t.t, d.last + LINE_TAIL_SECONDS);
+      d.last = Math.max(d.last, t.t);
+    }
+    return again ? { tokens: all, from: again.from } : { tokens: all };
   }
 
   stop(): void {
@@ -1401,7 +1479,7 @@ export type FromWorker =
   | { type: "dstream"; token: number; choice: LiveChoice; ms: number }
   | { type: "dstream.failed"; token: number; error: string }
   /** Words a dictation's stream decoded; `done` after its close, with the last of them. */
-  | { type: "dstream-words"; token: number; tokens: LiveToken[]; done: boolean }
+  | ({ type: "dstream-words"; token: number; done: boolean } & DictationWords)
   /** A dictation stream's audio push was decoded: `samples` of it. */
   | { type: "dstream-ack"; token: number; samples: number }
   /** A dictation's models are loaded, or `error` says why not. */
@@ -1444,6 +1522,12 @@ export class WorkerSide {
     try {
       if (m.type === "init") {
         this.models = await loadModelSet(m.models);
+        if (m.models.liveGpu) {
+          const { withLiveGpu } = await import("./nemo-speech.ts");
+          this.models = withLiveGpu(this.models, m.models.liveGpu, {
+            log: (level, msg) => this.out({ type: "log", level, msg: `live: ${msg}` }),
+          });
+        }
         this.pipeline = new LivePipeline(this.models, m.live, (o) => this.out(o));
         this.reply({ type: "ready", loads: { ...this.models.loads } });
         return;
@@ -1469,6 +1553,8 @@ export class WorkerSide {
           break;
         case "dstream-open": {
           const t = performance.now();
+          const ready = p.engineReady(m.choice, m.callActive);
+          if (ready) await ready;
           const choice = p.openDictation(m.token, m.choice, m.languages, m.callActive);
           this.reply({
             type: "dstream",
@@ -1480,25 +1566,31 @@ export class WorkerSide {
           break;
         }
         case "dstream-audio": {
-          const tokens = p.dictationAudio(m.token, m.samples);
-          if (tokens.length > 0)
-            this.reply({ type: "dstream-words", token: m.token, tokens, done: false });
+          const words = p.dictationAudio(m.token, m.samples);
+          if (words.tokens.length > 0 || words.from !== undefined)
+            this.reply({ type: "dstream-words", token: m.token, ...words, done: false });
           this.reply({ type: "dstream-ack", token: m.token, samples: m.samples.length });
           break;
         }
-        case "dwarm":
+        case "dwarm": {
+          const ready = p.engineReady(m.choice, m.callActive);
+          if (ready) await ready;
           p.warmDictation(m.choice, m.callActive, m.recognizer);
           this.reply({ type: "loads", loads: { ...(this.models?.loads ?? {}) } });
           this.reply({ type: "dwarmed", token: m.token });
           break;
-        case "dstream-close":
+        }
+        case "dstream-close": {
+          const last = m.flush ? p.dictationDrain(m.token) : null;
+          if (last) await last;
           this.reply({
             type: "dstream-words",
             token: m.token,
-            tokens: p.closeDictation(m.token, m.flush),
+            ...p.closeDictation(m.token, m.flush),
             done: true,
           });
           break;
+        }
         case "call":
           // The previous call's closing lines are tagged with its own id.
           await p.beginCall(m);
@@ -1507,9 +1599,12 @@ export class WorkerSide {
         case "decode-list":
           p.setDecodeList(m.list, m.version);
           break;
-        case "audio":
+        case "audio": {
+          const words = p.beforeAudio(m.part, m.ch, m.start);
+          if (words) await words;
           p.audio(m.part, m.ch, m.start, m.samples, m.live);
           break;
+        }
         case "end-part":
           await p.endPart(m.part);
           break;
@@ -1758,7 +1853,7 @@ export interface DictationStream {
 }
 
 interface HostDictationStream {
-  onWords(tokens: LiveToken[]): void;
+  onWords(tokens: LiveToken[], from?: number): void;
   opened: { resolve(c: LiveChoice & { ms: number }): void; reject(e: Error): void };
   lost(e: Error): void;
   done: { resolve(): void; reject(e: Error): void } | null;
@@ -2141,7 +2236,7 @@ export class LiveAsr {
   openDictation(
     choice: LiveChoice,
     languages: readonly string[],
-    onWords: (tokens: LiveToken[]) => void,
+    onWords: (tokens: LiveToken[], from?: number) => void,
   ): DictationStream {
     this.touch();
     const token = ++this.decodeToken;
@@ -2673,7 +2768,7 @@ export class LiveAsr {
       case "dstream-words": {
         const d = this.dstreams.get(m.token);
         if (!d || d.cancelled) return;
-        if (m.tokens.length > 0) d.onWords(m.tokens);
+        if (m.tokens.length > 0 || m.from !== undefined) d.onWords(m.tokens, m.from);
         if (m.done) {
           this.dstreams.delete(m.token);
           d.done?.resolve();

@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { INSTANCE_ID } from "../src/core/log/writer.ts";
-import { type ModelSpecEntry, NEMOTRON } from "../src/main/asr/models.ts";
+import { hostPlatform, type ModelSpecEntry, NEMOTRON } from "../src/main/asr/models.ts";
 import { AlreadyRunningError, APP_LOCK, startApp } from "../src/main/index.ts";
 import { type AppRig, appRig, FAKE_HELPER, FAKE_MODELS, writeSettings } from "./api-helpers.ts";
 import { until } from "./capture-helpers.ts";
@@ -395,9 +395,18 @@ describe("asr.parakeet.decoding changed while the app runs", () => {
       expect(decoding(rig.app)).toBe("greedy");
       await rig.close();
       // Positive control: the next start runs what the setting says, and the spec carries it.
-      const next = await appRig({ home: home.dir, settings: { "asr.parakeet.decoding": "beam" } });
+      const next = await appRig({
+        home: home.dir,
+        settings: { "asr.parakeet.decoding": "beam", "asr.live.gpu": true },
+      });
       expect((await next.api("GET", "/status")).body.asr.decoding).toBe("beam");
       expect(decoding(next.app)).toBe("beam");
+      // The GPU's live engine: off unless switched on, a Mac's only, and never the final pass's.
+      expect(rig.app.liveSherpaSpec().liveGpu).toBeUndefined();
+      expect(next.app.liveSherpaSpec().liveGpu !== undefined).toBe(
+        hostPlatform() === "darwin-arm64",
+      );
+      expect(next.app.finalSherpaSpec().liveGpu).toBeUndefined();
       await next.close();
       home.cleanup();
     },

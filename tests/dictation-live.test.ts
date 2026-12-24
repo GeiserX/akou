@@ -360,8 +360,8 @@ describe("DC-E7: the live Worker shares its streaming model", () => {
     const p = new LivePipeline(models, {}, () => {});
     const got = p.openDictation(1, { engine: "nemotron-en-560", lang: "en" }, ["en"], false);
     expect(got.engine).toBe("nemotron-en-560");
-    const said = p.dictationAudio(1, speak(["hello"]));
-    const tail = p.closeDictation(1, true);
+    const said = p.dictationAudio(1, speak(["hello"])).tokens;
+    const tail = p.closeDictation(1, true).tokens;
     expect([...said, ...tail].map((t) => t.text.trim())).toEqual(["hello"]);
     // A call on the many-language model: the dictation streams on it, and nothing else loads.
     await p.beginCall({ ...noSpeakers, live: { engine: "nemotron-3.5-560", lang: "auto" } });

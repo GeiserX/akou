@@ -20,8 +20,10 @@
  * hardened runtime's library validation.
  */
 
+import { join } from "node:path";
 import { MODEL_TEXT } from "./model-text.ts";
 import type { CatalogEntry } from "./models.ts";
+import type { LiveGpuSpec } from "./nemo-speech.ts";
 
 /** The NeMo-Speech.cpp release the program comes from. */
 export const NEMO_SPEECH_RELEASE = "v0.4.0";
@@ -87,3 +89,26 @@ export const nemoSpeechCatalog = (languages: readonly string[]): readonly Catalo
     ],
   },
 ];
+
+/**
+ * What the live Worker needs for the GPU engine (`asr.live.gpu`), or undefined where it does not
+ * run: switched off, server mode, or a machine that is no Apple silicon Mac.
+ */
+export function liveGpuSpec(o: {
+  on: boolean;
+  platform: string;
+  server: boolean;
+  modelsDir: string;
+}): LiveGpuSpec | undefined {
+  if (!o.on || o.server || o.platform !== NEMO_SPEECH_PLATFORM) return undefined;
+  const dir = join(o.modelsDir, NEMO_SPEECH_BUILD);
+  const build = nemoSpeechCatalog([]).find((m) => m.id === NEMO_SPEECH_BUILD);
+  return {
+    model: join(o.modelsDir, NEMOTRON_GGUF, NEMOTRON_GGUF_FILE),
+    build: {
+      dir,
+      archives: (build?.files ?? []).map((f) => join(dir, f.name)),
+      platform: o.platform,
+    },
+  };
+}

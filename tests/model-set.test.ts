@@ -21,6 +21,9 @@ import { createModels } from "./fixtures/asr-fake.ts";
 
 const BUILD = "llama-server-b11200-darwin-arm64-metal";
 const ROOMY = { gpu: true, memoryGb: 24 };
+
+import { NEMO_SPEECH_BUILD, NEMOTRON_GGUF } from "../src/main/asr/nemo-speech-catalog.ts";
+
 const SETTINGS: ModelSetSettings = {
   "asr.live": "auto",
   "asr.live.engine": "auto",
@@ -128,6 +131,10 @@ describe("the chosen setups' models: Parakeet only when a setup uses it", () => 
       [{ "asr.review.model": "parakeet" }, ["nemotron-3.5-560", QWEN_ASR, BUILD, RECOGNIZER]],
       [{ "dictation.engine": "fast" }, ["nemotron-3.5-560", QWEN_ASR, BUILD, RECOGNIZER]],
       [{ "dictation.final": "parakeet" }, ["nemotron-3.5-560", QWEN_ASR, BUILD, RECOGNIZER]],
+      [
+        { "asr.live.gpu": true },
+        ["nemotron-3.5-560", QWEN_ASR, BUILD, NEMO_SPEECH_BUILD, NEMOTRON_GGUF],
+      ],
     ];
     for (const [settings, want] of kept) {
       expect({ settings, got: keptModels(ctx(OWNER, { settings })) }).toEqual({
