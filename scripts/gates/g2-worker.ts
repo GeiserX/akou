@@ -22,7 +22,8 @@
  *    Bun, when it is gone within 5 s of a hard kill of the app that finds it in the middle of a
  *    decode, and, on macOS, when the engine is no application of its own (no Dock icon) and macOS
  *    asked for no permission. `childControl`, the positive control, is the same run with a silent
- *    clip and an engine that does not watch for the app's end: both checks must fail it.
+ *    clip and an engine nothing ends with the app (no watch, and outside the app's job object on
+ *    Windows): both checks must fail it.
  *    Needs a desktop session: on Linux, run the gate under `xvfb-run`.
  *
  * Prints one JSON object with every run and the verdict; exits 1 unless the gate passes.
@@ -89,7 +90,8 @@ function childProblems(r: ChildRun, bun: string): string[] {
     ["app", r.app.execPath],
     ["engine", r.engine.execPath],
   ] as const) {
-    if (realpathSync(path) !== realpathSync(bun)) {
+    // `native`, since a Windows runner's temporary folder has a short name (`RUNNER~1`) too.
+    if (realpathSync.native(path) !== realpathSync.native(bun)) {
       problems.push(`the ${who} ran on ${path}, not on the packaged app's Bun`);
     }
   }
