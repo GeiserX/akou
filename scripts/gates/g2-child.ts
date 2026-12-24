@@ -101,7 +101,9 @@ function host(plan: ChildPlan): void {
       stdout: "ignore",
       stderr: "inherit",
       // Its own group on macOS and Linux, so a kill of the group takes what the engine started.
-      detached: process.platform !== "win32",
+      // On Windows a child that is not detached is in a job object that ends with the app, watch or
+      // no watch, so the control leaves it.
+      detached: process.platform !== "win32" || plan.broken,
       windowsHide: true,
       ipc(m: FromEngine, child) {
         write(m);
