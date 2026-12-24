@@ -281,7 +281,8 @@ if (!dir)
 
 // The download guard is off only here: `env` replaces the process environment, which has CI set.
 const allow = { env: {} };
-await downloadModels(dir, [RECOGNIZER], allow);
+// akou's own jobs cut the clip at its silences.
+await downloadModels(dir, [RECOGNIZER, "silero-vad"], allow);
 const wav = await downloadClip(dir);
 
 const work = mkdtempSync(join(tmpdir(), "akou-g2-"));
