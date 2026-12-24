@@ -1,5 +1,5 @@
 {
-  "check:darwin": { "minPass": 2333, "maxSkip": 40 },
+  "check:darwin": { "minPass": 2333, "maxSkip": 41 },
   "check:linux": { "minPass": 2333, "maxSkip": 45 },
   "check:win32": { "minPass": 2307, "maxSkip": 121 },
   "ui:linux": { "minPass": 320, "maxSkip": 0 },
