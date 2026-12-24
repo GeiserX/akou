@@ -78,9 +78,13 @@ if (mode === "hold") {
   const folders = () =>
     lines().filter((l) => l.startsWith("engine ") && existsSync(l.split(" ").slice(4).join(" ")))
       .length;
-  for (let i = 0; i < 100 && running.length + folders() > 0; i++) await Bun.sleep(50);
-  clearInterval(watch);
+  // Read before it is asked: the last engine, killed just now, may not have been seen yet.
   look();
+  for (let i = 0; i < 100 && running.length + folders() > 0; i++) {
+    await Bun.sleep(50);
+    look();
+  }
+  clearInterval(watch);
   const left = running.length;
   for (const pid of running) process.kill(Number(pid), "SIGKILL");
   const kept = folders();

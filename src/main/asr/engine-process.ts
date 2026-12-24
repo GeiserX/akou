@@ -287,7 +287,8 @@ export function unpackDirs(spec: ModelSpec): string[] {
 
 /**
  * Waits for the end of stdin, then removes the engine's temporary folder and kills its process group
- * (on Windows the engine, which takes its helpers with it). Plain JavaScript in a string: the packaged app ships no file for it.
+ * (on Windows the engine, which takes its helpers with it). Plain JavaScript in a string: the
+ * packaged app ships no file for it.
  */
 const WATCH = `
 import { readSync, rmSync } from "node:fs";
