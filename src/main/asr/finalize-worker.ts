@@ -77,6 +77,7 @@ import {
   type EngineHost,
   engineHost,
   isEngineChild,
+  letMessagesLeave,
   serveEngineChild,
   unpackDirs,
 } from "./engine-process.ts";
@@ -862,6 +863,7 @@ export async function runFinalPass(
             );
             alignMs += r.alignMs ?? 0;
             progress(piece.to);
+            await letMessagesLeave();
             const l = lineOf(p, ch, piece, r, clock, spans);
             if (l) lines.push(l);
           }
@@ -1222,6 +1224,7 @@ export async function runEngines(
         // The word-time aligner's share is not the engine's speed (SV-U6).
         run.decode_s += (performance.now() - t - (h.alignMs ?? 0)) / 1000;
         o.onUnit?.(u, turn, n);
+        await letMessagesLeave();
         // Fusion aligns words; a single engine's result keeps exactly what the engine gave.
         if (n > 1) h = withWords(h);
         const said = heard[u];

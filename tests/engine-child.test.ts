@@ -179,6 +179,20 @@ describe("the switch between a Worker and a process", () => {
 });
 
 describe("a file job in a process of its own", () => {
+  test("tells its progress while it decodes, not at the end", async () => {
+    const samples = concat(clip(), silence(3), clip(), silence(3), clip());
+    let first = Number.NaN;
+    const job = worker(spec({ slowMs: 1200 }), "child").run({
+      ...input(samples),
+      progress: (p) => {
+        if (p.done_s > 0 && Number.isNaN(first)) first = performance.now();
+      },
+    });
+    expect(text(await job)).toBe("deploy today deploy today deploy today");
+    // Two more pieces are decoded after the first figure.
+    expect(performance.now() - first).toBeGreaterThan(2000);
+  });
+
   test("gives the Worker's result, on audio longer than one piece, and keeps the engine", async () => {
     // Words in the first and in the last piece, so a piece lost or out of place changes the text.
     const long = () =>

@@ -245,8 +245,20 @@ export function isEngineChild(main: boolean): boolean {
   return main && process.argv[2] === ENGINE_CHILD;
 }
 
+let queues = false;
+
+/**
+ * Called after each decoded piece. On Windows a message to the app waits for the engine's event loop,
+ * and a pass that decodes piece after piece never lets it turn: the progress would all come at the
+ * end. So the loop turns once here. Anywhere else messages leave at once, and this does nothing.
+ */
+export function letMessagesLeave(): Promise<void> | undefined {
+  return queues ? Bun.sleep(0) : undefined;
+}
+
 /** Serves the host's messages to `handle`; the function it returns answers them. */
 export function serveEngineChild(handle: (m: unknown) => void): (m: unknown) => void {
+  queues = WIN;
   const url = URL.createObjectURL(new Blob([WATCH], { type: "application/javascript" }));
   new Worker(url, { workerData: { tmp: process.argv[3] } } as WorkerOptions);
   const reply = (m: FromChild) => process.send?.(m);
