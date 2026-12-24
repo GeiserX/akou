@@ -306,14 +306,15 @@ describe("hooks (DESIGN 8.2)", () => {
   );
 
   test("a hook that ended just before its timeout, its output still held open, gets no taskkill", async () => {
-    const nap = `${quoted(BUN)} ${quoted(join(scripts, "nap.ts"))} 5000`;
+    const nap = `${quoted(BUN)} ${quoted(join(scripts, "nap.ts"))} 2000`;
     const watch = watchTaskkill();
     try {
       const run = await runHook({
         hook: {
           stage: "call.ended",
           // The program stays behind with the output; the shell ends at once. A run waits one
-          // second for the output after that, so the timeout must fall inside that second.
+          // second for the output after that, so the timeout must fall inside that second. The
+          // program ends before the test does: Windows does not remove the folder it runs in.
           command:
             process.platform === "win32" ? `start "" /b ${nap} & echo done` : `${nap} & echo done`,
           timeoutSec: 0.9,
