@@ -72,7 +72,7 @@ export const MODEL_TEXT: Readonly<Record<string, ModelText>> = {
   "nemotron-3.5-gguf": {
     name: "Nemotron 3.5 for the GPU",
     lines: {
-      live: "For a GPU engine that this version does not have yet. Nothing uses it today. Apple silicon only.",
+      live: "Experimental, for Apple silicon. Used only when the GPU engine is switched on. 35 languages.",
     },
   },
   "parakeet-tdt-0.6b-v3-fp32": {
