@@ -65,10 +65,20 @@ if (mode === "hold") {
         return false;
       }
     }).length;
-  for (let i = 0; i < 100 && alive() > 0; i++) await Bun.sleep(50);
+  const folders = () =>
+    lines().filter((l) => l.startsWith("engine ") && existsSync(l.split(" ").slice(4).join(" ")))
+      .length;
+  for (let i = 0; i < 100 && alive() + folders() > 0; i++) await Bun.sleep(50);
   const left = alive();
+  const kept = folders();
   const next = await job();
   w.close();
-  say({ landed, left, grewMb: (after - before) / 1e6, next: next.segments.map((s) => s.text) });
+  say({
+    landed,
+    left,
+    kept,
+    grewMb: (after - before) / 1e6,
+    next: next.segments.map((s) => s.text),
+  });
   process.exit(0);
 }

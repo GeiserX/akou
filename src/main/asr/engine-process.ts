@@ -16,6 +16,7 @@
  *   loop does not turn while a model loads or decodes, so it could not see the app go.
  * - **What a killed engine leaves on disk is removed here**: it runs no `finally`. It gets a temporary
  *   folder of its own (a call's audio passes through it), and a build it was unpacking is under its pid.
+ *   When the app was killed with it, the next engine to start removes the folder.
  * - **Long audio goes in pieces** of 4 MiB, each sent when the one before has arrived, so an hour of it
  *   (230 MB) is never held twice.
  */
@@ -34,8 +35,11 @@ export function engineHost(env: Record<string, string | undefined> = process.env
   return env.AKOU_ENGINE_HOST === "child" ? "child" : "worker";
 }
 
-/** The argument that makes a Worker's module serve as an engine process. */
-export const ENGINE_CHILD = "akou-engine-child";
+/** Set for an engine process, to its temporary folder: it makes a Worker's module serve as one. */
+const ENGINE_CHILD = "AKOU_ENGINE_CHILD";
+
+/** Start of an engine's temporary folder; the pid of the app it belongs to follows. */
+const TMP_PREFIX = "akou-engine-";
 
 /** Samples in one piece of audio: 4 MiB, about 65 s. */
 export const PIECE_SAMPLES = (4 << 20) / Float32Array.BYTES_PER_ELEMENT;
@@ -65,14 +69,21 @@ export class EngineChild {
   private sending: Promise<void> = Promise.resolve();
 
   constructor(module: URL) {
-    this.tmp = mkdtempSync(join(tmpdir(), "akou-engine-"));
+    removeOrphans();
+    this.tmp = mkdtempSync(join(tmpdir(), `${TMP_PREFIX}${process.pid}-`));
     try {
-      this.proc = Bun.spawn([process.execPath, fileURLToPath(module), ENGINE_CHILD, this.tmp], {
+      this.proc = Bun.spawn([process.execPath, fileURLToPath(module)], {
         // Held open and never written to: its end tells the engine that the app is gone.
         stdin: "pipe",
         stdout: "inherit",
         stderr: "inherit",
-        env: { ...process.env, TMPDIR: this.tmp, TMP: this.tmp, TEMP: this.tmp },
+        env: {
+          ...process.env,
+          TMPDIR: this.tmp,
+          TMP: this.tmp,
+          TEMP: this.tmp,
+          [ENGINE_CHILD]: this.tmp,
+        },
         serialization: "advanced",
         // A process group of its own. On Windows it would take the console away, and each program
         // the engine starts would then open one.
@@ -158,6 +169,16 @@ export class EngineChild {
     this.onerror?.({ message: why } as ErrorEvent);
   }
 
+  /** Windows: a program just killed holds its files a moment longer, so there it is tried again. */
+  private removeTmp(tries: number): void {
+    try {
+      rmSync(this.tmp, { recursive: true, force: true });
+    } catch {
+      // clock: a file held by a dying program; nothing waits for this.
+      if (tries > 0) setTimeout(() => this.removeTmp(tries - 1), 250).unref();
+    }
+  }
+
   private killTree(): void {
     const proc = this.proc;
     if (!proc) return;
@@ -180,11 +201,7 @@ export class EngineChild {
   }
 
   private clean(): void {
-    try {
-      rmSync(this.tmp, { recursive: true, force: true });
-    } catch {
-      // Windows: a program just killed still holds a file.
-    }
+    this.removeTmp(20);
     const mine = `bin.${this.pid}.`;
     for (const dir of this.unpacks) {
       try {
@@ -197,6 +214,21 @@ export class EngineChild {
       } catch {
         // Nothing was unpacked there.
       }
+    }
+  }
+}
+
+/** Removes the temporary folders of engines whose app is gone: Windows ends both at one moment. */
+function removeOrphans(): void {
+  const dir = tmpdir();
+  for (const f of readdirSync(dir)) {
+    const pid = f.startsWith(TMP_PREFIX) ? Number.parseInt(f.slice(TMP_PREFIX.length), 10) : 0;
+    if (!(pid > 0)) continue;
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if ((err as { code?: string }).code !== "ESRCH") continue;
+      void rm(join(dir, f), { recursive: true, force: true }).catch(() => {});
     }
   }
 }
@@ -242,7 +274,7 @@ process.kill(process.pid, "SIGKILL");
 
 /** Whether this process was started as an engine process on the module that asks. */
 export function isEngineChild(main: boolean): boolean {
-  return main && process.argv[2] === ENGINE_CHILD;
+  return main && process.env[ENGINE_CHILD] !== undefined;
 }
 
 let queues = false;
@@ -260,7 +292,7 @@ export function letMessagesLeave(): Promise<void> | undefined {
 export function serveEngineChild(handle: (m: unknown) => void): (m: unknown) => void {
   queues = WIN;
   const url = URL.createObjectURL(new Blob([WATCH], { type: "application/javascript" }));
-  new Worker(url, { workerData: { tmp: process.argv[3] } } as WorkerOptions);
+  new Worker(url, { workerData: { tmp: process.env[ENGINE_CHILD] } } as WorkerOptions);
   const reply = (m: FromChild) => process.send?.(m);
   let samples: Float32Array | null = null;
   process.on("message", (x: ToChild) => {

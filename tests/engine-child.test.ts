@@ -161,6 +161,11 @@ async function gone(e: Engine): Promise<void> {
   expect(left()).toEqual([]);
 }
 
+/** Windows ends an engine at one moment with its app, and the next engine removes its folder. */
+async function sweep(): Promise<void> {
+  if (process.platform === "win32") await worker(spec(), "child").run(input());
+}
+
 const clip = () => concat(silence(0.3), speak(["deploy", "today"]), silence(0.5));
 const input = (samples = clip()) => ({ samples, diarize: false, decode: null });
 const text = (r: { segments: { text: string }[] }) => r.segments.map((x) => x.text).join(" ");
@@ -304,10 +309,26 @@ describe("a file job in a process of its own", () => {
     expect(r.landed.decode).toBeGreaterThan(0);
     // Counted by the app itself while it is up: once it goes, its engines go anyway.
     expect(r.left).toBe(0);
+    expect(r.kept).toBe(0);
     expect(r.grewMb).toBeLessThan(20);
     expect(r.next).toEqual(["deploy today"]);
+    await sweep();
     for (const e of engines(s)) await gone(e);
   }, 120_000);
+
+  test("the folder of an engine whose app is gone is removed, and no other", async () => {
+    const app = Bun.spawn([process.execPath, "-e", ""]);
+    await app.exited;
+    const [dead, live] = [app.pid, process.pid].map((pid) => {
+      const d = mkdtempSync(join(tmpdir(), `akou-engine-${pid}-`));
+      writeFileSync(join(d, "unit.wav"), "audio");
+      return d;
+    }) as [string, string];
+    await worker(spec(), "child").run(input());
+    expect(await until(() => !existsSync(dead))).toBe(true);
+    expect(existsSync(live)).toBe(true);
+    rmSync(live, { recursive: true });
+  });
 
   test("a hard kill of the app takes a busy engine and all it started", async () => {
     const s = spec({ slowMs: 60_000 });
@@ -318,6 +339,7 @@ describe("a file job in a process of its own", () => {
     const e = await decoding(s);
     app.kill("SIGKILL");
     await app.exited;
+    await sweep();
     await gone(e);
   }, 30_000);
 });
