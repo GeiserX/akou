@@ -276,3 +276,14 @@ CrispASR v0.8.44 (MIT), https://github.com/CrispStrobe/CrispASR
   (src/main/asr/aligner.ts). Its release build is a download pinned by SHA-256, like the models
   (src/main/asr/aligner-catalog.ts); the -vulkan image carries the Linux build in /opt/crispasr with
   its LICENSE and THIRD_PARTY_NOTICES.txt.
+
+NeMo-Speech.cpp v0.4.0 (Apache-2.0), https://github.com/NVIDIA/NeMo-Speech.cpp
+  Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+  Runs the experimental GPU live engine on Apple silicon. Not bundled: its release build is a
+  download pinned by SHA-256, like the models (src/main/asr/nemo-speech-catalog.ts), and carries its
+  own licence and third-party notices.
+
+NVIDIA Nemotron 3.5 ASR streaming 0.6B (OpenMDW-1.1), https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b
+  The weights that engine runs, as NVIDIA's Q8_0 GGUF. Not bundled: a download pinned to a revision
+  and a SHA-256. OpenMDW-1.1 asks that a copy of the agreement travel with any redistribution of the
+  model: https://openmdw.ai/license/1-1/
