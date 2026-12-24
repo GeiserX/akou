@@ -9,8 +9,10 @@
  *
  * - **Stopping is a kill.** Nothing is asked of the engine, so a cancel never waits for a model load
  *   or a decode. On macOS and Linux the engine leads a process group of its own and the kill takes
- *   the group, so its llama-server, diarizer or decoder go with it, reported or not; on Windows it
- *   takes the process tree.
+ *   the group, so its llama-server, diarizer or decoder go with it, reported or not. On Windows Bun
+ *   keeps a program and what it starts in a job object that ends with it, so the engine alone is
+ *   killed, through the handle Bun holds and never by a pid: Windows gives a pid to another program
+ *   as soon as the first has gone.
  * - **The engine never outlives the app.** Its stdin is a pipe only the app holds and nobody writes
  *   to. A thread of the engine waits for that pipe's end and kills the group: the engine's own event
  *   loop does not turn while a model loads or decodes, so it could not see the app go.
@@ -101,6 +103,8 @@ export class EngineChild {
         windowsHide: true,
         ipc: (m: FromChild) => {
           if (m.k === "took") this.took?.();
+          // The host would kill a helper by this pid, which may be another program's by then.
+          else if (WIN && (m.m as { type?: string }).type === "child") return;
           else this.onmessage?.({ data: m.m } as MessageEvent);
         },
         onExit: (_proc, code, signal) => {
@@ -216,22 +220,12 @@ export class EngineChild {
   private killTree(): void {
     const proc = this.proc;
     if (!proc) return;
-    const kill = () => {
-      if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
-    };
     try {
-      if (!WIN) process.kill(-proc.pid, "SIGKILL");
-      else if (proc.exitCode === null && proc.signalCode === null) {
-        // The tree is read from the live parent, so the parent is not killed before.
-        Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
-          stdio: ["ignore", "ignore", "ignore"],
-          windowsHide: true,
-          onExit: kill,
-        });
-      }
+      if (!WIN) return void process.kill(-proc.pid, "SIGKILL");
     } catch {
-      kill();
+      // No such group: the engine alone, below.
     }
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
   }
 
   private clean(): void {
@@ -293,10 +287,9 @@ export function unpackDirs(spec: ModelSpec): string[] {
 
 /**
  * Waits for the end of stdin, then removes the engine's temporary folder and kills its process group
- * (its tree on Windows). Plain JavaScript in a string: the packaged app ships no file for it.
+ * (on Windows the engine, which takes its helpers with it). Plain JavaScript in a string: the packaged app ships no file for it.
  */
 const WATCH = `
-import { spawnSync } from "node:child_process";
 import { readSync, rmSync } from "node:fs";
 import { workerData } from "node:worker_threads";
 const b = Buffer.alloc(1);
@@ -309,9 +302,7 @@ for (;;) {
   }
 }
 try { rmSync(workerData.tmp, { recursive: true, force: true }); } catch {}
-if (process.platform === "win32") {
-  spawnSync("taskkill", ["/pid", String(process.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-} else {
+if (process.platform !== "win32") {
   try { process.kill(-process.pid, "SIGKILL"); } catch {}
 }
 process.kill(process.pid, "SIGKILL");

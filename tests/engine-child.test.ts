@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   existsSync,
   lstatSync,
@@ -55,6 +55,8 @@ export function createModels(options, model) {
   // In a Worker the temporary folder is the machine's, and nobody would remove the file.
   writeFileSync(join(Bun.isMainThread ? tmpdir() : dirname(options.events), "unit.wav"), "audio");
   say(["engine", process.pid, Bun.isMainThread, kid.pid, tmpdir()].join(" "));
+  // As llama-server's pid goes to the host.
+  if (options.report) process.send({ k: "message", m: { type: "child", pid: kid.pid, alive: true } });
   // Linux and macOS keep a crashed process until its memory is dumped, 20 s and more on some
   // machines, so there it is killed.
   if (options.crash && process.platform === "win32") process.abort();
@@ -503,6 +505,147 @@ describe("an engine process that does not do its part", () => {
     },
   );
 });
+
+describe("whatever an engine's helpers started goes with it", () => {
+  const ENGINE = JSON.stringify(
+    join(import.meta.dir, "..", "src", "main", "asr", "engine-process.ts"),
+  );
+  let n = 0;
+  /** An engine whose helper has started a program of its own; `mute`: it confirms no audio. */
+  function deep(mute = false): { module: string; out: string } {
+    const out = join(dir, `deep-${n}`);
+    const module = join(dir, `deep-${n++}.ts`);
+    const idle = "setInterval(() => {}, 1000);";
+    const start = (code: string) =>
+      `Bun.spawn([process.execPath, "-e", ${JSON.stringify(code)}], { stdio: ["ignore", "ignore", "ignore"] })`;
+    const kid = `const c = ${start(idle)}; require("node:fs").writeFileSync(${JSON.stringify(out)}, process.pid + " " + c.pid + "."); ${idle}`;
+    writeFileSync(
+      module,
+      `import { serveEngineChild } from ${ENGINE};\n${start(kid)};\n${mute ? 'process.on("message", () => {});' : "serveEngineChild(() => {});"}\n${idle}\n`,
+    );
+    return { module, out };
+  }
+  const written = (out: string) => existsSync(out) && readFileSync(out, "utf8").endsWith(".");
+  /** The helper and the program it started, both running. */
+  async function helpers(out: string): Promise<number[]> {
+    expect(await until(() => written(out))).toBe(true);
+    const both = readFileSync(out, "utf8").split(" ").map(Number.parseFloat);
+    for (const pid of both) pids.add(pid);
+    expect(both.map(alive)).toEqual([true, true]);
+    return both;
+  }
+  async function allGone(all: number[]): Promise<void> {
+    await until(() => !all.some(alive));
+    expect(all.map(alive)).toEqual(all.map(() => false));
+    for (const pid of all) pids.delete(pid);
+  }
+  function engine(mute = false, pieceMs?: number) {
+    const { module, out } = deep(mute);
+    const child = new EngineChild(pathToFileURL(module), pieceMs);
+    pids.add(child.pid as number);
+    return { child, out };
+  }
+
+  test("a cancel", async () => {
+    const { child, out } = engine();
+    const both = await helpers(out);
+    child.terminate();
+    await allGone([child.pid as number, ...both]);
+  }, 30_000);
+
+  test("a timeout", async () => {
+    const { child, out } = engine(true, 500);
+    const both = await helpers(out);
+    child.postMessage({ samples: new Float32Array(16) });
+    await allGone([child.pid as number, ...both]);
+  }, 30_000);
+
+  test("an engine that dies", async () => {
+    const { child, out } = engine();
+    const both = await helpers(out);
+    process.kill(child.pid as number, "SIGKILL");
+    await allGone([child.pid as number, ...both]);
+  }, 30_000);
+
+  test.each(["quits", "is killed"])(
+    "an app that %s",
+    async (how) => {
+      const { module, out } = deep();
+      const app = join(dir, `app-${n++}.ts`);
+      writeFileSync(
+        app,
+        `import { existsSync } from "node:fs";
+import { EngineChild } from ${ENGINE};
+const c = new EngineChild(new URL(${JSON.stringify(pathToFileURL(module).href)}));
+console.log(c.pid);
+setInterval(() => {
+  if (!existsSync(${JSON.stringify(`${out}.quit`)})) return;
+  c.terminate();
+  process.exit(0);
+}, 20);
+`,
+      );
+      const p = Bun.spawn([process.execPath, app], { stdout: "pipe", stderr: "inherit" });
+      // One line; the pipe itself stays open for as long as an engine lives.
+      const said = await p.stdout.getReader().read();
+      const pid = Number(new TextDecoder().decode(said.value));
+      pids.add(pid);
+      const both = await helpers(out);
+      if (how === "quits") writeFileSync(`${out}.quit`, "");
+      else p.kill("SIGKILL");
+      await p.exited;
+      await allGone([pid, ...both]);
+    },
+    30_000,
+  );
+});
+
+// Windows gives a pid to another program as soon as the first has gone (docs: the job object ends the
+// helpers). The engine here ends by itself at the worst moment: after the app decided to kill it, and
+// before the kill has looked its pid up.
+test.skipIf(process.platform !== "win32")(
+  "no kill is given a pid that may be another program's (Windows only)",
+  async () => {
+    const late: string[] = [];
+    const kill = process.kill.bind(process);
+    const start = Bun.spawn;
+    const spawned = spyOn(Bun, "spawn").mockImplementation(((cmd: string[], o: object) => {
+      if (cmd[0] !== "taskkill") return start(cmd, o);
+      const pid = Number(cmd[2]);
+      kill(pid, "SIGKILL");
+      while (alive(pid)) Bun.sleepSync(5);
+      late.push(`taskkill, on an engine that had ended`);
+      return start(["cmd", "/c", "exit"], o);
+    }) as typeof Bun.spawn);
+    const killed = spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (signal !== 0 && !alive(pid)) late.push(`${signal}, on a helper that had ended`);
+      return kill(pid, signal);
+    });
+    try {
+      // Cancelled in the middle of a job.
+      const s = spec({ slowMs: 60_000 });
+      const w = worker(s, "child");
+      const run = w.run(input()).catch(() => {});
+      const busy = await decoding(s);
+      w.cancel();
+      await run;
+      await gone(busy);
+      // Ended by itself, with a helper it had reported.
+      const t = spec({ report: true });
+      const v = worker(t, "child");
+      await v.run(input());
+      const idle = engines(t)[0] as Engine;
+      kill(idle.pid, "SIGKILL");
+      expect(await until(() => !existsSync(idle.tmp))).toBe(true);
+      await gone(idle);
+    } finally {
+      spawned.mockRestore();
+      killed.mockRestore();
+    }
+    expect(late).toEqual([]);
+  },
+  30_000,
+);
 
 describe("a call's final pass in a process of its own", () => {
   function call(name: string) {
