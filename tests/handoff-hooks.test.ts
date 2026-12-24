@@ -4,7 +4,7 @@
  * The hooks are small Bun scripts run through the same `bun`, so the suite runs on every OS.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -18,6 +18,7 @@ import {
   HOOK_OUTPUT_CAP,
   hookName,
   hooksFor,
+  KILL_GRACE_MS,
   runHook,
 } from "../src/main/handoff/hooks.ts";
 import {
@@ -99,6 +100,7 @@ beforeAll(() => {
       "await Bun.sleep(30_000);",
     ].join("\n"),
   );
+  writeFileSync(join(scripts, "nap.ts"), "await Bun.sleep(Number(process.argv[2]));\n");
   writeFileSync(join(scripts, "loud.ts"), 'process.stdout.write("x".repeat(600 * 1024));\n');
 });
 
@@ -247,6 +249,89 @@ describe("hooks (DESIGN 8.2)", () => {
       15_000,
     );
   }
+
+  /** Every `taskkill` a hook run starts, with whether the hook's exit was already known. */
+  const watchTaskkill = () => {
+    const kills: { args: string[]; hookEnded: boolean }[] = [];
+    const real = Bun.spawn;
+    let hook: ReturnType<typeof Bun.spawn> | null = null;
+    const spy = spyOn(Bun, "spawn").mockImplementation(((o: { cmd: string[] }) => {
+      if (o.cmd[0] === "taskkill") {
+        const hookEnded = hook?.exitCode !== null || hook?.signalCode !== null;
+        kills.push({ args: o.cmd.slice(1), hookEnded });
+        return (real as (o: unknown) => unknown)(o);
+      }
+      hook = (real as (o: unknown) => unknown)(o) as ReturnType<typeof Bun.spawn>;
+      return hook;
+    }) as unknown as typeof Bun.spawn);
+    return { kills, pid: () => hook?.pid, restore: () => spy.mockRestore() };
+  };
+  const quoted = (x: string) => `"${x}"`;
+
+  test.skipIf(process.platform !== "win32")(
+    "past its timeout a hook and its child both end, and no taskkill follows the hook's exit (Windows taskkill; skipped elsewhere)",
+    async () => {
+      const pidFile = join(scripts, "pid-windows.txt");
+      const watch = watchTaskkill();
+      try {
+        const run = await runHook({
+          hook: {
+            stage: "call.ended",
+            // The hook is cmd.exe, and the work is its child.
+            command: `${quoted(BUN)} ${quoted(join(scripts, "pidsleep.ts"))} ${quoted(pidFile)} & echo done`,
+            timeoutSec: 3,
+          },
+          stage: "call.ended",
+          payload: "{}",
+          callId: "c",
+          callDir: dir,
+        });
+        expect(run).toMatchObject({ exit: EXIT_TIMEOUT, timedOut: true });
+        const pid = Number(readFileSync(pidFile, "utf8"));
+        const t0 = performance.now();
+        while (alive(pid) && performance.now() - t0 < 5000) await Bun.sleep(100);
+        const survived = alive(pid);
+        if (survived) process.kill(pid, "SIGKILL");
+        expect(survived).toBe(false);
+        // Past the moment of the second kill.
+        await Bun.sleep(KILL_GRACE_MS + 500);
+        expect(watch.kills).toEqual([
+          { args: ["/pid", String(watch.pid()), "/T", "/F"], hookEnded: false },
+        ]);
+      } finally {
+        watch.restore();
+      }
+    },
+    20_000,
+  );
+
+  test("a hook that ended just before its timeout, its output still held open, gets no taskkill", async () => {
+    const bun = (script: string, ms: number) =>
+      `${quoted(BUN)} ${quoted(join(scripts, script))} ${ms}`;
+    const watch = watchTaskkill();
+    try {
+      await runHook({
+        hook: {
+          stage: "call.ended",
+          // The first program stays behind with the output; the shell ends half a second in.
+          command:
+            process.platform === "win32"
+              ? `start "" /b ${bun("nap.ts", 3000)} & ${bun("nap.ts", 500)}`
+              : `${bun("nap.ts", 3000)} & ${bun("nap.ts", 500)}`,
+          timeoutSec: 1,
+        },
+        stage: "call.ended",
+        payload: "{}",
+        callId: "c",
+        callDir: dir,
+        platform: "win32",
+      });
+      await Bun.sleep(KILL_GRACE_MS + 500);
+      expect(watch.kills.filter((k) => k.hookEnded)).toEqual([]);
+    } finally {
+      watch.restore();
+    }
+  }, 15_000);
 
   test("a hook's output past the cap is dropped, and the log says so", async () => {
     const logPath = join(dir, HOOK_LOG);
