@@ -33,7 +33,7 @@ akou is a desktop app for macOS and Linux that records your calls on your own co
 
 ```sh
 brew install --cask geiserx/akou/akou
-# or download akou-1.8.3-macos-arm64.dmg from https://github.com/GeiserX/akou/releases and drag akou into Applications
+# or download akou-1.9.0-macos-arm64.dmg from https://github.com/GeiserX/akou/releases and drag akou into Applications
 open -a akou
 ```
 
@@ -50,7 +50,7 @@ Take the `x64` file for an Intel or AMD computer and the `arm64` one for an ARM 
 
 ## Status
 
-1.0.0 is the first stable release. The 0.x releases were prereleases. The app runs on macOS on Apple silicon, signed with a Developer ID and notarized since 0.6.1. The first release after 1.8.3 adds the Linux app for x64 and arm64, tested so far only in containers, not on a real desktop. There is no Windows app yet. The `akou-cli` archives are the command line alone: they manage models and settings and drive a remote akou, but cannot record. Each release's [changelog entry](CHANGELOG.md) lists its known limitations.
+1.0.0 is the first stable release. The 0.x releases were prereleases. The app runs on macOS on Apple silicon, signed with a Developer ID and notarized since 0.6.1. 1.9.0 adds the Linux app for x64 and arm64, tested so far only in containers, not on a real desktop. There is no Windows app yet. The `akou-cli` archives are the command line alone: they manage models and settings and drive a remote akou, but cannot record. Each release's [changelog entry](CHANGELOG.md) lists its known limitations.
 
 ## Documentation
 
