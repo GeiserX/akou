@@ -246,10 +246,10 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
     out.goneAfterMs = gone ? Math.round(performance.now() - t) : null;
     return out;
   } finally {
-    for (const pid of [out.app?.pid, out.engine?.pid]) {
-      if (pid && alive(pid)) process.kill(pid, "SIGKILL");
-    }
+    const ours = [out.app?.pid, out.engine?.pid].filter((pid) => pid !== undefined);
+    for (const pid of ours) if (alive(pid)) process.kill(pid, "SIGKILL");
     launcher?.kill("SIGKILL");
+    await until(() => !ours.some(alive), EXIT_MS);
   }
 }
 
@@ -356,5 +356,14 @@ try {
   console.log(text);
   if (problems.length > 0) process.exitCode = 1;
 } finally {
-  rmSync(work, { recursive: true, force: true });
+  // Windows holds a program's files for a moment after it was killed.
+  for (let left = 40; ; left--) {
+    try {
+      rmSync(work, { recursive: true, force: true });
+      break;
+    } catch (err) {
+      if (left === 0) throw err;
+      await Bun.sleep(250);
+    }
+  }
 }
