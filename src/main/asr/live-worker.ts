@@ -1322,11 +1322,14 @@ export class LivePipeline {
     if (!d) return { tokens: [] };
     this.dictations.delete(token);
     let out: DictationWords = { tokens: [] };
-    if (flush) {
-      const again = this.dictationAgain(d);
-      out = this.dictationWords(d, d.stream.flush(), again);
+    try {
+      if (flush) {
+        const again = this.dictationAgain(d);
+        out = this.dictationWords(d, d.stream.flush(), again);
+      }
+    } finally {
+      d.stream.close();
     }
-    d.stream.close();
     return out;
   }
 
@@ -1341,6 +1344,9 @@ export class LivePipeline {
     tokens: LiveToken[],
     again: DictationWords | null,
   ): DictationWords {
+    // A dictation's text is inserted: one with its end missing fails, and is decoded another way.
+    const failure = d.stream.failure?.();
+    if (failure) throw new Error(failure);
     if (again) d.last = d.from;
     const all = again ? [...again.tokens, ...tokens] : tokens;
     for (const t of all) {

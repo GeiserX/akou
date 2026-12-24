@@ -90,7 +90,8 @@ export class LiveWords implements WordStream {
     this.stream = open((tokens, from) => {
       addWords(this.tokens, tokens, from);
       const text = tokenText(this.tokens);
-      if (text !== "") this.onText(text);
+      // Words taken back with none in their place: what is shown has to go.
+      if (text !== "" || from !== undefined) this.onText(text);
     });
     this.stream.opened.then(
       (c) => {

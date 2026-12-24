@@ -127,6 +127,8 @@ export interface LiveStream {
    * engine gives for the audio since `from`: they take the place of all returned since then.
    */
   recover?(from: number): LiveToken[] | null;
+  /** Why no more words can come, once the engine was lost and the other one did not load. */
+  failure?(): string | null;
 }
 
 /** A streaming engine of the live pass (`asr.live.engine`). */

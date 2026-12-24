@@ -69,8 +69,13 @@ const EXIT_GRACE_MS = 300;
 const IDLE_PING_MS = 5_000;
 /** Audio decoded again before the point a stream recovers from, so the CPU engine starts warm. */
 const CONTEXT_SECONDS = 2;
-/** How far apart two engines may time the same word. */
+/** How much earlier than the GPU engine the CPU engine may time the same word. */
 const SAME_WORD_SECONDS = 1;
+/**
+ * And how much later. The GPU engine's time is that of its chunk, so it is the late one: over a
+ * recorded call the CPU engine timed a line's first word from 0.5 s earlier to 0.03 s later.
+ */
+const SAME_WORD_LATER_SECONDS = 0.5;
 /** A word this long after the last closed one is a new word, not that one heard differently. */
 const LATER_WORD_SECONDS = 0.3;
 /** A word this close to where a second decode starts may be cut there. */
@@ -269,6 +274,15 @@ export class NemoSpeechServer {
       "info",
       `the GPU engine is ready: loaded in ${Math.round(loaded)} ms, first decode ${Math.round(performance.now() - began - loaded)} ms`,
     );
+  }
+
+  /**
+   * Whether the child still listens on its port. It never listens a second time, so when this is
+   * true after a socket opened, the child is the one that took it. When it has died and its exit is
+   * not read yet, another program may have the port.
+   */
+  async holdsPort(): Promise<boolean> {
+    return this.proc !== null && (await listens(this.proc.pid, this.port));
   }
 
   /** A stream's socket, not open yet. */
@@ -504,9 +518,10 @@ function words(tokens: readonly LiveToken[]): Word[] {
  * before those words' end, for context, so it holds some of them again, and it must have got past
  * the last one. The closed words are matched against the start of the second decode, as an edit
  * distance, and the best match says where the new words begin. So as many repeats of a word go as
- * were closed, and one said again stays. The two engines time a word up to a chunk apart, so times
- * only break a tie, and say which word is too late to be a closed one heard differently. A closed
- * word before `edge` may have been cut by the start of the second decode, which can miss it.
+ * were closed, and one said again stays. The two engines time a word up to a chunk apart: the same
+ * word further apart than that was said twice. Times also break a tie, and say which
+ * word is too late to be a closed one heard differently. A closed word before `edge` may have been
+ * cut by the start of the second decode, which can miss it.
  */
 export function afterClosed(
   closed: readonly LiveToken[],
@@ -518,6 +533,8 @@ export function afterClosed(
   const last = had.at(-1);
   if (!last) return [...again];
   const late = (w: Word) => (w.t > last.t + LATER_WORD_SECONDS ? 2 : 1);
+  const same = (w: Word, h: Word) =>
+    w.key === h.key && w.t - h.t <= SAME_WORD_LATER_SECONDS && h.t - w.t <= SAME_WORD_SECONDS;
   // `cost[c]`: turning the closed words so far into the first `c` words of the second decode.
   let cost = [0];
   for (const w of got) cost.push((cost.at(-1) as number) + late(w));
@@ -527,7 +544,7 @@ export function afterClosed(
     got.forEach((w, i) => {
       row.push(
         Math.min(
-          (cost[i] as number) + (w.key === h.key ? 0 : late(w)),
+          (cost[i] as number) + (same(w, h) ? 0 : late(w)),
           (cost[i + 1] as number) + miss,
           (row[i] as number) + late(w),
         ),
@@ -547,7 +564,7 @@ export function afterClosed(
 /** One stream on the child's model, and on the CPU engine once the child is lost. */
 class GpuStream implements LiveStream {
   private ws: WebSocket | null = null;
-  /** Sent once the socket opens. */
+  /** Sent once the socket is open and known to be the child's. */
   private queue: (() => void)[] | null = [];
   /** Tokens that came back and were not returned yet. */
   private ready: LiveToken[] = [];
@@ -572,6 +589,8 @@ class GpuStream implements LiveStream {
   private keptFrom = 0;
   private lost = false;
   private cpu: { stream: LiveStream; at: number } | null = null;
+  /** Why no engine is left for this stream. */
+  private over: string | null = null;
   /**
    * After a loss, until the CPU engine is surely past the last closed word: its words so far, held
    * back, since only then can they be told from the closed ones. It answers later than the audio,
@@ -596,7 +615,14 @@ class GpuStream implements LiveStream {
   private connect(server: NemoSpeechServer): void {
     const ws = server.open();
     this.ws = ws;
-    ws.onopen = () => {
+    // A socket is never opened again, so this one check covers all of the stream's audio.
+    ws.onopen = async () => {
+      const ours = await server.holdsPort().catch(() => false);
+      if (this.lost) return;
+      if (!ours) {
+        this.engine.fail("it no longer holds its port");
+        return;
+      }
       const q = this.queue ?? [];
       this.queue = null;
       for (const send of q) send();
@@ -744,7 +770,9 @@ class GpuStream implements LiveStream {
     this.ready = [];
     const at = this.keptFrom / ASR_RATE;
     // A stream that lost nothing yet: its first audio goes straight to the CPU engine.
-    const stream = this.engine.cpu(this.lang);
+    const stream = this.engine.cpu(this.lang, (why) => {
+      this.over = why;
+    });
     this.cpu = { stream, at };
     const closed = this.returned.filter((t) => t.t < from);
     this.held = closed.length > 0 ? { closed, got: [], edge: at + EDGE_SECONDS, from } : null;
@@ -753,6 +781,10 @@ class GpuStream implements LiveStream {
     this.kept = [];
     this.returned = [];
     return out;
+  }
+
+  failure(): string | null {
+    return this.over;
   }
 
   /** The child is gone: what waits on it goes on, and the next push or flush recovers. */
@@ -843,6 +875,11 @@ export class GpuLiveEngine implements LiveEngine {
     this.languages = info.languages;
   }
 
+  /** The child did not start, or was lost: a new stream has nothing to gain from this engine. */
+  get gone(): boolean {
+    return this.down !== null;
+  }
+
   /** Resolves once the child is ready or will not run. Never rejects. */
   async start(): Promise<void> {
     if (this.up || this.down !== null) return;
@@ -904,10 +941,11 @@ export class GpuLiveEngine implements LiveEngine {
    * A CPU stream in place of a lost one. Without the CPU engine's files it says so, once, and gives
    * a stream with no words: the recording goes on and the final pass covers the call.
    */
-  cpu(lang: string): LiveStream {
+  cpu(lang: string, onNone: (why: string) => void): LiveStream {
     try {
       return this.own(this.id).open(lang);
     } catch (err) {
+      onNone((err as Error).message);
       if (!this.cpuTold)
         this.hooks.log(
           "error",
@@ -931,7 +969,9 @@ export function withLiveGpu(models: ModelSet, spec: LiveGpuSpec, hooks: LiveGpuH
   let gpu: GpuLiveEngine | null = null;
   const told = new Set<string>();
   const engine = (id: string): LiveEngine => {
-    if (gpu?.id === id) return gpu;
+    // Without the child, the set's own engine: when that does not load either, it throws, and the
+    // caller goes on with the recognizer.
+    if (gpu?.id === id) return gpu.gone ? own(id) : gpu;
     gpu?.stop();
     gpu = null;
     if (!gpuRuns(id)) {
@@ -946,7 +986,8 @@ export function withLiveGpu(models: ModelSet, spec: LiveGpuSpec, hooks: LiveGpuH
   };
   models.liveEngine = engine;
   models.liveReady = async (id) => {
-    if (gpuRuns(id)) await (engine(id) as GpuLiveEngine).start();
+    if (!gpuRuns(id) || (gpu?.id === id && gpu.gone)) return;
+    await (engine(id) as GpuLiveEngine).start();
   };
   models.release = async () => {
     gpu?.stop();

@@ -559,7 +559,7 @@ export const SETTINGS = {
   "asr.live.gpu": {
     type: "boolean",
     default: false,
-    doc: "Experimental, Macs with Apple silicon only: runs the multilingual streaming Nemotron on the GPU for live words and dictation, through NVIDIA's NeMo-Speech.cpp in a process of its own. It changes nothing on another machine, in server mode, for the English Nemotron or for Parakeet. It needs two more downloads, `akou models pull nemo-speech-v0.4.0-darwin-arm64-metal` and `akou models pull nemotron-3.5-gguf`, about 750 MB, and the processor's model stays needed: when the GPU's program does not start, stops or falls more than 2 seconds behind, that model takes over and writes the words since the last finished line again. Off, nothing of it is downloaded, started or loaded. Takes effect at the next start.",
+    doc: "Experimental, Macs with Apple silicon only: runs the multilingual streaming Nemotron on the GPU for live words and dictation, through NVIDIA's NeMo-Speech.cpp in a process of its own. It changes nothing on another machine, in server mode, for the English Nemotron or for Parakeet. It needs two more downloads, `akou models pull nemo-speech-v0.4.0-darwin-arm64-metal` and `akou models pull nemotron-3.5-gguf`, about 750 MB, and the processor's model stays needed: when the GPU's program does not start, stops or falls more than 2 seconds behind, that model takes over and writes the words since the last finished line again. It is loaded only then, so live words stop for that long, 6 to 17 seconds on a busy Mac, and then catch up: no audio is lost. Off, nothing of it is downloaded, started or loaded. Takes effect at the next start.",
   },
   "asr.review.model": {
     type: "string",

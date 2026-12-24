@@ -675,6 +675,9 @@ describe("DC-O2, DC-D2: the preview's gate on the main side", () => {
     // Only a real true turns it on, not a string a hand-edited file might hold.
     expect(pillPreview("ping the team", { pillPreview: "true" })).toBeNull();
     expect(pillPreview("  ", on)).toBeNull();
+    // Empty words take back the ones shown, and with the preview off even that is not sent.
+    expect(pillPreview("", on)).toEqual({ text: "" });
+    expect(pillPreview("", { pillPreview: false })).toBeNull();
     expect(pillPreview({ text: "x" }, on)).toBeNull();
   });
 });

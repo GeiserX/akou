@@ -177,7 +177,7 @@ import {
   RECOGNIZER,
   WHISPER_LARGE_V3,
 } from "./asr/models.ts";
-import { liveGpuSpec } from "./asr/nemo-speech-catalog.ts";
+import { liveGpuSpec, NEMO_SPEECH_BUILD, NEMOTRON_GGUF } from "./asr/nemo-speech-catalog.ts";
 import { DIARIZE_HELPER_NAME } from "./asr/nemotron.ts";
 import { QwenEngine } from "./asr/qwen.ts";
 import { availableMemory, StartWarm, type WarmSetting } from "./asr/start-warm.ts";
@@ -704,6 +704,8 @@ export class AkouApp implements ApiApp {
   private asrDiarizer: DiarizerKind | null = null;
   /** How the running recognizer decodes. `asr.parakeet.decoding` also waits for the next start. */
   private asrDecoding: ParakeetDecoding | null = null;
+  /** Whether the running recognizer has the GPU live engine, whatever the setting says now. */
+  private asrLiveGpu = false;
 
   private cfg: LoadedConfig;
   private readonly clock: Clock;
@@ -1564,6 +1566,7 @@ export class AkouApp implements ApiApp {
     }
     this.asrDiarizer = s["asr.diarizer"] as DiarizerKind;
     this.asrDecoding = s["asr.parakeet.decoding"] as ParakeetDecoding;
+    this.asrLiveGpu = spec.liveGpu !== undefined;
     const asr = new LiveAsr(
       {
         models: spec,
@@ -4680,7 +4683,10 @@ export class AkouApp implements ApiApp {
       ]),
       inUse:
         this.asr !== null || this.finals.size > 0 || this.modelsPull.running
-          ? new Set(this.runningSet().map((m) => m.id))
+          ? new Set([
+              ...this.runningSet().map((m) => m.id),
+              ...(this.asr !== null && this.asrLiveGpu ? [NEMO_SPEECH_BUILD, NEMOTRON_GGUF] : []),
+            ])
           : new Set(),
     };
   }

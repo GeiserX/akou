@@ -328,6 +328,25 @@ describe("DC-E7: the stream's words", () => {
     expect(d.language).toBe("en");
   });
 
+  test("words taken back with none in their place clear what was shown", () => {
+    const seen: string[] = [];
+    let say!: (t: LiveToken[], from?: number) => void;
+    new LiveWords(
+      (onWords) => {
+        say = onWords;
+        return fakeOpen()(() => {});
+      },
+      (t) => seen.push(t),
+    );
+    say([]);
+    say([tok(" hello", 0.5)]);
+    say([], 0);
+    say([]);
+    say([tok(" world", 0.6)]);
+    // Only a replacement clears: an answer with no words says nothing.
+    expect(seen).toEqual(["hello", "", "world"]);
+  });
+
   test("a whole buffer streams in one-second pieces and comes back as one decode", async () => {
     const d = await liveDecode(fakeOpen(), new Float32Array(CAPTURE_RATE * 3));
     expect(d.text).toBe("w0 w1 w2 last");

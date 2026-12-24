@@ -13,16 +13,20 @@
  * - a port already taken ends it with "could not bind HTTP".
  *
  *   bun tests/fixtures/fake-nemo-speech.ts [--fake-log FILE] [--fake-refuse TEXT]
- *     [--fake-die-after S] [--fake-slow-after S] [--fake-rewrite] [--fake-deaf WORD] <nemo-speech args>
+ *     [--fake-die-after S] [--fake-slow-after S] [--fake-late-stops] [--fake-rewrite]
+ *     [--fake-deaf WORD] [--fake-leave-port FILE] <nemo-speech args>
  *
  * `--fake-log FILE` appends one JSON line per start (`{pid, argv}`), per `session.update` (`{session}`);
  * `--fake-refuse TEXT` writes TEXT to stderr and exits 3 before it listens; `--fake-die-after S` exits
  * 70 once a stream's audio passes S seconds; `--fake-slow-after S` holds the thread for a minute there, as a
- * GPU that hangs; `--fake-rewrite` puts a full stop after a word once the next one comes, and so
- * sends the whole transcript each time, as the real server does when it does not start with the last one; `--fake-deaf WORD` never hears WORD.
+ * GPU that hangs; `--fake-late-stops` puts a full stop after a word once the next one comes;
+ * `--fake-rewrite` puts it there one word later still, so inside text already sent, and then sends
+ * the whole transcript, as the real server does when it does not start with the last one (logged as
+ * `{whole}`); `--fake-deaf WORD` never hears WORD; `--fake-leave-port FILE` stops listening once FILE
+ * exists and lives on, then removes FILE.
  */
 
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, rmSync } from "node:fs";
 import { FakeLiveStream, RATE } from "./asr-fake.ts";
 
 const argv = process.argv.slice(2);
@@ -43,7 +47,9 @@ if (refuse !== undefined) {
 const dieAfter = Number(opt("--fake-die-after") ?? Number.POSITIVE_INFINITY);
 const slowAfter = Number(opt("--fake-slow-after") ?? Number.POSITIVE_INFINITY);
 const deaf = opt("--fake-deaf");
+const lateStops = argv.includes("--fake-late-stops");
 const rewrite = argv.includes("--fake-rewrite");
+const leavePort = opt("--fake-leave-port");
 const key = process.env.NEMO_SPEECH_HTTP_API_KEY ?? "";
 const context = argv
   .find((a) => a.startsWith("--asr.streaming.rnnt_right_context="))
@@ -59,7 +65,14 @@ interface Session {
   /** Of the whole socket, for the faults. */
   total: number;
   transcript: string;
+  words: string[];
 }
+
+/** The transcript after these words, with the full stops the options put in late. */
+const written = (words: string[]) => {
+  const stopped = words.length - (rewrite ? 2 : lateStops ? 1 : words.length);
+  return words.map((w, i) => (i < stopped ? `${w}.` : w)).join(" ");
+};
 
 const EVENT = "conversation.item.input_audio_transcription";
 
@@ -78,6 +91,7 @@ const serve = () =>
         samples: 0,
         total: 0,
         transcript: "",
+        words: [],
       };
       return server.upgrade(req, { data }) ? undefined : new Response("", { status: 400 });
     },
@@ -87,13 +101,14 @@ const serve = () =>
         const say = (words: string[]) => {
           for (const w of words) {
             const before = s.transcript;
-            s.transcript = before === "" ? w : `${before}${rewrite ? "." : ""} ${w}`;
+            s.words.push(w);
+            s.transcript = written(s.words);
+            const whole = !s.transcript.startsWith(before);
+            if (whole) log({ whole: s.transcript });
             ws.send(
               JSON.stringify({
                 type: `${EVENT}.delta`,
-                delta: s.transcript.startsWith(before)
-                  ? s.transcript.slice(before.length)
-                  : s.transcript,
+                delta: whole ? s.transcript : s.transcript.slice(before.length),
                 audio_processed: s.samples / RATE,
               }),
             );
@@ -103,8 +118,8 @@ const serve = () =>
           const e = JSON.parse(m) as { type: string; session?: unknown };
           if (e.type === "session.update") log({ session: e.session });
           if (e.type !== "input_audio_buffer.commit") return;
-          const last = heard(s.stream.flush());
-          s.transcript = [s.transcript, ...last].filter((w) => w !== "").join(rewrite ? ". " : " ");
+          s.words.push(...heard(s.stream.flush()));
+          s.transcript = written(s.words);
           ws.send(
             JSON.stringify({
               type: `${EVENT}.completed`,
@@ -113,7 +128,13 @@ const serve = () =>
             }),
           );
           ws.send(JSON.stringify({ type: "input_audio_buffer.committed" }));
-          ws.data = { ...s, stream: new FakeLiveStream(tier, "auto"), samples: 0, transcript: "" };
+          ws.data = {
+            ...s,
+            stream: new FakeLiveStream(tier, "auto"),
+            samples: 0,
+            transcript: "",
+            words: [],
+          };
           return;
         }
         const pcm = new Int16Array(m.buffer.slice(m.byteOffset, m.byteOffset + m.byteLength));
@@ -129,7 +150,13 @@ const serve = () =>
     },
   });
 try {
-  serve();
+  const server = serve();
+  if (leavePort !== undefined)
+    setInterval(() => {
+      if (!existsSync(leavePort)) return;
+      server.stop(true);
+      rmSync(leavePort);
+    }, 10);
 } catch {
   process.stderr.write(`error: could not bind HTTP to 127.0.0.1:${opt("--port")}\n`);
   process.exit(1);

@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type ModelSpecEntry, NEMOTRON, RECOGNIZER } from "../src/main/asr/models.ts";
+import { NEMO_SPEECH_BUILD, NEMOTRON_GGUF } from "../src/main/asr/nemo-speech-catalog.ts";
 import { DAY_MS } from "../src/main/server/model-store.ts";
 import { type AppRig, appRig, FAKE_MODELS } from "./api-helpers.ts";
 import { until } from "./capture-helpers.ts";
@@ -41,6 +42,8 @@ beforeAll(() => {
     reg.entry(NEMOTRON, ["diar.onnx"]),
     reg.entry(PYANNOTE, ["seg.onnx"]),
     { ...reg.entry(EXTRA, ["x.onnx"]), onDemand: true } as ModelSpecEntry,
+    { ...reg.entry(NEMO_SPEECH_BUILD, ["build.zip"]), onDemand: true } as ModelSpecEntry,
+    { ...reg.entry(NEMOTRON_GGUF, ["model.gguf"]), onDemand: true } as ModelSpecEntry,
   ];
 });
 
@@ -60,7 +63,7 @@ interface Rig extends AppRig {
 }
 
 /** The desktop app (no `server.enabled`) whose models folder holds `installed`. */
-async function desktopRig(installed: string[]): Promise<Rig> {
+async function desktopRig(installed: string[], gpu = false): Promise<Rig> {
   const t = tempDir("akou-models-desktop-");
   const models = join(t.dir, "models");
   mkdirSync(models, { recursive: true });
@@ -76,8 +79,9 @@ async function desktopRig(installed: string[]): Promise<Rig> {
       path: FAKE_MODELS,
       model: "fake-parakeet",
       options: { diarizeMs: DIARIZE_MS },
+      ...(gpu ? { liveGpu: { model: join(models, NEMOTRON_GGUF, "model.gguf") } } : {}),
     },
-    settings: { "asr.modelsDir": models, "asr.diarizer": "nemotron" },
+    settings: { "asr.modelsDir": models, "asr.diarizer": "nemotron", "asr.live.gpu": gpu },
     jobs: { now: () => clock.t, modelStore: { retryMs: [5, 5, 5], freeBytes: () => 1e12 } },
     finalAudio: ({ parts }) => ({
       kind: "module",
@@ -264,6 +268,28 @@ describe("[SV-M6] the download card and the Models page pulling one model write 
       expect((await listed(rig))[NEMOTRON].state).toBe("ready");
       expect(((await rig.api("GET", "/models")).body as Body).state).toBe("ready");
       expect(rig.logs.filter((l) => / failed/.test(l.msg)).map((l) => l.msg)).toEqual([]);
+    });
+  }
+});
+
+describe("[ASR-GPU] the GPU engine's files while the app runs with it", () => {
+  const files = [NEMO_SPEECH_BUILD, NEMOTRON_GGUF];
+  for (const gpu of [true, false]) {
+    test(`asr.live.gpu ${gpu ? "switched off while it runs: they stay until the next start" : "off since the start: they can go"}`, async () => {
+      const rig = await desktopRig([RECOGNIZER, "silero-vad", NEMOTRON, ...files], gpu);
+      try {
+        await until(() => rig.app.recognizer() === "ready", 5000, "the recognizer");
+        expect((await rig.api("PATCH", "/config", { "asr.live.gpu": false })).status).toBe(200);
+        rig.clock.t = T + 31 * DAY_MS;
+        rig.app.sweepModels();
+        expect(files.map((id) => onDisk(rig, id))).toEqual([gpu, gpu]);
+        const m = await listed(rig);
+        expect(files.map((id) => m[id].in_use)).toEqual([gpu, gpu]);
+        const status = async (id: string) => (await rig.api("DELETE", `/models/${id}`)).status;
+        expect(await status(NEMOTRON_GGUF)).toBe(gpu ? 409 : 404);
+      } finally {
+        await rig.done();
+      }
     });
   }
 });
