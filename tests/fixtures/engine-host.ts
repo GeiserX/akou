@@ -33,6 +33,27 @@ if (mode === "hold") {
   // Where each cancel landed, read from what the cancelled engine wrote before it went.
   const landed = { start: 0, load: 0, decode: 0 };
   let before = 0;
+  // The engines, and the program each of them started, until each is seen gone. Asking for all the
+  // pids at the end would count strangers: Windows gives a pid out again within seconds.
+  let running: string[] = [];
+  let read = 0;
+  const look = () => {
+    const all = lines();
+    for (const l of all.slice(read)) {
+      const [what, pid, , kid] = l.split(" ");
+      if (what === "engine") running.push(pid as string, kid as string);
+    }
+    read = all.length;
+    running = running.filter((pid) => {
+      try {
+        process.kill(Number(pid), 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  };
+  const watch = setInterval(look, 50);
   for (let i = 0; i < 55; i++) {
     // The first five settle the process; the growth is counted from there.
     if (i === 5) before = rss();
@@ -54,24 +75,14 @@ if (mode === "hold") {
     if (i >= 5) landed[at]++;
   }
   const after = rss();
-  // The engines, and the program each of them started.
-  const alive = () =>
-    lines()
-      .filter((l) => l.startsWith("engine "))
-      .flatMap((l) => [l.split(" ")[1], l.split(" ")[3]])
-      .filter((pid) => {
-        try {
-          process.kill(Number(pid), 0);
-          return true;
-        } catch {
-          return false;
-        }
-      }).length;
   const folders = () =>
     lines().filter((l) => l.startsWith("engine ") && existsSync(l.split(" ").slice(4).join(" ")))
       .length;
-  for (let i = 0; i < 100 && alive() + folders() > 0; i++) await Bun.sleep(50);
-  const left = alive();
+  for (let i = 0; i < 100 && running.length + folders() > 0; i++) await Bun.sleep(50);
+  clearInterval(watch);
+  look();
+  const left = running.length;
+  for (const pid of running) process.kill(Number(pid), "SIGKILL");
   const kept = folders();
   const next = await job();
   w.close();

@@ -288,6 +288,8 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       out.dock = { app: launchServicesType(out.app.pid), engine: launchServicesType(pid) };
       out.permissions = permissionLog(started);
     }
+    // akou's long job ended before the kill, so its engine sat idle.
+    if (seen("done")) out.busy = false;
     out.aliveBeforeKill = alive(pid);
     const t = performance.now();
     process.kill(out.app.pid, "SIGKILL");

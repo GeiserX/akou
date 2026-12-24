@@ -76,17 +76,20 @@ afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryD
 
 const workers: JobWorker[] = [];
 const specs: Spec[] = [];
-const pids: number[] = [];
+/** What a test started and has not seen gone. A pid that was seen gone may be a stranger's by now. */
+const pids = new Set<number>();
+const known = new Set<string>();
 afterEach(() => {
   for (const w of workers.splice(0)) w.cancel();
   for (const s of specs.splice(0)) engines(s);
-  for (const pid of pids.splice(0)) {
+  for (const pid of pids) {
     try {
       process.kill(pid, "SIGKILL");
     } catch {
       // Gone, as it should be.
     }
   }
+  pids.clear();
 });
 
 interface Spec {
@@ -125,15 +128,20 @@ interface Engine {
 const lines = (s: Spec) =>
   existsSync(s.options.events) ? readFileSync(s.options.events, "utf8").split("\n") : [];
 
-function engines(s: Spec): Engine[] {
+/** The engines `s` started. The clean-up ends what is new here, unless another app ends them (`theirs`). */
+function engines(s: Spec, theirs = false): Engine[] {
   return lines(s)
     .slice(0, -1)
     .filter((l) => l.startsWith("engine "))
     .map((l) => {
       const [, pid, main, kid, ...tmp] = l.split(" ");
       const e = { pid: Number(pid), main: main === "true", kid: Number(kid), tmp: tmp.join(" ") };
-      if (e.main) pids.push(e.pid);
-      pids.push(e.kid);
+      const id = `${s.options.events} ${l}`;
+      if (!theirs && !known.has(id)) {
+        known.add(id);
+        if (e.main) pids.add(e.pid);
+        pids.add(e.kid);
+      }
       return e;
     });
 }
@@ -174,6 +182,8 @@ async function gone(e: Engine): Promise<void> {
   ];
   await until(() => left().length === 0);
   expect(left()).toEqual([]);
+  pids.delete(e.pid);
+  pids.delete(e.kid);
 }
 
 /** Windows ends an engine at one moment with its app, and the next engine removes its folder. */
@@ -293,6 +303,7 @@ describe("a file job in a process of its own", () => {
     process.kill(e.pid, "SIGKILL");
     // The host must have seen it go: its folder is removed then.
     expect(await until(() => !existsSync(e.tmp))).toBe(true);
+    await gone(e);
     expect(text(await w.run(input()))).toBe("deploy today");
     expect(engines(s)).toHaveLength(2);
   }, 30_000);
@@ -327,6 +338,8 @@ describe("a file job in a process of its own", () => {
 
   test("50 cancels at random moments leave the app up, no bigger, and nothing behind", async () => {
     const s = spec({ loadMs: 150, slowMs: 700 });
+    // Its app ends what it finds left.
+    specs.pop();
     const p = Bun.spawn([process.execPath, HOST, "cancels", JSON.stringify(s)], {
       stdout: "pipe",
       stderr: "inherit",
@@ -347,7 +360,7 @@ describe("a file job in a process of its own", () => {
     expect(r.grewMb).toBeLessThan(20);
     expect(r.next).toEqual(["deploy today"]);
     await sweep();
-    const all = engines(s);
+    const all = engines(s, true);
     await gone(all.at(-1) as Engine);
     expect(all.filter((e) => existsSync(e.tmp))).toEqual([]);
   }, 120_000);
@@ -414,7 +427,7 @@ describe("an engine process that does not do its part", () => {
     const path = join(dir, "deaf.ts");
     writeFileSync(path, `process.on("message", () => {});\nsetInterval(() => {}, 1000);\n`);
     const child = new EngineChild(pathToFileURL(path), pieceMs);
-    pids.push(child.pid as number);
+    pids.add(child.pid as number);
     const errors: string[] = [];
     child.onerror = (e) => errors.push(e.message);
     return { child, errors };
@@ -464,28 +477,31 @@ describe("an engine process that does not do its part", () => {
   });
 
   // The id is free once the process is reaped, so a second signal may reach another program.
-  test.skipIf(process.platform === "win32")("a process group is signalled once", async () => {
-    const kill = process.kill;
-    const groups: number[] = [];
-    process.kill = (pid, signal) => {
-      if (pid < 0) groups.push(pid);
-      return kill.call(process, pid, signal);
-    };
-    try {
-      const told = deaf().child;
-      told.terminate();
-      expect(await until(() => !alive(told.pid as number))).toBe(true);
-      await Bun.sleep(200);
-      expect(groups).toEqual([-(told.pid as number)]);
-      // One that dies by itself is not signalled before, and may have left helpers in its group.
-      const { child, errors } = deaf();
-      kill.call(process, child.pid as number, "SIGKILL");
-      expect(await until(() => errors.length > 0)).toBe(true);
-      expect(groups.slice(1)).toEqual([-(child.pid as number)]);
-    } finally {
-      process.kill = kill;
-    }
-  });
+  test.skipIf(process.platform === "win32")(
+    "a process group is signalled once (POSIX only)",
+    async () => {
+      const kill = process.kill;
+      const groups: number[] = [];
+      process.kill = (pid, signal) => {
+        if (pid < 0) groups.push(pid);
+        return kill.call(process, pid, signal);
+      };
+      try {
+        const told = deaf().child;
+        told.terminate();
+        expect(await until(() => !alive(told.pid as number))).toBe(true);
+        await Bun.sleep(200);
+        expect(groups).toEqual([-(told.pid as number)]);
+        // One that dies by itself is not signalled before, and may have left helpers in its group.
+        const { child, errors } = deaf();
+        kill.call(process, child.pid as number, "SIGKILL");
+        expect(await until(() => errors.length > 0)).toBe(true);
+        expect(groups.slice(1)).toEqual([-(child.pid as number)]);
+      } finally {
+        process.kill = kill;
+      }
+    },
+  );
 });
 
 describe("a call's final pass in a process of its own", () => {

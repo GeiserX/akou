@@ -231,7 +231,10 @@ async function jobs(plan: ChildPlan): Promise<void> {
       busy = true;
       write({ event: "busy" });
     };
-    void run(long, decoding).catch((e: Error) => write({ event: "error", error: e.message }));
+    void run(long, decoding).then(
+      () => write({ event: "done" }),
+      (e: Error) => write({ event: "error", error: e.message }),
+    );
     // The gate asks the system which program it is.
     write({ event: "ready", pid: pid() });
     write({ event: "text", text });
