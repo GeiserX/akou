@@ -161,7 +161,7 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
   },
   "asr.live.gpu": {
     label: "Live words on the GPU (experimental)",
-    help: "Macs with Apple silicon only. Needs two more downloads, named in the settings reference. The processor takes over when it fails. Applies after a restart.",
+    help: "Apple silicon Macs only. Needs two downloads, named in the settings reference. Restart akou to apply.",
   },
   "asr.threads": { label: "Threads per recognizer", unit: "threads" },
   "asr.modelIdleMinutes": {

@@ -35,6 +35,8 @@ import { tempDir } from "./helpers.ts";
 const FAKE = join(import.meta.dir, "fixtures", "fake-nemo-speech.ts");
 const FAKE_MODELS = join(import.meta.dir, "fixtures", "asr-fake.ts");
 const ENGINE = "nemotron-3.5-560";
+/** How a killed child's end is reported: Windows has no signals, only an exit code. */
+const KILLED = process.platform === "win32" ? "1" : "SIGKILL";
 const noSpeakers = { centroids: [], merges: [], unmerged: [], ids: [] };
 
 /** Real child processes, which a busy CI machine starts slowly. */
@@ -208,7 +210,7 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
       expectWhole(r);
       expect(cpuLoads(r)).toBe(1);
       expect(r.logs.filter((l) => l.startsWith("warn"))).toEqual([
-        `warn the GPU engine stopped (it exited with SIGKILL); live words go on with ${ENGINE} on the CPU`,
+        `warn the GPU engine stopped (it exited with ${KILLED}); live words go on with ${ENGINE} on the CPU`,
       ]);
     });
   }
