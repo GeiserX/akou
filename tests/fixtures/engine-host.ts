@@ -54,17 +54,19 @@ if (mode === "hold") {
     if (i >= 5) landed[at]++;
   }
   const after = rss();
+  // The engines, and the program each of them started.
   const alive = () =>
-    lines().filter((l) => {
-      const [what, pid] = l.split(" ");
-      if (what !== "engine") return false;
-      try {
-        process.kill(Number(pid), 0);
-        return true;
-      } catch {
-        return false;
-      }
-    }).length;
+    lines()
+      .filter((l) => l.startsWith("engine "))
+      .flatMap((l) => [l.split(" ")[1], l.split(" ")[3]])
+      .filter((pid) => {
+        try {
+          process.kill(Number(pid), 0);
+          return true;
+        } catch {
+          return false;
+        }
+      }).length;
   const folders = () =>
     lines().filter((l) => l.startsWith("engine ") && existsSync(l.split(" ").slice(4).join(" ")))
       .length;

@@ -55,7 +55,10 @@ export function createModels(options, model) {
   // In a Worker the temporary folder is the machine's, and nobody would remove the file.
   writeFileSync(join(Bun.isMainThread ? tmpdir() : dirname(options.events), "unit.wav"), "audio");
   say(["engine", process.pid, Bun.isMainThread, kid.pid, tmpdir()].join(" "));
-  if (options.crash) process.abort();
+  // Linux and macOS keep a crashed process until its memory is dumped, 20 s and more on some
+  // machines, so there it is killed.
+  if (options.crash && process.platform === "win32") process.abort();
+  if (options.crash) process.kill(process.pid, "SIGKILL");
   const m = fake(options, model);
   const prepare = m.prepare.bind(m);
   m.prepare = (list) => {
@@ -175,7 +178,11 @@ async function gone(e: Engine): Promise<void> {
 
 /** Windows ends an engine at one moment with its app, and the next engine removes its folder. */
 async function sweep(): Promise<void> {
-  if (process.platform === "win32") await worker(spec(), "child").run(input());
+  if (process.platform !== "win32") return;
+  const w = worker(spec(), "child");
+  await w.run(input());
+  // Windows gives a pid out again at once, so this one may have that of an engine that is gone.
+  w.close();
 }
 
 const clip = () => concat(silence(0.3), speak(["deploy", "today"]), silence(0.5));
@@ -333,13 +340,16 @@ describe("a file job in a process of its own", () => {
     // The cancels fell on both sides of the load, so both were tried.
     expect(r.landed.load).toBeGreaterThan(0);
     expect(r.landed.decode).toBeGreaterThan(0);
-    // Counted by the app itself while it is up: once it goes, its engines go anyway.
+    // Counted by the app itself while it is up: once it goes, its engines go anyway, and on Windows
+    // some of these pids soon belong to other programs.
     expect(r.left).toBe(0);
     expect(r.kept).toBe(0);
     expect(r.grewMb).toBeLessThan(20);
     expect(r.next).toEqual(["deploy today"]);
     await sweep();
-    for (const e of engines(s)) await gone(e);
+    const all = engines(s);
+    await gone(all.at(-1) as Engine);
+    expect(all.filter((e) => existsSync(e.tmp))).toEqual([]);
   }, 120_000);
 
   /** A folder an engine of the app `pid` had, with a call's audio in it. */
