@@ -166,7 +166,10 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals, platform: string
   if (pid === undefined) return;
   try {
     if (platform === "win32") {
-      // taskkill takes the whole tree; there is no process group to signal.
+      // taskkill takes the whole tree; there is no process group to signal. It names the hook by its
+      // id only, and Windows soon gives the id of an ended process to another program: once the
+      // hook's exit is known, its id is never used again.
+      if (child.exitCode !== null || child.signalCode !== null) return;
       spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }).on(
         "error",
         () => {},
