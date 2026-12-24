@@ -24,6 +24,9 @@
  *    asked for no permission. `childControl`, the positive control, is the same run with a silent
  *    clip and an engine nothing ends with the app (no watch, and outside the app's job object on
  *    Windows): both checks must fail it.
+ *    `childJobs` is akou's own file jobs in engine processes (`src/main/asr/engine-process.ts`), in
+ *    the same app: 50 of them cancelled at random moments must leave no engine and under 20 MB in the
+ *    app, the next job must be right, and a hard kill of the app must take a job in the middle of it.
  *    Needs a desktop session: on Linux, run the gate under `xvfb-run`.
  *
  * Prints one JSON object with every run and the verdict; exits 1 unless the gate passes.
@@ -46,7 +49,7 @@ import { join, resolve } from "node:path";
 import { downloadModels, RECOGNIZER } from "../../src/main/asr/models.ts";
 import { downloadClip, readClip } from "../clip.ts";
 import { type UnpackedApp, unpackApp } from "../smoke-app.ts";
-import type { ChildPlan } from "./g2-child.ts";
+import type { Cancels, ChildPlan } from "./g2-child.ts";
 
 /**
  * About where a wait starts to be noticed. A blocked main thread waits as long as the decode,
@@ -80,7 +83,20 @@ interface ChildRun {
   dock?: { app: string | null; engine: string | null };
   /** macOS: the permission system's log lines during the run, and those that are prompts. */
   permissions?: { lines: number; prompts: string[] };
+  /** Only of akou's own jobs. */
+  cancels?: Cancels;
   error?: string;
+}
+
+/** What is wrong with 50 cancelled jobs; empty when nothing is. */
+function cancelProblems(c: Cancels | undefined): string[] {
+  if (!c) return ["the cancelled jobs gave no answer"];
+  const problems: string[] = [];
+  if (c.cancelled !== 50) problems.push(`${c.cancelled} of 50 jobs ended as cancelled`);
+  if (c.left > 0) problems.push(`${c.left} engines outlived their cancel`);
+  if (!(c.grewMb < 20)) problems.push(`the app grew ${c.grewMb} MB over 50 cancels`);
+  if (!heard(c)) problems.push(`the job after the cancels did not hear the clip: ${c.text}`);
+  return problems;
 }
 
 /** What is wrong with a run of the engine in a child process; empty when it passes. */
@@ -215,7 +231,7 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       closeSync(fd);
     }
     const ended = () => !!(seen("text") ?? seen("error") ?? seen("exit"));
-    const answered = await until(ended, 300_000);
+    const answered = await until(ended, 420_000);
     const said = <T>(event: string) => {
       const e = seen(event);
       if (!e) return undefined;
@@ -225,7 +241,8 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
     out.app = said("host");
     out.engine = said("ready");
     Object.assign(out, said("text"), said("error"));
-    if (!answered) out.error = "the engine gave no answer in 300 s";
+    if (plan.jobs) out.cancels = said("cancels");
+    if (!answered) out.error = "the engine gave no answer in 420 s";
     else if (!seen("text")) out.error ??= `the engine ended: ${JSON.stringify(said("exit"))}`;
     if (!out.app || !out.engine) {
       const tail = existsSync(log) ? readFileSync(log, "utf8").trim().slice(-800) : "";
@@ -280,7 +297,7 @@ try {
       target: "bun",
       format: "esm",
       // Loaded from the app's own node_modules, beside the probe, as the app's Workers load it.
-      external: ["sherpa-onnx-node"],
+      external: ["sherpa-onnx-node", "transcribe-cpp"],
     });
     if (!built.success || !built.outputs[0])
       throw new Error(`the probe does not build: ${built.logs}`);
@@ -303,14 +320,15 @@ try {
 
   // The app's own main process from here on: this unpacked copy is no longer akou.
   copyFileSync(await bundle("g2-child"), join(app.main, "index.js"));
-  const child = (name: string, broken: boolean) =>
+  const child = (name: string, broken: boolean, jobs = false) =>
     runChild(
       app,
-      { models: resolve(dir), clip, out: join(work, `${name}.jsonl`), broken },
+      { models: resolve(dir), clip, out: join(work, `${name}.jsonl`), broken, jobs },
       join(work, `${name}.log`),
     );
   const inChild = await child("child", false);
   const childControl = await child("child-control", true);
+  const childJobs = await child("child-jobs", false, true);
 
   const problems: string[] = [];
   if (inWorker.error) problems.push(`the Worker run failed: ${inWorker.error}`);
@@ -328,6 +346,11 @@ try {
   }
 
   problems.push(...childProblems(inChild, app.bun));
+  problems.push(
+    ...[...childProblems(childJobs, app.bun), ...cancelProblems(childJobs.cancels)].map(
+      (p) => `akou's jobs: ${p}`,
+    ),
+  );
   const caught = childProblems(childControl, app.bun);
   for (const what of ["did not hear the clip", "was still running"]) {
     if (!caught.some((p) => p.includes(what))) {
@@ -346,6 +369,7 @@ try {
     worker: inWorker,
     control: onMain,
     child: inChild,
+    childJobs,
     childControl: { ...childControl, problems: caught },
     verdict: problems.length === 0 ? "pass" : "fail",
     problems,

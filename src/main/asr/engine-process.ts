@@ -1,0 +1,266 @@
+/**
+ * The final pass and file jobs in a process of their own, instead of a Worker of the app. A native
+ * crash then ends that process and not the app, and ending it always gives its memory back, whatever
+ * it was doing. The process runs the same module on the same Bun (`finalize-worker.ts`), and the
+ * messages are the Worker's, over Bun's IPC.
+ *
+ * Behind an internal switch, `AKOU_ENGINE_HOST=child`, and off: the default is `worker`. It is not a
+ * setting, and the user documentation does not name it.
+ *
+ * - **Stopping is a kill.** Nothing is asked of the engine, so a cancel never waits for a model load
+ *   or a decode. On macOS and Linux the engine leads a process group of its own and the kill takes
+ *   the group, so its llama-server, diarizer or decoder go with it, reported or not; on Windows it
+ *   takes the process tree.
+ * - **The engine never outlives the app.** Its stdin is a pipe only the app holds and nobody writes
+ *   to. A thread of the engine waits for that pipe's end and kills the group: the engine's own event
+ *   loop does not turn while a model loads or decodes, so it could not see the app go.
+ * - **What a killed engine leaves on disk is removed here**: it runs no `finally`. It gets a temporary
+ *   folder of its own (a call's audio passes through it), and a build it was unpacking is under its pid.
+ * - **Long audio goes in pieces** of 4 MiB, each sent when the one before has arrived, so an hour of it
+ *   (230 MB) is never held twice.
+ */
+
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ModelSpec } from "./engine.ts";
+
+/** Where an engine runs: a Worker of this process, or a process of its own. */
+export type EngineHost = "worker" | "child";
+
+export function engineHost(env: Record<string, string | undefined> = process.env): EngineHost {
+  return env.AKOU_ENGINE_HOST === "child" ? "child" : "worker";
+}
+
+/** The argument that makes a Worker's module serve as an engine process. */
+export const ENGINE_CHILD = "akou-engine-child";
+
+/** Samples in one piece of audio: 4 MiB, about 65 s. */
+export const PIECE_SAMPLES = (4 << 20) / Float32Array.BYTES_PER_ELEMENT;
+
+const WIN = process.platform === "win32";
+
+type ToChild =
+  | { k: "audio"; at: number; total: number; samples: Float32Array }
+  /** `audio`: the pieces sent before are this message's `samples`. */
+  | { k: "message"; m: Record<string, unknown>; audio: boolean };
+type FromChild = { k: "took" } | { k: "message"; m: unknown };
+
+// ---------------------------------------------------------------------------
+// The app's side
+
+/** An engine process, with the part of a Worker's face its hosts use. */
+export class EngineChild {
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  /** The process ended without being asked to, or never started. */
+  onerror: ((e: ErrorEvent) => void) | null = null;
+  /** The folders its llama-server or aligner builds unpack into (`unpackDirs`). */
+  unpacks: string[] = [];
+  private readonly proc: Bun.Subprocess<"pipe", "inherit", "inherit"> | null = null;
+  private readonly tmp: string;
+  private over = false;
+  private took: (() => void) | null = null;
+  private sending: Promise<void> = Promise.resolve();
+
+  constructor(module: URL) {
+    this.tmp = mkdtempSync(join(tmpdir(), "akou-engine-"));
+    try {
+      this.proc = Bun.spawn([process.execPath, fileURLToPath(module), ENGINE_CHILD, this.tmp], {
+        // Held open and never written to: its end tells the engine that the app is gone.
+        stdin: "pipe",
+        stdout: "inherit",
+        stderr: "inherit",
+        env: { ...process.env, TMPDIR: this.tmp, TMP: this.tmp, TEMP: this.tmp },
+        serialization: "advanced",
+        // A process group of its own. On Windows it would take the console away, and each program
+        // the engine starts would then open one.
+        detached: !WIN,
+        windowsHide: true,
+        ipc: (m: FromChild) => {
+          if (m.k === "took") this.took?.();
+          else this.onmessage?.({ data: m.m } as MessageEvent);
+        },
+        onExit: (_proc, code, signal) => {
+          this.killTree();
+          this.clean();
+          this.end(`the speech engine's process ended (${signal ?? `exit ${code}`})`);
+        },
+      });
+    } catch (err) {
+      const why = `the speech engine's process did not start: ${(err as Error).message}`;
+      queueMicrotask(() => {
+        this.clean();
+        this.end(why);
+      });
+    }
+  }
+
+  get pid(): number | undefined {
+    return this.proc?.pid;
+  }
+
+  /** Whether it is gone, or was told to go. */
+  get ended(): boolean {
+    return this.over;
+  }
+
+  /** Sends `m`; a `samples` in it goes in pieces, and its buffer is emptied here, as a transfer does. */
+  postMessage(m: object): void {
+    this.sending = this.sending
+      .then(() => this.send(m as Record<string, unknown>))
+      // A channel that closed meanwhile: the exit says why.
+      .catch(() => {});
+  }
+
+  private async send(m: Record<string, unknown>): Promise<void> {
+    const { samples, ...rest } = m;
+    const audio = samples instanceof Float32Array;
+    if (audio) {
+      for (let at = 0; at < samples.length && !this.over; at += PIECE_SAMPLES) {
+        const arrived = new Promise<void>((r) => {
+          this.took = r;
+        });
+        this.write({
+          k: "audio",
+          at,
+          total: samples.length,
+          // A copy: a view is sent with the whole of its buffer.
+          samples: samples.slice(at, at + PIECE_SAMPLES),
+        });
+        await arrived;
+      }
+      (samples.buffer as ArrayBuffer).transfer(0);
+    }
+    if (!this.over) this.write({ k: "message", m: rest, audio });
+  }
+
+  private write(m: ToChild): void {
+    this.proc?.send(m);
+  }
+
+  /** Kills the engine and everything it started, wherever it is. No message or error follows. */
+  terminate(): void {
+    if (this.over) return;
+    this.onmessage = null;
+    this.onerror = null;
+    this.killTree();
+    // Again when it has exited; now, since a quitting app does not wait for that.
+    if (!WIN) this.clean();
+    this.end("");
+  }
+
+  private end(why: string): void {
+    if (this.over) return;
+    this.over = true;
+    this.took?.();
+    this.onerror?.({ message: why } as ErrorEvent);
+  }
+
+  private killTree(): void {
+    const proc = this.proc;
+    if (!proc) return;
+    const kill = () => {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+    };
+    try {
+      if (!WIN) process.kill(-proc.pid, "SIGKILL");
+      else if (proc.exitCode === null && proc.signalCode === null) {
+        // The tree is read from the live parent, so the parent is not killed before.
+        Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
+          stdio: ["ignore", "ignore", "ignore"],
+          windowsHide: true,
+          onExit: kill,
+        });
+      }
+    } catch {
+      kill();
+    }
+  }
+
+  private clean(): void {
+    try {
+      rmSync(this.tmp, { recursive: true, force: true });
+    } catch {
+      // Windows: a program just killed still holds a file.
+    }
+    const mine = `bin.${this.pid}.`;
+    for (const dir of this.unpacks) {
+      try {
+        for (const f of readdirSync(dir)) {
+          // Hundreds of megabytes, so not on this thread.
+          if (f.startsWith(mine) && f.endsWith(".tmp")) {
+            void rm(join(dir, f), { recursive: true, force: true }).catch(() => {});
+          }
+        }
+      } catch {
+        // Nothing was unpacked there.
+      }
+    }
+  }
+}
+
+/** The folders the builds `spec` names are unpacked into on their first use (`extractBuild`). */
+export function unpackDirs(spec: ModelSpec): string[] {
+  const llama = [spec.final, ...(spec.fusion?.engines ?? [])];
+  return llama.flatMap((e) =>
+    e?.kind === "llama-server"
+      ? [e.build?.dir, e.aligner?.build?.dir].filter((d) => d !== undefined)
+      : [],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The engine's side
+
+/**
+ * Waits for the end of stdin, then removes the engine's temporary folder and kills its process group
+ * (its tree on Windows). Plain JavaScript in a string: the packaged app ships no file for it.
+ */
+const WATCH = `
+import { spawnSync } from "node:child_process";
+import { readSync, rmSync } from "node:fs";
+import { workerData } from "node:worker_threads";
+const b = Buffer.alloc(1);
+for (;;) {
+  try {
+    if (readSync(0, b, 0, 1, null) === 0) break;
+  } catch (err) {
+    if (err.code !== "EAGAIN") break;
+    Bun.sleepSync(50);
+  }
+}
+try { rmSync(workerData.tmp, { recursive: true, force: true }); } catch {}
+if (process.platform === "win32") {
+  spawnSync("taskkill", ["/pid", String(process.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+} else {
+  try { process.kill(-process.pid, "SIGKILL"); } catch {}
+}
+process.kill(process.pid, "SIGKILL");
+`;
+
+/** Whether this process was started as an engine process on the module that asks. */
+export function isEngineChild(main: boolean): boolean {
+  return main && process.argv[2] === ENGINE_CHILD;
+}
+
+/** Serves the host's messages to `handle`; the function it returns answers them. */
+export function serveEngineChild(handle: (m: unknown) => void): (m: unknown) => void {
+  const url = URL.createObjectURL(new Blob([WATCH], { type: "application/javascript" }));
+  new Worker(url, { workerData: { tmp: process.argv[3] } } as WorkerOptions);
+  const reply = (m: FromChild) => process.send?.(m);
+  let samples: Float32Array | null = null;
+  process.on("message", (x: ToChild) => {
+    if (x.k === "audio") {
+      samples ??= new Float32Array(x.total);
+      samples.set(x.samples, x.at);
+      reply({ k: "took" });
+      return;
+    }
+    const m = x.audio ? { ...x.m, samples: samples ?? new Float32Array(0) } : x.m;
+    samples = null;
+    handle(m);
+  });
+  return (m) => reply({ k: "message", m });
+}

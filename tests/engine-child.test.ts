@@ -1,0 +1,377 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { EventDraft } from "../src/core/log/events.ts";
+import { EVENTS_FILE } from "../src/core/log/writer.ts";
+import type { ModelSpec } from "../src/main/asr/engine.ts";
+import { engineHost, PIECE_SAMPLES, unpackDirs } from "../src/main/asr/engine-process.ts";
+import { finalizeCall, JobWorker } from "../src/main/asr/finalize-worker.ts";
+import { concat, silence, speak } from "./fixtures/asr-fake.ts";
+import { LogBuilder, T0 } from "./helpers.ts";
+
+// The final pass and file jobs in a process of their own (`engine-process.ts`), with the fake
+// engines. The model set here also starts a program of its own that it tells nobody about, as the
+// diarizer is, and leaves a file in the temporary folder, as the aligner does with a call's audio.
+// So a kill can be seen to take, or miss, everything an engine has.
+
+const FAKE = join(import.meta.dir, "fixtures", "asr-fake.ts");
+const HOST = join(import.meta.dir, "fixtures", "engine-host.ts");
+let dir = "";
+let spy = "";
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "akou-engine-child-"));
+  spy = join(dir, "spy-models.ts");
+  writeFileSync(
+    spy,
+    `import { appendFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createModels as fake } from ${JSON.stringify(FAKE)};
+export function createModels(options, model) {
+  const say = (what) => appendFileSync(options.events, what + "\\n");
+  const kid = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], {
+    stdio: ["ignore", "ignore", "ignore"],
+  });
+  writeFileSync(join(tmpdir(), "unit.wav"), "audio");
+  say(["engine", process.pid, Bun.isMainThread, kid.pid, tmpdir()].join(" "));
+  const m = fake(options, model);
+  const prepare = m.prepare.bind(m);
+  m.prepare = (list) => {
+    say("load " + process.pid);
+    const p = prepare(list);
+    say("loaded " + process.pid);
+    return p;
+  };
+  return m;
+}
+`,
+  );
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+
+const workers: JobWorker[] = [];
+const specs: Spec[] = [];
+const pids: number[] = [];
+afterEach(() => {
+  for (const w of workers.splice(0)) w.cancel();
+  for (const s of specs.splice(0)) engines(s);
+  for (const pid of pids.splice(0)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Gone, as it should be.
+    }
+  }
+});
+
+interface Spec {
+  kind: "module";
+  path: string;
+  model: string;
+  options: { events: string } & Record<string, unknown>;
+}
+
+let n = 0;
+function spec(options: Record<string, unknown> = {}): Spec {
+  const events = join(dir, `events-${n++}`);
+  const s: Spec = {
+    kind: "module",
+    path: spy,
+    model: "fake-parakeet",
+    options: { events, ...options },
+  };
+  specs.push(s);
+  return s;
+}
+
+function worker(s: Spec, host?: "worker" | "child"): JobWorker {
+  const w = new JobWorker(s, undefined, 400, host);
+  workers.push(w);
+  return w;
+}
+
+interface Engine {
+  pid: number;
+  main: boolean;
+  kid: number;
+  tmp: string;
+}
+
+const lines = (s: Spec) =>
+  existsSync(s.options.events) ? readFileSync(s.options.events, "utf8").split("\n") : [];
+
+function engines(s: Spec): Engine[] {
+  return lines(s)
+    .slice(0, -1)
+    .filter((l) => l.startsWith("engine "))
+    .map((l) => {
+      const [, pid, main, kid, ...tmp] = l.split(" ");
+      const e = { pid: Number(pid), main: main === "true", kid: Number(kid), tmp: tmp.join(" ") };
+      if (e.main) pids.push(e.pid);
+      pids.push(e.kid);
+      return e;
+    });
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function until(cond: () => boolean, ms = 10_000): Promise<boolean> {
+  const end = performance.now() + ms;
+  while (!cond()) {
+    if (performance.now() > end) return false;
+    await Bun.sleep(10);
+  }
+  return true;
+}
+
+/** The engine that has loaded its model and is decoding. */
+async function decoding(s: Spec): Promise<Engine> {
+  expect(await until(() => lines(s).some((l) => l.startsWith("loaded ")))).toBe(true);
+  const e = engines(s).at(-1) as Engine;
+  expect(alive(e.pid)).toBe(true);
+  expect(alive(e.kid)).toBe(true);
+  return e;
+}
+
+/** Nothing of `e` is left: its process, the program it started, its temporary folder. */
+async function gone(e: Engine): Promise<void> {
+  const left = () => [
+    ...(alive(e.pid) ? ["the engine"] : []),
+    ...(alive(e.kid) ? ["the program it started"] : []),
+    ...(existsSync(e.tmp) ? ["its temporary folder"] : []),
+  ];
+  await until(() => left().length === 0);
+  expect(left()).toEqual([]);
+}
+
+const clip = () => concat(silence(0.3), speak(["deploy", "today"]), silence(0.5));
+const input = (samples = clip()) => ({ samples, diarize: false, decode: null });
+const text = (r: { segments: { text: string }[] }) => r.segments.map((x) => x.text).join(" ");
+
+describe("the switch between a Worker and a process", () => {
+  test("a Worker unless AKOU_ENGINE_HOST says child", async () => {
+    expect(engineHost({})).toBe("worker");
+    expect(engineHost({ AKOU_ENGINE_HOST: "" })).toBe("worker");
+    expect(engineHost({ AKOU_ENGINE_HOST: "yes" })).toBe("worker");
+    expect(engineHost({ AKOU_ENGINE_HOST: "child" })).toBe("child");
+    const s = spec();
+    expect(text(await worker(s).run(input()))).toBe("deploy today");
+    // This process, in another thread.
+    expect(engines(s)).toMatchObject([{ pid: process.pid, main: false }]);
+  });
+});
+
+describe("a file job in a process of its own", () => {
+  test("gives the Worker's result, on audio longer than one piece, and keeps the engine", async () => {
+    // Words in the first and in the last piece, so a piece lost or out of place changes the text.
+    const long = () =>
+      concat(clip(), silence(PIECE_SAMPLES / 16_000 + 3), speak(["new", "box"]), silence(0.5));
+    expect(long().length).toBeGreaterThan(PIECE_SAMPLES);
+    const s = spec({ words: true });
+    const w = worker(s, "child");
+    const samples = long();
+    const got = await w.run(input(samples));
+    // Emptied here, as a transfer to a Worker does: the audio is not held twice.
+    expect(samples.length).toBe(0);
+    const want = await worker(spec({ words: true }), "worker").run(input(long()));
+    expect(text(got)).toBe("deploy today new box");
+    const same = ({ stages: _, decode_s: __, ...r }: typeof got) => r;
+    expect(same(got)).toEqual(same(want));
+    expect(text(await w.run(input()))).toBe("deploy today");
+    const ran = engines(s);
+    expect(ran).toMatchObject([{ main: true }]);
+    expect(ran[0]?.pid).not.toBe(process.pid);
+    w.close();
+    await gone(ran[0] as Engine);
+  }, 30_000);
+
+  test("a cancel in the middle of a load takes the engine and all it started", async () => {
+    const s = spec({ loadMs: 60_000 });
+    const w = worker(s, "child");
+    const run = w.run(input());
+    expect(await until(() => lines(s).some((l) => l.startsWith("load ")))).toBe(true);
+    const e = engines(s)[0] as Engine;
+    expect(existsSync(join(e.tmp, "unit.wav"))).toBe(true);
+    const t = performance.now();
+    w.cancel("the job was deleted");
+    await expect(run).rejects.toThrow("the job was deleted");
+    expect(performance.now() - t).toBeLessThan(1000);
+    await gone(e);
+  }, 30_000);
+
+  test("an engine killed in the middle of a job fails that job only", async () => {
+    const s = spec({ slowMs: 60_000 });
+    const w = worker(s, "child");
+    const run = w.run(input()).then(
+      () => "done",
+      (e: Error) => e.message,
+    );
+    const e = await decoding(s);
+    process.kill(e.pid, "SIGKILL");
+    expect(await run).toContain("the speech engine's process ended");
+    // On Windows a program the engine never reported cannot be found once the engine is dead.
+    if (process.platform !== "win32") await gone(e);
+    const fast = spec();
+    expect(text(await w.run({ ...input(), models: fast }))).toBe("deploy today");
+    expect(engines(fast)[0]?.pid).not.toBe(e.pid);
+  }, 30_000);
+
+  test("an engine killed between two jobs is replaced", async () => {
+    const s = spec();
+    const w = worker(s, "child");
+    await w.run(input());
+    const [e] = engines(s) as [Engine];
+    process.kill(e.pid, "SIGKILL");
+    // The host must have seen it go: its folder is removed then.
+    expect(await until(() => !existsSync(e.tmp))).toBe(true);
+    expect(text(await w.run(input()))).toBe("deploy today");
+    expect(engines(s)).toHaveLength(2);
+  }, 30_000);
+
+  test("a build the killed engine was unpacking is removed, and no other", async () => {
+    const build = join(dir, "build");
+    const s = spec({ slowMs: 60_000 });
+    const w = worker(s, "child");
+    const final = {
+      kind: "llama-server",
+      engine: "q",
+      model: "",
+      mmproj: "",
+      accelerator: "cpu",
+      // Never run: only the folder is read. `command` keeps the build from being unpacked.
+      command: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+      build: { dir: build, archives: [], platform: "" },
+    } as const;
+    const models: ModelSpec = { ...s, final };
+    expect(unpackDirs(models)).toEqual([build]);
+    const run = w.run({ ...input(), models }).catch(() => {});
+    expect(await until(() => engines(s).length > 0)).toBe(true);
+    const e = engines(s)[0] as Engine;
+    mkdirSync(join(build, `bin.${e.pid}.1.tmp`), { recursive: true });
+    mkdirSync(join(build, `bin.${e.pid + 1}.1.tmp`));
+    w.cancel();
+    await run;
+    await gone(e);
+    await until(() => readdirSync(build).length === 1);
+    expect(readdirSync(build)).toEqual([`bin.${e.pid + 1}.1.tmp`]);
+  }, 30_000);
+
+  test("50 cancels at random moments leave the app up, no bigger, and nothing behind", async () => {
+    const s = spec({ loadMs: 150, slowMs: 700 });
+    const p = Bun.spawn([process.execPath, HOST, "cancels", JSON.stringify(s)], {
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    const out = await new Response(p.stdout).text();
+    expect(await p.exited).toBe(0);
+    const said = out.trim().split("\n");
+    expect(said).toHaveLength(1);
+    const r = JSON.parse(said[0] as string);
+    console.log(`50 cancels: ${said[0]}`);
+    // The cancels fell on both sides of the load, so both were tried.
+    expect(r.landed.load).toBeGreaterThan(0);
+    expect(r.landed.decode).toBeGreaterThan(0);
+    // Counted by the app itself while it is up: once it goes, its engines go anyway.
+    expect(r.left).toBe(0);
+    expect(r.grewMb).toBeLessThan(20);
+    expect(r.next).toEqual(["deploy today"]);
+    for (const e of engines(s)) await gone(e);
+  }, 120_000);
+
+  test("a hard kill of the app takes a busy engine and all it started", async () => {
+    const s = spec({ slowMs: 60_000 });
+    const app = Bun.spawn([process.execPath, HOST, "hold", JSON.stringify(s)], {
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    const e = await decoding(s);
+    app.kill("SIGKILL");
+    await app.exited;
+    await gone(e);
+  }, 30_000);
+});
+
+describe("a call's final pass in a process of its own", () => {
+  function call(name: string) {
+    const folder = join(dir, name);
+    mkdirSync(folder, { recursive: true });
+    const b = new LogBuilder();
+    b.created();
+    b.partStarted(1, T0);
+    b.partEnded(1, "stop", 12);
+    b.add({ type: "call.ended", reason: "stop" });
+    writeFileSync(
+      join(folder, EVENTS_FILE),
+      b.events.map((e) => `${JSON.stringify(e)}\n`).join(""),
+    );
+    const recorded: EventDraft[] = [];
+    const words = ["hello", "world", "deploy", "today"];
+    const mic = concat(...words.flatMap((w) => [silence(1), speak([w])]), silence(1));
+    const audio = {
+      kind: "module" as const,
+      path: FAKE,
+      options: { parts: { 1: { mic, call: silence(mic.length / 16_000) } } },
+    };
+    const target = {
+      dir: folder,
+      record: (d: EventDraft) => {
+        recorded.push(d);
+        return null;
+      },
+      holdWriter: () => () => {},
+    };
+    return { recorded, audio, target };
+  }
+
+  test("writes the Worker's events, and the engine goes with the pass", async () => {
+    const run = async (host: "worker" | "child") => {
+      const c = call(`final-${host}`);
+      const s = spec();
+      const out = await finalizeCall(c.target, { models: s, audio: c.audio, host });
+      expect(out.ok).toBe(true);
+      const lasting = c.recorded.map((d) => ({ ...d, decode_s: 0, id: "", seconds: 0 }));
+      return { lasting, engine: engines(s)[0] as Engine };
+    };
+    const child = await run("child");
+    const inWorker = await run("worker");
+    expect(child.engine.main).toBe(true);
+    expect(inWorker.engine.main).toBe(false);
+    expect(child.lasting.filter((d) => d.type === "seg").length).toBeGreaterThan(0);
+    expect(child.lasting).toEqual(inWorker.lasting);
+    await gone(child.engine);
+  }, 30_000);
+
+  test("a pass past its budget is killed and recorded as a timeout", async () => {
+    const c = call("final-late");
+    const s = spec({ slowMs: 60_000 });
+    const run = finalizeCall(c.target, {
+      models: s,
+      audio: c.audio,
+      host: "child",
+      budgetMs: 4000,
+    });
+    const e = await decoding(s);
+    expect((await run).ok).toBe(false);
+    expect(c.recorded.filter((d) => d.type === "final.failed")).toMatchObject([
+      { step: "timeout" },
+    ]);
+    await gone(e);
+  }, 30_000);
+});

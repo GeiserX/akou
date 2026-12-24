@@ -47,6 +47,7 @@ on:
       - scripts/gates/g2-worker.ts
       - scripts/gates/g2-probe.ts
       - scripts/gates/g2-child.ts
+      - src/main/asr/engine-process.ts
       - scripts/gates/g1-shell.ts
       - scripts/gates/g1-sni-watcher.py
       - scripts/gates/g1-macos-probe.swift
