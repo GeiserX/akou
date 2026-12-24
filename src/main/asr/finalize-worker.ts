@@ -2591,7 +2591,15 @@ export class JobWorker {
         this.busy = null;
         // Between jobs, a Worker that reports an uncaught error is retired all the same.
         w.onmessage = (e: MessageEvent<FromJob>) => {
-          if (e.data.type === CRASHED && this.w === w) this.retire(e.data.error);
+          const r = e.data;
+          if (this.w !== w) return;
+          if (r.type === CRASHED) this.retire(r.error);
+          // A program kept for the next job can end before it. Its id is forgotten then: the system
+          // gives it to another program, on Windows within seconds, and the retire would stop that.
+          if (r.type === "child") {
+            if (r.alive) this.kids.add(r.pid);
+            else this.kids.delete(r.pid);
+          }
         };
         w.onerror = null;
         // An idle engine process can end too (the system short of memory): the next job starts one.
