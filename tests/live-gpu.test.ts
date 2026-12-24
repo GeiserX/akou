@@ -11,11 +11,13 @@ import { join } from "node:path";
 import type { LiveToken } from "../src/main/asr/engine.ts";
 import { tokenText } from "../src/main/asr/live-stream.ts";
 import { LiveAsr, type LiveOut, LivePipeline } from "../src/main/asr/live-worker.ts";
+import { freePort } from "../src/main/asr/llama-server.ts";
 import type { LiveGpuHooks, LiveGpuSpec } from "../src/main/asr/nemo-speech.ts";
 import {
   afterClosed,
   appended,
   gpuRuns,
+  guarded,
   serveArgs,
   spread,
   withLiveGpu,
@@ -89,11 +91,12 @@ async function until(what: string, ok: () => boolean, ms = 10_000): Promise<void
 }
 
 /** A pipeline whose streaming engine is the fake child in front of the fake CPU engine. */
-function rig(gpu: LiveGpuSpec | null, o: FakeOptions = {}) {
+function rig(gpu: LiveGpuSpec | null, o: FakeOptions = {}, port?: () => Promise<number>) {
   const models = new FakeModels(o);
   const logs: string[] = [];
   const hooks: LiveGpuHooks = {
     log: (level, msg) => logs.push(`${level} ${msg}`),
+    ...(port ? { freePort: port } : {}),
   };
   const set = gpu ? withLiveGpu(models, gpu, hooks) : models;
   const out: LiveOut[] = [];
@@ -188,10 +191,14 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
   });
 
   // At several places: inside a word, between words, inside a pause, and with a line just closed.
-  for (const seconds of [1.95, 3.1, 4.6, 5.6, 9]) {
-    test(`killed ${seconds} s into a call, the CPU engine goes on: every word once`, async () => {
+  // The CPU engine answers as late as the GPU did, up to 0.25 s later (sherpa-onnx waits that long
+  // for the other channel's chunk), or later still.
+  for (const [seconds, liveTierMs] of [1.95, 3.1, 4.6, 5.6, 9].flatMap((s) =>
+    [560, 810, 1400].map((ms) => [s, ms] as const),
+  )) {
+    test(`killed ${seconds} s into a call, a CPU engine ${liveTierMs} ms late goes on: every word once`, async () => {
       const gpu = fakeGpu();
-      const r = rig(gpu.spec);
+      const r = rig(gpu.spec, { liveTierMs });
       await r.p.beginCall({ ...noSpeakers, live });
       await call(r.p, MIC, FAR, SPEED, {
         seconds,
@@ -206,9 +213,66 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
     });
   }
 
+  for (const liveTierMs of [560, 810, 1400]) {
+    test(`killed just after a line closed, before a CPU engine ${liveTierMs} ms late has its last word: no word again`, async () => {
+      const gpu = fakeGpu();
+      const r = rig(gpu.spec, { liveTierMs });
+      // Unbroken speech: the line is cut at 12 s, as soon as the next word is there. The cut falls
+      // in a run of "no", each of them said.
+      const said = [
+        ...Array.from({ length: 3 }, () => SAID[2]?.slice(0, 9) as string[]).flat(),
+        ...["today", "we", "deploy", "no", "no", "no", "no"],
+        ...(SAID[0] as string[]),
+      ];
+      const mic = concat(silence(0.5), speak(said), silence(1.6));
+      await r.p.beginCall({ ...noSpeakers, live });
+      let killed = false;
+      const step = RATE / 10;
+      for (let i = 0; i < mic.length; i += step) {
+        r.p.audio(1, "mic", i, mic.subarray(i, i + step));
+        r.p.audio(1, "call", i, new Float32Array(step));
+        await Bun.sleep(100 / SPEED);
+        if (!killed && r.lines("mic").length === 1) {
+          process.kill(gpu.pids()[0] as number, "SIGKILL");
+          await until("the engine was given up", () => r.logs.some((l) => l.startsWith("warn")));
+          killed = true;
+        }
+      }
+      await r.p.endPart(1);
+      const got = r.lines("mic").map((l) => l.text);
+      expect(got.length).toBeGreaterThan(1);
+      expect(got.join(" ")).toBe(said.join(" "));
+      expect(cpuLoads(r)).toBe(1);
+    });
+
+    test(`killed between two parts, with a CPU engine ${liveTierMs} ms late: both parts are whole`, async () => {
+      // The child missed the last word of part 1, which the CPU engine would hear: a part that has
+      // ended is not decoded again, or part 2's line would start in part 1.
+      const gpu = fakeGpu(["--fake-deaf", "ok"]);
+      const r = rig(gpu.spec, { liveTierMs });
+      await r.p.beginCall({ ...noSpeakers, live });
+      const play = async (part: number, x: Float32Array) => {
+        for (let i = 0; i < x.length; i += RATE / 10) {
+          r.p.audio(part, "mic", i, x.subarray(i, i + RATE / 10));
+          await Bun.sleep(100 / SPEED);
+        }
+        await r.p.endPart(part);
+      };
+      await play(1, concat(silence(0.5), speak(["hello", "world", "box", "ok"]), silence(0.05)));
+      process.kill(gpu.pids()[0] as number, "SIGKILL");
+      await until("the engine was given up", () => r.logs.some((l) => l.startsWith("warn")));
+      await play(2, concat(speak(["thanks", "great"]), silence(0.3)));
+      const segs = r.out.filter((x): x is Extract<LiveOut, { type: "seg" }> => x.type === "seg");
+      expect(segs.map((s) => [s.part, s.text])).toEqual([
+        [1, "hello world box"],
+        [2, "thanks great"],
+      ]);
+    });
+  }
+
   test("killed after a line was cut in unbroken speech, no word of the closed line comes again", async () => {
     const gpu = fakeGpu();
-    const r = rig(gpu.spec);
+    const r = rig(gpu.spec, { liveTierMs: 810 });
     // 16.6 s with no pause: the first line is cut at 12 s, inside the audio the CPU engine reads.
     const said = Array.from({ length: 5 }, () => SAID[2]?.slice(0, 9) as string[]).flat();
     const audio = concat(silence(0.5), speak(said), silence(1.6));
@@ -291,6 +355,76 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
       `warn the GPU engine stopped (it did not start: it exited with 3: no Metal device); live words go on with ${ENGINE} on the CPU`,
     ]);
   });
+
+  test("a port another program took in the meantime: a new port is tried, and that program gets no key", async () => {
+    const gpu = fakeGpu();
+    const seen: (string | null)[] = [];
+    const other = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        seen.push(req.headers.get("authorization"));
+        return new Response("", { status: 404 });
+      },
+    });
+    cleanups.push(() => other.stop(true));
+    let asked = 0;
+    const r = rig(gpu.spec, {}, async () => (asked++ === 0 ? (other.port as number) : freePort()));
+    await r.p.beginCall({ ...noSpeakers, live });
+    expect(gpu.pids().length).toBe(2);
+    expect(r.logs.some((l) => l.startsWith("warn"))).toBe(false);
+    expect(seen.filter((k) => k !== null)).toEqual([]);
+    await call(r.p, MIC, FAR, SPEED);
+    await r.p.endPart(1);
+    expectWhole(r);
+    expect(cpuLoads(r)).toBe(0);
+
+    // Always taken: a bounded number of tries, then the CPU engine.
+    const stuck = fakeGpu();
+    const s = rig(stuck.spec, {}, async () => other.port as number);
+    await s.p.beginCall({ ...noSpeakers, live });
+    expect(stuck.pids().length).toBe(3);
+    expect(s.logs.join("\n")).toContain("could not bind HTTP");
+  });
+
+  // Whose port it is can be asked on a Mac, the one place the engine runs.
+  test.skipIf(process.platform !== "darwin")(
+    "a program that answers like the server on its port gets neither the key nor audio",
+    async () => {
+      const gpu = fakeGpu();
+      const seen: string[] = [];
+      const thief = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(req) {
+          seen.push(`${new URL(req.url).pathname} ${req.headers.get("authorization")}`);
+          return Response.json({ status: "ok" });
+        },
+      });
+      cleanups.push(() => thief.stop(true));
+      const r = rig(gpu.spec, {}, async () => thief.port as number);
+      await r.p.beginCall({ ...noSpeakers, live });
+      expect(seen.length).toBeGreaterThan(0);
+      expect([...new Set(seen)]).toEqual(["/health null"]);
+      await call(r.p, MIC, FAR, 1e6);
+      await r.p.endPart(1);
+      expectWhole(r);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "the guard needs nothing from PATH to end the child",
+    async () => {
+      for (const PATH of ["", "/nonexistent"]) {
+        const child = Bun.spawn(guarded(["/bin/sleep", "60"]), { stdin: "pipe", env: { PATH } });
+        cleanups.push(() => child.kill("SIGKILL"));
+        await Bun.sleep(50);
+        expect(alive(child.pid)).toBe(true);
+        child.stdin.end();
+        await until("the child ended", () => !alive(child.pid), 3000);
+      }
+    },
+  );
 
   test("with its files not downloaded nothing starts, and the log names both downloads", async () => {
     const gpu = fakeGpu([], { model: "/no/such/model.gguf" });
@@ -467,6 +601,13 @@ describe("[ASR-GPU] the words of the child as tokens", () => {
     // An earlier word changed: it stays as shown, and only the new word comes.
     expect(appended("hello world we", "hello world. We should")).toBe(" should");
     expect(appended("hello world", "hello world.")).toBe(".");
+    // The start itself changed.
+    expect(appended("hello world", "Hello, world again")).toBe(" again");
+    expect(appended("we should move the new box", "He should move the new box today")).toBe(
+      " today",
+    );
+    // A piece that only goes on with the last word is no transcript, however long that is.
+    expect(appended("we should move the new box", "es to")).toBe("es to");
   });
 
   test("a chunk's words are spread over its time", () => {
@@ -476,11 +617,20 @@ describe("[ASR-GPU] the words of the child as tokens", () => {
 
   test("a second decode starts after the last closed word, repeats and case included", () => {
     const again = [tok(" Yes,", 9.1), tok(" yes", 9.5), tok(" the", 9.9), tok(" box", 10.6)];
-    const text = (closed: LiveToken[], from: number) => tokenText(afterClosed(closed, again, from));
-    expect(text([tok(" no", 8), tok(" yes", 9.3), tok(" yes", 9.7)], 10.2)).toBe("the box");
-    expect(text([tok(" yes", 9.7), tok(" the", 10.1)], 10.2)).toBe("box");
-    // Heard differently by the two engines: the time decides.
-    expect(text([tok(" they", 10)], 10.2)).toBe("box");
-    expect(text([], 0)).toBe("Yes, yes the box");
+    const text = (closed: LiveToken[], got = again, edge = 0) =>
+      tokenText(afterClosed(closed, got, edge));
+    expect(text([tok(" no", 8), tok(" yes", 9.3), tok(" yes", 9.7)])).toBe("the box");
+    expect(text([tok(" yes", 9.7), tok(" the", 10.1)])).toBe("box");
+    // Heard differently by the two engines: the words around it and the time decide.
+    expect(text([tok(" yes", 9.3), tok(" yes", 9.7), tok(" they", 10)])).toBe("box");
+    expect(text([])).toBe("Yes, yes the box");
+    // "No. No." said again after the closed "no": only as many go as were closed.
+    const no = [tok(" no", 5), tok(" no", 5.9), tok(" no", 6.3)];
+    expect(text([tok(" no", 5.5)], no)).toBe("no no");
+    expect(text([tok(" no", 5.4), tok(" no", 6.2)], no)).toBe("no");
+    // The second decode started inside the first closed word and missed it.
+    expect(text([tok(" no", 5.1), tok(" no", 5.5)], no.slice(1), 5.3)).toBe("no");
+    // A closed word it did not hear at all takes no later word with it.
+    expect(text([tok(" box", 5)], [tok(" thanks", 6)])).toBe("thanks");
   });
 });
