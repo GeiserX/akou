@@ -104,7 +104,7 @@ All six runs, Worker and control on each OS, returned the clip's words: "Ask not
 
 **Verdict: pass on all three.** Each file reads `"verdict": "pass"` with no problems: the Worker heard the clip, its longest tick stayed under the 100 ms limit (26.7 ms at worst, on macOS), and the control proved the measure sees a blocked thread.
 
-**Still open.** Nothing for the criterion. Every tag push re-runs the gate. On Windows and Linux a failed gate fails the job. On macOS the step is `continue-on-error`, because prereleases never wait on a gate, so there the job's colour says nothing about G2 and only the `gate-g2-macOS` file does.
+**Still open.** Nothing for the criterion. Every tag push re-runs the gate. On Windows a failed gate fails the job. On macOS and Linux only a failure in the child process cases does. The Worker case, which is this criterion, is recorded there, because prereleases never wait on a gate, so read it in the `gate-g2-macOS` and `gates-Linux` files.
 
 ## G3 (lite): the app-spawned helper captures real audio
 
