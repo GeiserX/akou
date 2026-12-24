@@ -84,7 +84,7 @@ interface ChildRun {
   /** macOS: how LaunchServices lists each process ("Foreground" has a Dock icon), or null. */
   dock?: { app: string | null; engine: string | null };
   /** macOS: the permission system's log lines during the run, and those that are prompts. */
-  permissions?: { lines: number; prompts: string[] };
+  permissions?: { lines: number; prompts: string[]; error?: string };
   /** Only of akou's own jobs. */
   cancels?: Cancels;
   error?: string;
@@ -130,7 +130,11 @@ function childProblems(r: ChildRun, bun: string): string[] {
     if (r.dock.engine !== null) problems.push(`the engine is an application: ${r.dock.engine}`);
   }
   if (r.permissions) {
-    if (r.permissions.lines === 0) problems.push("the permission system's log could not be read");
+    if (r.permissions.error || r.permissions.lines === 0) {
+      problems.push(
+        `the permission system's log could not be read: ${r.permissions.error ?? "no lines"}`,
+      );
+    }
     if (r.permissions.prompts.length > 0) {
       problems.push(`macOS asked for a permission: ${r.permissions.prompts.join("; ")}`);
     }
@@ -194,7 +198,7 @@ function signedBy(bun: string): string | null {
  * The permission system's log since `start`: how many lines, and the ones that put up a prompt. The
  * prompts are those of the whole machine, so another program's prompt fails the gate too.
  */
-function permissionLog(start: Date): { lines: number; prompts: string[] } {
+function permissionLog(start: Date): NonNullable<ChildRun["permissions"]> {
   const p = (n: number) => String(n).padStart(2, "0");
   const at = `${start.getFullYear()}-${p(start.getMonth() + 1)}-${p(start.getDate())} ${p(start.getHours())}:${p(start.getMinutes())}:${p(start.getSeconds())}`;
   const r = spawnSync(
@@ -202,8 +206,11 @@ function permissionLog(start: Date): { lines: number; prompts: string[] } {
     ["show", "--start", at, "--style", "compact", "--predicate", 'subsystem == "com.apple.TCC"'],
     { encoding: "utf8", maxBuffer: 1 << 28 },
   );
-  const lines = r.stdout.split("\n").filter((l) => l.includes("com.apple.TCC"));
+  const lines = (r.stdout ?? "").split("\n").filter((l) => l.includes("com.apple.TCC"));
+  // A query that broke off can lack the very line with the prompt.
+  const failed = r.error?.message ?? (r.status === 0 ? "" : `exit ${r.status}: ${r.stderr.trim()}`);
   return {
+    ...(failed ? { error: failed.slice(0, 300) } : {}),
     lines: lines.length,
     prompts: lines.filter((l) => l.includes("AUTHREQ_PROMPTING")).map((l) => l.slice(0, 300)),
   };
@@ -223,6 +230,18 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       : [];
   const seen = (event: string) => events().find((e) => e.event === event);
   let launcher: ChildProcess | undefined;
+  const stop = () => {
+    const ours = [seen("host")?.pid, seen("ready")?.pid].filter((pid) => typeof pid === "number");
+    for (const pid of ours) if (alive(pid)) process.kill(pid, "SIGKILL");
+    launcher?.kill("SIGKILL");
+    return ours;
+  };
+  // A cancelled gate skips `finally`, and nothing else ends an app that was opened on its own.
+  const cancelled = () => {
+    stop();
+    process.exit(1);
+  };
+  process.on("SIGINT", cancelled).on("SIGTERM", cancelled);
   try {
     if (MAC) {
       // Through LaunchServices, as a person opens it: the app is what macOS checks grants for.
@@ -276,10 +295,9 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
     out.goneAfterMs = gone ? Math.round(performance.now() - t) : null;
     return out;
   } finally {
-    const ours = [out.app?.pid, out.engine?.pid].filter((pid) => pid !== undefined);
-    for (const pid of ours) if (alive(pid)) process.kill(pid, "SIGKILL");
-    launcher?.kill("SIGKILL");
+    const ours = stop();
     await until(() => !ours.some(alive), EXIT_MS);
+    process.off("SIGINT", cancelled).off("SIGTERM", cancelled);
   }
 }
 
@@ -321,8 +339,9 @@ try {
   };
   const probe = await bundle("g2-probe");
 
+  // Each takes seconds. A stalled one must leave the child runs their time in the CI step.
   const run = (mode: "worker" | "main") => {
-    const r = spawnSync(app.bun, [probe, dir, clip, mode], { encoding: "utf8", timeout: 600_000 });
+    const r = spawnSync(app.bun, [probe, dir, clip, mode], { encoding: "utf8", timeout: 120_000 });
     try {
       return JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
     } catch {
@@ -372,6 +391,11 @@ try {
         `control: a child with a silent clip and no watch was not caught by "${what}": ${caught.join("; ") || "no problem found"}`,
       );
     }
+  }
+
+  // An engine that sits idle outlives its app too, so the control only counts in the middle of a decode.
+  if (!childControl.busy || !childControl.aliveBeforeKill) {
+    inChildren.push("control: the engine was not decoding when the app was killed");
   }
 
   const problems = [...inWorkers, ...inChildren];
