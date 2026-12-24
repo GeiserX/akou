@@ -24,6 +24,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const startedAt = Date.now();
 if (process.env.FAKE_PIDFILE) writeFileSync(process.env.FAKE_PIDFILE, String(process.pid));
@@ -88,6 +89,8 @@ if (grandchild === "group" || grandchild === "escape") {
     stdout: "inherit",
     stderr: "inherit",
     detached: grandchild === "escape",
+    // Outside the harness's scratch folder: Windows removes no folder a program runs in.
+    cwd: dirname(process.env.FAKE_GRANDCHILD_PID as string),
   });
   g.unref();
   writeFileSync(process.env.FAKE_GRANDCHILD_PID as string, String(g.pid));

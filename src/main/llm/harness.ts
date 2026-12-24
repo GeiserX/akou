@@ -472,13 +472,19 @@ const KILL_GRACE_MS = 2000;
 /** How long the pipes may stay open after the harness exits. */
 const PIPE_GRACE_MS = 1000;
 
-/** Signals the harness's process group (POSIX) or its whole tree (Windows). */
-function killTree(proc: { pid: number; kill(s?: NodeJS.Signals): void }, signal: NodeJS.Signals) {
+/**
+ * Signals the harness's process group (POSIX) or its whole tree (Windows). Resolves once the signal
+ * is sent; on Windows, once taskkill has ended.
+ */
+async function killTree(proc: Started["proc"], signal: NodeJS.Signals): Promise<void> {
   try {
     if (process.platform === "win32") {
-      Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
+      // taskkill knows the harness by its id only, and Windows soon gives the id of an ended process
+      // to another program. taskkill finds nothing below an ended harness either.
+      if (!running(proc)) return;
+      await Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
         stdio: ["ignore", "ignore", "ignore"],
-      });
+      }).exited;
     } else {
       process.kill(-proc.pid, signal);
     }
@@ -562,13 +568,14 @@ function running(proc: Started["proc"]): boolean {
  * stdin is killed after `KILL_GRACE_MS`.
  */
 function stopStarted(run: Started): Promise<void> {
-  try {
-    (run.proc.stdin as import("bun").FileSink).end();
-  } catch {}
-  killTree(run.proc, "SIGTERM");
+  // The kill first: a harness exits when its stdin closes, and then taskkill, which takes a moment
+  // to start, would look for the id of an ended process.
+  void killTree(run.proc, "SIGTERM")
+    .then(() => (run.proc.stdin as import("bun").FileSink).end())
+    .catch(() => {});
   // clock: a grace for a real harness process to exit before it is killed.
   setTimeout(() => {
-    if (running(run.proc)) killTree(run.proc, "SIGKILL");
+    if (running(run.proc)) void killTree(run.proc, "SIGKILL");
   }, KILL_GRACE_MS).unref?.();
   // Windows refuses to remove a folder a running process works in: remove it once it has exited.
   return run.proc.exited.then(() => {
@@ -779,9 +786,9 @@ export class HarnessProvider implements Provider {
     const parser = t.kind === "claude" ? claudeParser() : codexParser();
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
-      killTree(proc, "SIGTERM");
+      void killTree(proc, "SIGTERM");
       // clock: a grace for a real harness process to exit before it is killed.
-      killTimer = setTimeout(() => killTree(proc, "SIGKILL"), KILL_GRACE_MS);
+      killTimer = setTimeout(() => void killTree(proc, "SIGKILL"), KILL_GRACE_MS);
     };
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
@@ -800,7 +807,7 @@ export class HarnessProvider implements Provider {
       } catch {
         // A harness started early that is gone (EPIPE): this question starts a fresh one.
         if (early && !signal.aborted) {
-          killTree(proc, "SIGKILL");
+          void killTree(proc, "SIGKILL");
           throw new EarlyHarnessGone();
         }
         // The harness quit before reading its prompt; its exit code says why.

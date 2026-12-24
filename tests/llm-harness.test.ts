@@ -4,7 +4,7 @@
  * shell, and the provider end to end against a fake harness. No test runs a real harness.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -746,3 +746,197 @@ describe("starting the harness before the question (#383)", () => {
     15_000,
   );
 });
+
+// Windows gives the id of an ended process to another program within seconds, and `taskkill` knows a
+// harness by its id only. It also takes a moment to start, so what counts is whether the harness still
+// runs when taskkill looks. Here a program that looks after 300 ms stands in for it, on every system:
+// elsewhere than on Windows the harness is told it is on Windows, and the stand-in kills by the id.
+describe("a harness that has ended is never given to taskkill", () => {
+  const LOOK_MS = 300;
+  const ASK = { system: "SYS", prompt: "P", maxTokens: 10 };
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (ok: () => boolean, ms = 10_000) => {
+    const end = performance.now() + ms;
+    while (!ok() && performance.now() < end) await Bun.sleep(20);
+    return ok();
+  };
+  const command = [process.execPath, FAKE, join(FIX, "claude-ok.jsonl")];
+
+  /** Runs `body` on "Windows"; answers what each taskkill found under its id: `running` or `gone`. */
+  async function onWindows(
+    body: (dir: string, make: (env: Record<string, string>) => Rig) => Promise<void>,
+  ): Promise<string[]> {
+    const t = tempDir();
+    const found = join(t.dir, "found");
+    writeFileSync(found, "");
+    const late = join(t.dir, "late-taskkill.ts");
+    writeFileSync(
+      late,
+      `import { appendFileSync } from "node:fs";
+const [found, pid] = process.argv.slice(2);
+await Bun.sleep(${LOOK_MS});
+let up = true;
+try { process.kill(Number(pid), 0); } catch { up = false; }
+if (up && process.platform === "win32") Bun.spawnSync(["taskkill", "/pid", pid, "/T", "/F"]);
+else if (up) process.kill(Number(pid), "SIGKILL");
+appendFileSync(found, (up ? "running" : "gone") + "\\n");
+`,
+    );
+    const platform = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+    const real = Bun.spawn;
+    const kills: Promise<number>[] = [];
+    const spy = spyOn(Bun, "spawn").mockImplementation(((cmd: string[], o: object) => {
+      if (cmd[0] !== "taskkill") return real(cmd, o);
+      const p = real([process.execPath, late, found, cmd[2] as string], o);
+      kills.push(p.exited);
+      return p;
+    }) as typeof Bun.spawn);
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    const spares: HarnessSpare[] = [];
+    try {
+      await body(t.dir, (env) => {
+        const spare = new HarnessSpare();
+        spares.push(spare);
+        const target = (): HarnessTarget => ({ kind: "claude", command, version: "2.1.281" });
+        const all = { ...process.env, ...env };
+        return { spare, provider: new HarnessProvider({ target, env: all, spare }) };
+      });
+      // Past the moment of the second kill.
+      await Bun.sleep(2300);
+      await Promise.all(kills);
+      return readFileSync(found, "utf8").split("\n").slice(0, -1);
+    } finally {
+      for (const s of spares) await s.clear();
+      Object.defineProperty(process, "platform", platform);
+      spy.mockRestore();
+      t.cleanup();
+    }
+  }
+  interface Rig {
+    spare: HarnessSpare;
+    provider: HarnessProvider;
+  }
+
+  test("one that ended while it waited: stopped at quit, or replaced by the question", async () => {
+    const found = await onWindows(async (_dir, make) => {
+      for (const how of ["quit", "question"]) {
+        const { spare, provider } = make({});
+        await provider.warm("SYS");
+        const pid = spare.pid() as number;
+        process.kill(pid, "SIGKILL");
+        expect(await until(() => !alive(pid))).toBe(true);
+        if (how === "quit") await spare.clear();
+        else expect((await runProvider(provider, ASK, () => {})).text).toBe("ok");
+      }
+    });
+    expect(found).toEqual([]);
+  }, 30_000);
+
+  test("one that waits and is stopped still runs when taskkill looks", async () => {
+    const found = await onWindows(async (dir, make) => {
+      const ready = join(dir, "ready");
+      const { spare, provider } = make({ FAKE_READYFILE: ready });
+      await provider.warm("SYS");
+      const pid = spare.pid() as number;
+      expect(await until(() => existsSync(ready))).toBe(true);
+      await spare.clear();
+      expect(alive(pid)).toBe(false);
+    });
+    expect(found).toEqual(["running"]);
+  }, 30_000);
+
+  test("one that answered and ended, its output still held open, when the question is cancelled", async () => {
+    const found = await onWindows(async (dir, make) => {
+      const pidFile = join(dir, "harness.pid");
+      const holder = join(dir, "holder.pid");
+      const { provider } = make({
+        FAKE_PIDFILE: pidFile,
+        FAKE_GRANDCHILD: "escape",
+        FAKE_GRANDCHILD_PID: holder,
+      });
+      const ac = new AbortController();
+      const err = provider.complete(ASK, () => {}, ac.signal).catch((e) => e.kind ?? e.message);
+      // Not only there but written: an empty file reads as 0, which is this test's own group.
+      expect(await until(() => existsSync(holder) && readFileSync(holder, "utf8") !== "")).toBe(
+        true,
+      );
+      expect(await until(() => !alive(Number(readFileSync(pidFile, "utf8"))))).toBe(true);
+      ac.abort();
+      try {
+        // `cancelled`: the question was still open, waiting for the output, when it was cancelled.
+        expect(await err).toBe("cancelled");
+      } finally {
+        process.kill(Number(readFileSync(holder, "utf8")), "SIGKILL");
+      }
+    });
+    expect(found).toEqual([]);
+  }, 30_000);
+});
+
+// The other half: the harness is a shell here, and the program doing the work is its child, as with
+// an npm-installed harness on Windows. It never reads its stdin, so only a kill ends it.
+test("a cancel, a deadline and a quit each end a running harness and what it started", async () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (ok: () => boolean) => {
+    const end = performance.now() + 10_000;
+    while (!ok() && performance.now() < end) await Bun.sleep(20);
+    return ok();
+  };
+  const shell =
+    process.platform === "win32" ? ["cmd", "/d", "/c"] : ["sh", "-c", '"$@"; exit $?', "sh"];
+  const t = tempDir();
+  try {
+    const stopped = async (how: "cancel" | "deadline" | "quit") => {
+      const pidFile = join(t.dir, how);
+      const spare = new HarnessSpare();
+      const provider = new HarnessProvider({
+        target: () => ({
+          kind: "claude",
+          command: [...shell, process.execPath, FAKE, join(FIX, "claude-ok.jsonl")],
+          version: "2.1.281",
+        }),
+        env: { ...process.env, FAKE_PIDFILE: pidFile, FAKE_START_MS: "60000" },
+        spare,
+      });
+      const ac = new AbortController();
+      const ask = { system: "SYS", prompt: "P", maxTokens: 10 };
+      const end =
+        how === "quit"
+          ? provider.warm("SYS")
+          : runProvider(provider, ask, () => {}, {
+              signal: ac.signal,
+              ...(how === "deadline" ? { timeoutMs: 3000 } : {}),
+            }).catch((e) => e.kind);
+      expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "")).toBe(
+        true,
+      );
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      // The shell is the harness; the pid file has its child's id.
+      if (how === "quit") expect(spare.pid()).not.toBe(pid);
+      expect(alive(pid)).toBe(true);
+      if (how === "cancel") ac.abort();
+      if (how === "quit") await spare.clear();
+      else expect(await end).toBe(how === "cancel" ? "cancelled" : "other");
+      const gone = await until(() => !alive(pid));
+      if (!gone) process.kill(pid, "SIGKILL");
+      expect([how, gone]).toEqual([how, true]);
+    };
+    await Promise.all([stopped("cancel"), stopped("deadline"), stopped("quit")]);
+  } finally {
+    t.cleanup();
+  }
+}, 30_000);
