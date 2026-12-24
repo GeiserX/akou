@@ -109,6 +109,7 @@ export function modelName(r: Pick<ModelRow, "id" | "job"> & { name?: string | nu
     const on = BUILDS[r.id.slice(r.id.lastIndexOf("-") + 1)];
     return on ? `The word-time aligner's program for ${on}` : "The word-time aligner's program";
   }
+  if (r.id.startsWith("nemo-speech-")) return "The live GPU engine's program";
   return r.id;
 }
 

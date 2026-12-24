@@ -2,14 +2,14 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
-## Unreleased
+## 1.9.0 — a Linux app, and less memory during a call
 
-akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final pass, as on a Mac. It has been tested in containers of those systems, not yet on a real desktop.
+akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final transcript. Dictation stays macOS only. The Linux app has been tested in containers of those systems, not yet on a real desktop.
 
-akou also needs less memory during a call and for its final transcript, opens sooner, and shows live words and dictated text faster.
+On every system, akou needs less memory during a call and for its final transcript, and shows live words sooner. On a Mac, dictated text also arrives sooner. This release also records a new reading of the Anthropic and OpenAI terms. Both added a ban on developing attacks on cryptography, which does not touch akou ([docs/providers.md](docs/providers.md#the-reading-of-2026-12-23)).
 
 ### Linux
-- **A `.deb` and an `.rpm`, each for x64 and arm64.** Both have the app, the menu entry and the `akou` command. The package manager installs what the app needs. Before a release goes out, the `.deb` is installed in clean Ubuntu 24.04, Ubuntu 26.04 and Debian 13 containers and the `.rpm` in a Fedora one. In each, akou records a call, transcribes it and quits. The arm64 files are tried in Ubuntu 24.04 and Fedora ([getting started](docs/getting-started.md#linux)).
+- **A `.deb` and an `.rpm`, each for x64 and arm64.** Both have the app, the menu entry and the `akou` command. The package manager installs what the app needs. Before a release goes out, the x64 `.deb` is installed in clean Ubuntu 24.04, Ubuntu 26.04 and Debian 13 containers and the x64 `.rpm` in a Fedora one. The arm64 files are tried in Ubuntu 24.04 and Fedora. In each, akou records a call, transcribes it and quits ([getting started](docs/getting-started.md#linux)).
 - **`akou start` and `akou open` start the installed app** when it is closed, as on macOS.
 - **akou no longer shows a hotkey that cannot work.** On Wayland an app cannot listen for a shortcut the way akou does. Settings now says so, and gives a command for a keyboard shortcut of your desktop. `akou status --json` has the reason in `hotkeyBlocked`.
 - **Quit akou in Settings.** GNOME shows no tray icon by default, so the window can now quit akou. **New versions**, beside it, opens the latest release. The Linux app does not update itself.
@@ -21,12 +21,14 @@ akou also needs less memory during a call and for its final transcript, opens so
 ### Faster
 - **The words being spoken show as soon as akou has them.** The window and the browser page looked for new words four times a second. Now they get each change when it happens. A window that falls behind gets only the newest words.
 - **Dictated text arrives about a tenth of a second sooner.** akou no longer waits a fixed 100 ms after you let go of the key. The recorder says how much audio it sent, and akou starts writing once it has all of it.
-- **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording.
+- **akou starts without waiting for the macOS Keychain.** Your API keys are read in the background. A Keychain that waits for a password no longer holds up the window or a recording. You can cancel a question at once while its key is still being read. With `asr.cloud.route` set to `api`, a cloud upload with no key is still refused before akou accepts it.
 - **`akou` commands start in less than half the time.** Each command now loads only its own code.
 - **A long call opens faster in the window**, which gets the call's history in batches.
 
 ### Fixes
+- **Quit stops only the call you agreed to stop.** The tray, the menu and `Cmd+Q` asked about the call that was recording, then stopped whatever was recording by then. A call that started after the question is now asked about too. If a recording is still starting and does not settle, akou does not quit and says why.
 - **A second Quit no longer cuts the first one short.** Pressing `Cmd+Q` again while akou was stopping a call could end the app before the call was closed properly. akou now finishes first, then quits.
+- **A cancelled dictation no longer leaks into the next one.** Audio that arrived late from a dictation you cancelled could be added to the start of the next one.
 - **An API key you clear stays cleared.** If macOS had refused to let akou read the key at start, clearing it in Settings did not remove it from the Keychain, and it came back at a later start.
 - **The draft box for dictation is made when you first need it.** If it cannot open, akou says so, and your words stay in the dictation history.
 

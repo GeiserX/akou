@@ -22,8 +22,8 @@
  *
  * Every score is clamped to 0..100 and rounded. The reference machine is `REFERENCE_MACHINE`.
  *
- * Keyed by catalog id. The llama-server and CrispASR builds (`serves: ["runtime"]`) are programs,
- * not models, and are answered by `scoresOf` without a row here.
+ * Keyed by catalog id. The llama-server, CrispASR and NeMo-Speech.cpp builds (`serves:
+ * ["runtime"]`) are programs, not models, and are answered by `scoresOf` without a row here.
  */
 
 import type { CatalogEntry, ModelSpecEntry } from "./models.ts";
@@ -188,6 +188,12 @@ export const SCORES: Readonly<Record<string, ModelScores>> = {
         },
       ]),
   ),
+  "nemotron-3.5-gguf": {
+    accuracy: {
+      notMeasured: "the GPU engine is experimental and has not run on akou's benchmark yet",
+    },
+    speed: { notMeasured: "the GPU engine is experimental and has not been timed in akou yet" },
+  },
   "nemotron-3-diarization": {
     accuracy: {
       metric: "der",
@@ -243,13 +249,20 @@ const ALIGNER_RUNTIME: ModelScores = {
   speed: { notMeasured: "its speed is the aligner's, on that row" },
 };
 
+const NEMO_SPEECH_RUNTIME: ModelScores = {
+  accuracy: { notMeasured: "a program that runs Nemotron 3.5 on the GPU, not a model" },
+  speed: { notMeasured: "its speed is the model's, on that row" },
+};
+
 /** The scores of one catalog entry, or null for an entry with no row (a test catalog's). */
 export function scoresOf(m: ModelSpecEntry): ModelScores | null {
   const row = SCORES[m.id];
   if (row) return row;
   const serves = (m as Partial<CatalogEntry>).serves;
   if (serves?.length !== 1 || serves[0] !== "runtime") return null;
-  return (m as Partial<CatalogEntry>).runtime === "crispasr" ? ALIGNER_RUNTIME : RUNTIME;
+  const runtime = (m as Partial<CatalogEntry>).runtime;
+  if (runtime === "nemo-speech") return NEMO_SPEECH_RUNTIME;
+  return runtime === "crispasr" ? ALIGNER_RUNTIME : RUNTIME;
 }
 
 const RAW: Readonly<Record<Metric, (v: number) => number>> = {

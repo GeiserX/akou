@@ -24,6 +24,7 @@ import { ALIGNER_CATALOG } from "./aligner-catalog.ts";
 import type { DiarizerKind } from "./engine.ts";
 import { LLAMA_CATALOG } from "./llama-catalog.ts";
 import { MODEL_TEXT } from "./model-text.ts";
+import { nemoSpeechCatalog } from "./nemo-speech-catalog.ts";
 
 export interface ModelFileSpec {
   name: string;
@@ -50,7 +51,9 @@ export type Platform = (typeof PLATFORMS)[number];
  * process (llama.cpp), which is itself a catalog entry per platform and accelerator, or
  * transcribe-cpp (transcribe.cpp through koffi, transcribe-cpp.ts), an npm dependency that ships its
  * native library per platform and so is never a download, or CrispASR, the program that runs the
- * word-time aligner (aligner-catalog.ts), itself a catalog entry per platform and accelerator.
+ * word-time aligner (aligner-catalog.ts), itself a catalog entry per platform and accelerator, or
+ * NeMo-Speech.cpp, the program that runs a streaming Nemotron on a Mac's GPU
+ * (nemo-speech-catalog.ts), a catalog entry too.
  */
 export const RUNTIMES = [
   "sherpa-onnx",
@@ -58,6 +61,7 @@ export const RUNTIMES = [
   "llama-server",
   "transcribe-cpp",
   "crispasr",
+  "nemo-speech",
 ] as const;
 export type Runtime = (typeof RUNTIMES)[number];
 
@@ -558,6 +562,7 @@ export const MODELS: readonly CatalogEntry[] = [
   ...LLAMA_CATALOG,
   ...TRANSCRIBE_CPP_MODELS,
   ...ALIGNER_CATALOG,
+  ...nemoSpeechCatalog(NEMOTRON_35_LANGUAGES),
 ];
 
 /** The models only one speaker-label engine needs. */

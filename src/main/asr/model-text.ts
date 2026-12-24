@@ -68,6 +68,13 @@ export const MODEL_TEXT: Readonly<Record<string, ModelText>> = {
     name: "Nemotron English, 1 s",
     lines: { live: "Writes after about 1 s. Accuracy not measured yet. English only." },
   },
+  // The GPU engine's weights: no choice of their own, so the line says so.
+  "nemotron-3.5-gguf": {
+    name: "Nemotron 3.5 for the GPU",
+    lines: {
+      live: "For a GPU engine that this version does not have yet. Nothing uses it today. Apple silicon only.",
+    },
+  },
   "parakeet-tdt-0.6b-v3-fp32": {
     name: "Parakeet",
     lines: {
