@@ -46,6 +46,7 @@ on:
       - scripts/smoke-app.ts
       - scripts/gates/g2-worker.ts
       - scripts/gates/g2-probe.ts
+      - scripts/gates/g2-child.ts
       - scripts/gates/g1-shell.ts
       - scripts/gates/g1-sni-watcher.py
       - scripts/gates/g1-macos-probe.swift
@@ -229,7 +230,7 @@ jobs:
       # Prereleases never wait on a gate (ROADMAP M0), so here the result is recorded, not enforced.
       # continue-on-error absorbs a failure but not a stall: a slow model download must not push
       # this release job into its own limit.
-      - name: G2, recognition in a Worker of the packaged app (ROADMAP; recorded, not enforced)
+      - name: G2, recognition in a Worker and in a child process of the packaged app (ROADMAP; recorded, not enforced)
         continue-on-error: true
         timeout-minutes: 15
         run: bun scripts/gates/g2-worker.ts --models eval-models --out gate-g2-macOS.json
@@ -370,7 +371,7 @@ jobs:
           path: eval-models
           key: recognizer-${{ hashFiles('src/main/asr/models.ts') }}
           enableCrossOsArchive: true
-      - name: G2, recognition in a Worker of the packaged app (ROADMAP)
+      - name: G2, recognition in a Worker and in a child process of the packaged app (ROADMAP)
         run: bun scripts/gates/g2-worker.ts --models eval-models --out "gate-g2-${{ runner.os }}.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -455,11 +456,13 @@ jobs:
           retention-days: 14
       # As in the `app` job, recorded and not enforced: `linux-distros` below is what must pass.
       # On x64 only, the system the two gates name.
-      - name: G2, recognition in a Worker of the packaged app (ROADMAP; recorded, not enforced)
+      - name: G2, recognition in a Worker and in a child process of the packaged app (ROADMAP; recorded, not enforced)
         if: matrix.arch == 'x64'
         continue-on-error: true
         timeout-minutes: 15
-        run: bun scripts/gates/g2-worker.ts --models eval-models --out gate-g2-Linux.json
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+            bun scripts/gates/g2-worker.ts --models eval-models --out gate-g2-Linux.json
       # G1 runs on an X display (Xvfb with Openbox) and a session bus with a StatusNotifierWatcher:
       # the tray item and the hotkey, which `linux-distros` does not press.
       - name: G1, the shell of the packaged app (ROADMAP; recorded, not enforced)
