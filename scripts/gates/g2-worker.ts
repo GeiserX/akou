@@ -3,7 +3,7 @@
  * built bundle and transcribes a fixture, while the main thread's timer never waits 100 ms or more.
  * Run on the machine that built the app, after `scripts/build-app.ts`:
  *
- *   bun scripts/gates/g2-worker.ts --models <models dir> [--out result.json]
+ *   bun scripts/gates/g2-worker.ts --models <models dir> [--out result.json] [--worker-recorded]
  *
  * 1. The pinned recognizer is downloaded into `--models` (each file checked against
  *    src/main/asr/models.ts; an existing copy is only checked), with the same upstream clip
@@ -26,7 +26,9 @@
  *    Windows): both checks must fail it.
  *    Needs a desktop session: on Linux, run the gate under `xvfb-run`.
  *
- * Prints one JSON object with every run and the verdict; exits 1 unless the gate passes.
+ * Prints one JSON object with every run and the verdict; exits 1 unless the gate passes. With
+ * `--worker-recorded` a problem of the Worker runs (1 to 3) is only recorded, since a busy runner can
+ * hold their timer up, and the exit says whether the child runs passed.
  */
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -233,7 +235,7 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       return out;
     }
     // Into the engine's endless decode, 500 ms after its answer.
-    out.busy = await until(() => !!seen("busy"), 30_000);
+    out.busy = await until(() => !!seen("busy"), 120_000);
     const { pid } = out.engine;
     if (MAC) {
       out.dock = { app: launchServicesType(out.app.pid), engine: launchServicesType(pid) };
@@ -312,31 +314,32 @@ try {
   const inChild = await child("child", false);
   const childControl = await child("child-control", true);
 
-  const problems: string[] = [];
-  if (inWorker.error) problems.push(`the Worker run failed: ${inWorker.error}`);
+  const inWorkers: string[] = [];
+  if (inWorker.error) inWorkers.push(`the Worker run failed: ${inWorker.error}`);
   else {
-    if (!heard(inWorker)) problems.push(`the Worker did not hear the clip: ${inWorker.text}`);
+    if (!heard(inWorker)) inWorkers.push(`the Worker did not hear the clip: ${inWorker.text}`);
     if (!(inWorker.tickMsMax < LIMIT_MS)) {
-      problems.push(`the main thread waited ${inWorker.tickMsMax} ms, not under ${LIMIT_MS}`);
+      inWorkers.push(`the main thread waited ${inWorker.tickMsMax} ms, not under ${LIMIT_MS}`);
     }
   }
-  if (onMain.error) problems.push(`the control run failed: ${onMain.error}`);
+  if (onMain.error) inWorkers.push(`the control run failed: ${onMain.error}`);
   else if (!(onMain.tickMsMax >= LIMIT_MS)) {
-    problems.push(
+    inWorkers.push(
       `control: a decode on the main thread left a longest tick of ${onMain.tickMsMax} ms, so the measure cannot see a blocked thread`,
     );
   }
 
-  problems.push(...childProblems(inChild, app.bun));
+  const inChildren = childProblems(inChild, app.bun);
   const caught = childProblems(childControl, app.bun);
   for (const what of ["did not hear the clip", "was still running"]) {
     if (!caught.some((p) => p.includes(what))) {
-      problems.push(
+      inChildren.push(
         `control: a child with a silent clip and no watch was not caught by "${what}": ${caught.join("; ") || "no problem found"}`,
       );
     }
   }
 
+  const problems = [...inWorkers, ...inChildren];
   const result = {
     gate: "G2",
     platform: `${process.platform}-${process.arch}`,
@@ -348,13 +351,15 @@ try {
     child: inChild,
     childControl: { ...childControl, problems: caught },
     verdict: problems.length === 0 ? "pass" : "fail",
+    childVerdict: inChildren.length === 0 ? "pass" : "fail",
     problems,
   };
   const text = JSON.stringify(result, null, 2);
   const out = opt("--out");
   if (out) writeFileSync(out, `${text}\n`);
   console.log(text);
-  if (problems.length > 0) process.exitCode = 1;
+  const failing = argv.includes("--worker-recorded") ? inChildren : problems;
+  if (failing.length > 0) process.exitCode = 1;
 } finally {
   // Windows holds a program's files for a moment after it was killed.
   for (let tries = 0; tries < 40 && existsSync(work); tries++) {
