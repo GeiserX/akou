@@ -137,6 +137,26 @@ describe("[SV-P3] models pull by preset or model, with no app", () => {
     v.t.cleanup();
   });
 
+  test("a model id for another machine is refused before any download, and names where it runs", async () => {
+    const v = volume();
+    const before = count();
+    const pull = (platforms: string[]) =>
+      cli(v.env, ["models", "pull", NEMOTRON, "--json"], {
+        models: registry.map((m) => (m.id === NEMOTRON ? { ...m, platforms } : m)),
+      });
+    const other = hostPlatform() === "darwin-arm64" ? "linux-x64" : "darwin-arm64";
+    const refused = await pull([other]);
+    expect(refused.code).toBe(EXIT.usage);
+    expect(refused.json).toEqual({
+      error: "usage",
+      message: `${NEMOTRON} does not run on this machine (${hostPlatform()}): it is for ${other}`,
+    });
+    expect(count()).toEqual(before);
+    // Positive control: the same entry for this machine is fetched.
+    expect((await pull([other, hostPlatform()])).code).toBe(0);
+    v.t.cleanup();
+  });
+
   test("a model id pulls that model only", async () => {
     const v = volume();
     const before = count();
