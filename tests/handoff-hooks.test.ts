@@ -306,19 +306,17 @@ describe("hooks (DESIGN 8.2)", () => {
   );
 
   test("a hook that ended just before its timeout, its output still held open, gets no taskkill", async () => {
-    const bun = (script: string, ms: number) =>
-      `${quoted(BUN)} ${quoted(join(scripts, script))} ${ms}`;
+    const nap = `${quoted(BUN)} ${quoted(join(scripts, "nap.ts"))} 5000`;
     const watch = watchTaskkill();
     try {
-      await runHook({
+      const run = await runHook({
         hook: {
           stage: "call.ended",
-          // The first program stays behind with the output; the shell ends half a second in.
+          // The program stays behind with the output; the shell ends at once. A run waits one
+          // second for the output after that, so the timeout must fall inside that second.
           command:
-            process.platform === "win32"
-              ? `start "" /b ${bun("nap.ts", 3000)} & ${bun("nap.ts", 500)}`
-              : `${bun("nap.ts", 3000)} & ${bun("nap.ts", 500)}`,
-          timeoutSec: 1,
+            process.platform === "win32" ? `start "" /b ${nap} & echo done` : `${nap} & echo done`,
+          timeoutSec: 0.9,
         },
         stage: "call.ended",
         payload: "{}",
@@ -326,8 +324,10 @@ describe("hooks (DESIGN 8.2)", () => {
         callDir: dir,
         platform: "win32",
       });
+      expect(run).toMatchObject({ exit: EXIT_TIMEOUT, timedOut: true });
       await Bun.sleep(KILL_GRACE_MS + 500);
-      expect(watch.kills.filter((k) => k.hookEnded)).toEqual([]);
+      // Any record fails: one with `hookEnded: false` means the shell had not ended yet.
+      expect(watch.kills).toEqual([]);
     } finally {
       watch.restore();
     }
