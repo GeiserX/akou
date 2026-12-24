@@ -377,6 +377,7 @@ describe("All models: the whole catalog by what each model does, the ones on dis
       "nemotron-3.5-80",
       "nemotron-3.5-160",
       "nemotron-3.5-320",
+      "nemotron-3.5-gguf",
     ]);
     // Parakeet streams too, but it writes the transcript after the call: it is a final model.
     expect(of("final")).toEqual([RECOGNIZER, QWEN_ID, "whisper-large-v3", "canary-1b-v2"]);
