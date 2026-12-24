@@ -357,13 +357,12 @@ try {
   if (problems.length > 0) process.exitCode = 1;
 } finally {
   // Windows holds a program's files for a moment after it was killed.
-  for (let left = 40; ; left--) {
+  for (let tries = 0; tries < 40 && existsSync(work); tries++) {
     try {
       rmSync(work, { recursive: true, force: true });
-      break;
-    } catch (err) {
-      if (left === 0) throw err;
+    } catch {
       await Bun.sleep(250);
     }
   }
+  if (existsSync(work)) console.error(`left behind: ${work}`);
 }
