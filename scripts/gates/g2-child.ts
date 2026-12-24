@@ -14,7 +14,8 @@
  *   The pipe ends when the app does, however it died, and the watch ends the engine.
  *
  * With `broken` (the control) the clip is silence and the engine starts no watch, so the gate's
- * checks of the text and of the exit must both fail.
+ * checks of the text and of the exit must both fail. Its decode ends by itself after a while, so a
+ * gate that is cut short leaves nothing behind.
  */
 
 import { appendFileSync, readFileSync, readSync } from "node:fs";
@@ -33,13 +34,23 @@ export interface ChildPlan {
   broken: boolean;
 }
 
-type ToEngine = { models: string; cacheDir: string; samples: Float32Array; broken: boolean };
+type ToEngine = {
+  models: string;
+  cacheDir: string;
+  samples: Float32Array;
+  broken: boolean;
+  /** The host's event file: a busy engine cannot count on its messages leaving. */
+  out: string;
+};
 type FromEngine =
   | { event: "ready"; pid: number; execPath: string; bun: string }
   | { event: "text"; text: string; loadMs: number; decodeMs: number }
   | { event: "error"; error: string };
 
 const WATCH = "akou-g2-watch";
+
+/** How long the engine stays busy when nothing ends it. */
+const BUSY_MS = 180_000;
 
 /** Returns once stdin ends. */
 function untilStdinEnds(): void {
@@ -75,9 +86,13 @@ function engine(): void {
       const { text } = prepared.recognizer.decode(m.samples, prepared.arg);
       const ms = (x: number) => Math.round(x);
       send({ event: "text", text, loadMs: ms(t1 - t0), decodeMs: ms(performance.now() - t1) });
-      // Time for the answer to leave, then busy for good.
+      // Time for the answer to leave, then busy until it is killed.
       setTimeout(() => {
-        for (;;) prepared.recognizer.decode(m.samples, prepared.arg);
+        const end = performance.now() + BUSY_MS;
+        prepared.recognizer.decode(m.samples, prepared.arg);
+        appendFileSync(m.out, `${JSON.stringify({ event: "busy" })}\n`);
+        while (performance.now() < end) prepared.recognizer.decode(m.samples, prepared.arg);
+        process.exit(1);
       }, 500);
     } catch (err) {
       send({ event: "error", error: (err as Error).message });
@@ -108,10 +123,10 @@ function host(plan: ChildPlan): void {
       ipc(m: FromEngine, child) {
         write(m);
         if (m.event === "ready") {
-          const { models, broken } = plan;
+          const { models, broken, out } = plan;
           // The cache goes with the gate's own work folder.
           const cacheDir = dirname(plan.out);
-          child.send({ models, cacheDir, samples, broken } satisfies ToEngine);
+          child.send({ models, cacheDir, samples, broken, out } satisfies ToEngine);
         }
       },
       onExit(_child, code, signal) {

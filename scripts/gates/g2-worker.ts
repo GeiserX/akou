@@ -70,6 +70,8 @@ interface ChildRun {
   text?: string;
   loadMs?: number;
   decodeMs?: number;
+  /** The engine said it was in its endless decode. */
+  busy?: boolean;
   /** The engine was running just before the app was killed. */
   aliveBeforeKill?: boolean;
   /** How long the engine lived after the app was killed; null when it was still there at the end. */
@@ -96,8 +98,9 @@ function childProblems(r: ChildRun, bun: string): string[] {
     }
   }
   if (!heard(r)) problems.push(`the child did not hear the clip: ${r.text}`);
+  if (!r.busy) problems.push("the engine was not decoding when the app was killed");
   if (!r.aliveBeforeKill) problems.push("the engine was gone before the app was killed");
-  if (typeof r.goneAfterMs !== "number") {
+  if (typeof r.goneAfterMs !== "number" || r.goneAfterMs > EXIT_MS) {
     problems.push(`the engine was still running ${EXIT_MS} ms after the app was killed`);
   }
   if (r.dock) {
@@ -141,21 +144,28 @@ async function until(cond: () => boolean, ms: number): Promise<boolean> {
   return true;
 }
 
-/** How LaunchServices lists `pid`: "Foreground" for an app in the Dock, null when it does not. */
+/** How LaunchServices lists `pid`: "Foreground" for an app in the Dock, null when it does not list it. */
 function launchServicesType(pid: number): string | null {
   const r = spawnSync("lsappinfo", ["info", "-only", "ApplicationType", String(pid)], {
     encoding: "utf8",
   });
+  if (r.status !== 0) return `unknown: ${r.error?.message ?? r.stderr.trim()}`;
   return /"ApplicationType"="([^"]+)"/.exec(r.stdout)?.[1] ?? null;
 }
 
-/** Who signed the app's Bun: the Developer ID's team on a release, "not set" on an ad-hoc build. */
+/**
+ * Who signed the app's Bun: the Developer ID's team on a release, "not set" on an ad-hoc build. It
+ * says which program ran. The bundle around it holds the probe, so its own seal is broken.
+ */
 function signedBy(bun: string): string | null {
   const r = spawnSync("/usr/bin/codesign", ["-dv", bun], { encoding: "utf8" });
   return /^TeamIdentifier=(.*)$/m.exec(r.stderr)?.[1] ?? null;
 }
 
-/** The permission system's log since `start`: how many lines, and the ones that put up a prompt. */
+/**
+ * The permission system's log since `start`: how many lines, and the ones that put up a prompt. The
+ * prompts are those of the whole machine, so another program's prompt fails the gate too.
+ */
 function permissionLog(start: Date): { lines: number; prompts: string[] } {
   const p = (n: number) => String(n).padStart(2, "0");
   const at = `${start.getFullYear()}-${p(start.getMonth() + 1)}-${p(start.getDate())} ${p(start.getHours())}:${p(start.getMinutes())}:${p(start.getSeconds())}`;
@@ -223,7 +233,7 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       return out;
     }
     // Into the engine's endless decode, 500 ms after its answer.
-    await Bun.sleep(1500);
+    out.busy = await until(() => !!seen("busy"), 30_000);
     const { pid } = out.engine;
     if (MAC) {
       out.dock = { app: launchServicesType(out.app.pid), engine: launchServicesType(pid) };
