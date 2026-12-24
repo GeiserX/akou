@@ -16,17 +16,36 @@
  *    longest tick is under 100 ms. `main`, the positive control: the same decode on the main thread
  *    must leave a tick of 100 ms or more, or the measure could not see a blocked thread and the run
  *    fails.
+ * 4. `child`: the recognizer in a process of its own (`g2-child.ts`). The app is opened with its own
+ *    launcher, with the probe in place of its `index.js`, and starts the engine as a child on its own
+ *    bundled Bun. Pass when the clip's words come back over IPC, when the engine runs on the app's
+ *    Bun, when it is gone within 5 s of a hard kill of the app that finds it in the middle of a
+ *    decode, and, on macOS, when the engine is no application of its own (no Dock icon) and macOS
+ *    asked for no permission. `childControl`, the positive control, is the same run with a silent
+ *    clip and an engine that does not watch for the app's end: both checks must fail it.
+ *    Needs a desktop session: on Linux, run the gate under `xvfb-run`.
  *
- * Prints one JSON object with both runs and the verdict; exits 1 unless the gate passes.
+ * Prints one JSON object with every run and the verdict; exits 1 unless the gate passes.
  */
 
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { downloadModels, RECOGNIZER } from "../../src/main/asr/models.ts";
 import { downloadClip, readClip } from "../clip.ts";
-import { unpackApp } from "../smoke-app.ts";
+import { type UnpackedApp, unpackApp } from "../smoke-app.ts";
+import type { ChildPlan } from "./g2-child.ts";
 
 /**
  * About where a wait starts to be noticed. A blocked main thread waits as long as the decode,
@@ -37,6 +56,190 @@ import { unpackApp } from "../smoke-app.ts";
  */
 const LIMIT_MS = 100;
 const PHRASE = "ask not what your country can do for you";
+
+/** How long the engine may outlive the app that was killed. */
+const EXIT_MS = 5000;
+const MAC = process.platform === "darwin";
+
+/** What one run of the engine in a child process showed. */
+interface ChildRun {
+  /** The app's process, and whether its code ran in a Worker of it, as akou's does. */
+  app?: { pid: number; execPath: string; worker: boolean };
+  engine?: { pid: number; execPath: string; bun: string };
+  text?: string;
+  loadMs?: number;
+  decodeMs?: number;
+  /** The engine was running just before the app was killed. */
+  aliveBeforeKill?: boolean;
+  /** How long the engine lived after the app was killed; null when it was still there at the end. */
+  goneAfterMs?: number | null;
+  /** macOS: how LaunchServices lists each process ("Foreground" has a Dock icon), or null. */
+  dock?: { app: string | null; engine: string | null };
+  /** macOS: the permission system's log lines during the run, and those that are prompts. */
+  permissions?: { lines: number; prompts: string[] };
+  error?: string;
+}
+
+/** What is wrong with a run of the engine in a child process; empty when it passes. */
+function childProblems(r: ChildRun, bun: string): string[] {
+  if (r.error || !r.app || !r.engine) return [`the child run failed: ${r.error ?? "no engine"}`];
+  const problems: string[] = [];
+  if (!r.app.worker) problems.push("the app's code did not run in a Worker, as akou's does");
+  for (const [who, path] of [
+    ["app", r.app.execPath],
+    ["engine", r.engine.execPath],
+  ] as const) {
+    if (realpathSync(path) !== realpathSync(bun)) {
+      problems.push(`the ${who} ran on ${path}, not on the packaged app's Bun`);
+    }
+  }
+  if (!heard(r)) problems.push(`the child did not hear the clip: ${r.text}`);
+  if (!r.aliveBeforeKill) problems.push("the engine was gone before the app was killed");
+  if (typeof r.goneAfterMs !== "number") {
+    problems.push(`the engine was still running ${EXIT_MS} ms after the app was killed`);
+  }
+  if (r.dock) {
+    if (r.dock.app !== "Foreground") {
+      problems.push(
+        `LaunchServices lists the app as ${r.dock.app}, so the Dock check sees nothing`,
+      );
+    }
+    if (r.dock.engine !== null) problems.push(`the engine is an application: ${r.dock.engine}`);
+  }
+  if (r.permissions) {
+    if (r.permissions.lines === 0) problems.push("the permission system's log could not be read");
+    if (r.permissions.prompts.length > 0) {
+      problems.push(`macOS asked for a permission: ${r.permissions.prompts.join("; ")}`);
+    }
+  }
+  return problems;
+}
+
+const heard = (r: { text?: string }) =>
+  (r.text ?? "")
+    .toLowerCase()
+    .replace(/[^a-z ]/g, "")
+    .includes(PHRASE);
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function until(cond: () => boolean, ms: number): Promise<boolean> {
+  const end = performance.now() + ms;
+  while (!cond()) {
+    if (performance.now() > end) return false;
+    await Bun.sleep(20);
+  }
+  return true;
+}
+
+/** How LaunchServices lists `pid`: "Foreground" for an app in the Dock, null when it does not. */
+function launchServicesType(pid: number): string | null {
+  const r = spawnSync("lsappinfo", ["info", "-only", "ApplicationType", String(pid)], {
+    encoding: "utf8",
+  });
+  return /"ApplicationType"="([^"]+)"/.exec(r.stdout)?.[1] ?? null;
+}
+
+/** Who signed the app's Bun: the Developer ID's team on a release, "not set" on an ad-hoc build. */
+function signedBy(bun: string): string | null {
+  const r = spawnSync("/usr/bin/codesign", ["-dv", bun], { encoding: "utf8" });
+  return /^TeamIdentifier=(.*)$/m.exec(r.stderr)?.[1] ?? null;
+}
+
+/** The permission system's log since `start`: how many lines, and the ones that put up a prompt. */
+function permissionLog(start: Date): { lines: number; prompts: string[] } {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const at = `${start.getFullYear()}-${p(start.getMonth() + 1)}-${p(start.getDate())} ${p(start.getHours())}:${p(start.getMinutes())}:${p(start.getSeconds())}`;
+  const r = spawnSync(
+    "/usr/bin/log",
+    ["show", "--start", at, "--style", "compact", "--predicate", 'subsystem == "com.apple.TCC"'],
+    { encoding: "utf8", maxBuffer: 1 << 28 },
+  );
+  const lines = r.stdout.split("\n").filter((l) => l.includes("com.apple.TCC"));
+  return {
+    lines: lines.length,
+    prompts: lines.filter((l) => l.includes("AUTHREQ_PROMPTING")).map((l) => l.slice(0, 300)),
+  };
+}
+
+/** Opens the unpacked app, whose `index.js` is the probe, and kills it under a busy engine. */
+async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise<ChildRun> {
+  const out: ChildRun = {};
+  const env = { ...process.env, AKOU_G2_CHILD: JSON.stringify(plan) };
+  const started = new Date();
+  const events = () =>
+    existsSync(plan.out)
+      ? readFileSync(plan.out, "utf8")
+          .split("\n")
+          .slice(0, -1)
+          .map((l) => JSON.parse(l) as { event: string } & Record<string, unknown>)
+      : [];
+  const seen = (event: string) => events().find((e) => e.event === event);
+  let launcher: ChildProcess | undefined;
+  try {
+    if (MAC) {
+      // Through LaunchServices, as a person opens it: the app is what macOS checks grants for.
+      const bundle = join(app.app, "..");
+      const r = spawnSync(
+        "open",
+        ["-n", "-g", "-a", bundle, "--env", `AKOU_G2_CHILD=${env.AKOU_G2_CHILD}`],
+        { encoding: "utf8" },
+      );
+      if (r.status !== 0) return { error: `the app does not open: ${r.stderr.trim()}` };
+    } else {
+      const exe = process.platform === "win32" ? ".exe" : "";
+      const fd = openSync(log, "a");
+      launcher = spawn(join(app.app, "bin", `launcher${exe}`), [], {
+        env,
+        stdio: ["ignore", fd, fd],
+      });
+      closeSync(fd);
+    }
+    const ended = () => !!(seen("text") ?? seen("error") ?? seen("exit"));
+    const answered = await until(ended, 300_000);
+    const said = <T>(event: string) => {
+      const e = seen(event);
+      if (!e) return undefined;
+      const { event: _, ...rest } = e;
+      return rest as T;
+    };
+    out.app = said("host");
+    out.engine = said("ready");
+    Object.assign(out, said("text"), said("error"));
+    if (!answered) out.error = "the engine gave no answer in 300 s";
+    else if (!seen("text")) out.error ??= `the engine ended: ${JSON.stringify(said("exit"))}`;
+    if (!out.app || !out.engine) {
+      const tail = existsSync(log) ? readFileSync(log, "utf8").trim().slice(-800) : "";
+      out.error = `${out.error ?? "the app did not start"} ${tail}`.trim();
+      return out;
+    }
+    // Into the engine's endless decode, 500 ms after its answer.
+    await Bun.sleep(1500);
+    const { pid } = out.engine;
+    if (MAC) {
+      out.dock = { app: launchServicesType(out.app.pid), engine: launchServicesType(pid) };
+      out.permissions = permissionLog(started);
+    }
+    out.aliveBeforeKill = alive(pid);
+    const t = performance.now();
+    process.kill(out.app.pid, "SIGKILL");
+    const gone = await until(() => !alive(pid), EXIT_MS);
+    out.goneAfterMs = gone ? Math.round(performance.now() - t) : null;
+    return out;
+  } finally {
+    for (const pid of [out.app?.pid, out.engine?.pid]) {
+      if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+    }
+    launcher?.kill("SIGKILL");
+  }
+}
 
 const argv = process.argv.slice(2);
 const opt = (name: string) => {
@@ -59,17 +262,21 @@ try {
 
   const app = unpackApp(work);
   if (typeof app === "string") throw new Error(app);
-  const probe = join(app.main, "g2-probe.js");
-  const built = await Bun.build({
-    entrypoints: [join(import.meta.dir, "g2-probe.ts")],
-    target: "bun",
-    format: "esm",
-    // Loaded from the app's own node_modules, beside the probe, as the app's Workers load it.
-    external: ["sherpa-onnx-node"],
-  });
-  if (!built.success || !built.outputs[0])
-    throw new Error(`the probe does not build: ${built.logs}`);
-  await Bun.write(probe, built.outputs[0]);
+  const bundle = async (name: string) => {
+    const built = await Bun.build({
+      entrypoints: [join(import.meta.dir, `${name}.ts`)],
+      target: "bun",
+      format: "esm",
+      // Loaded from the app's own node_modules, beside the probe, as the app's Workers load it.
+      external: ["sherpa-onnx-node"],
+    });
+    if (!built.success || !built.outputs[0])
+      throw new Error(`the probe does not build: ${built.logs}`);
+    const js = join(app.main, `${name}.js`);
+    await Bun.write(js, built.outputs[0]);
+    return js;
+  };
+  const probe = await bundle("g2-probe");
 
   const run = (mode: "worker" | "main") => {
     const r = spawnSync(app.bun, [probe, dir, clip, mode], { encoding: "utf8", timeout: 600_000 });
@@ -82,11 +289,17 @@ try {
   const inWorker = run("worker");
   const onMain = run("main");
 
-  const heard = (r: { text?: string }) =>
-    (r.text ?? "")
-      .toLowerCase()
-      .replace(/[^a-z ]/g, "")
-      .includes(PHRASE);
+  // The app's own main process from here on: this unpacked copy is no longer akou.
+  copyFileSync(await bundle("g2-child"), join(app.main, "index.js"));
+  const child = (name: string, broken: boolean) =>
+    runChild(
+      app,
+      { models: resolve(dir), clip, out: join(work, `${name}.jsonl`), broken },
+      join(work, `${name}.log`),
+    );
+  const inChild = await child("child", false);
+  const childControl = await child("child-control", true);
+
   const problems: string[] = [];
   if (inWorker.error) problems.push(`the Worker run failed: ${inWorker.error}`);
   else {
@@ -102,13 +315,26 @@ try {
     );
   }
 
+  problems.push(...childProblems(inChild, app.bun));
+  const caught = childProblems(childControl, app.bun);
+  for (const what of ["did not hear the clip", "was still running"]) {
+    if (!caught.some((p) => p.includes(what))) {
+      problems.push(
+        `control: a child with a silent clip and no watch was not caught by "${what}": ${caught.join("; ") || "no problem found"}`,
+      );
+    }
+  }
+
   const result = {
     gate: "G2",
     platform: `${process.platform}-${process.arch}`,
+    ...(MAC ? { signedBy: signedBy(app.bun) } : {}),
     model: RECOGNIZER,
     limitMs: LIMIT_MS,
     worker: inWorker,
     control: onMain,
+    child: inChild,
+    childControl: { ...childControl, problems: caught },
     verdict: problems.length === 0 ? "pass" : "fail",
     problems,
   };
