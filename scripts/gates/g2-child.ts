@@ -189,7 +189,18 @@ async function jobs(plan: ChildPlan): Promise<void> {
     const jobMs = Math.round(performance.now() - t);
     // Over the load and into the decode, and still about a minute for all of them.
     const windowMs = Math.min(jobMs, 2500);
-    const engines: number[] = [];
+    // Each engine is watched from its cancel until it is seen gone. Asking for all the pids at the
+    // end would count strangers: Windows gives a pid out again within seconds.
+    let left = 0;
+    let counting = true;
+    const watch = async (p: number) => {
+      left++;
+      while (alive(p)) {
+        await Bun.sleep(10);
+        if (!counting) return;
+      }
+      left--;
+    };
     let before = 0;
     let cancelled = 0;
     // A job that ends before its cancel does not count, so there may be a few more rounds than 55.
@@ -200,14 +211,15 @@ async function jobs(plan: ChildPlan): Promise<void> {
         () => false,
         (e: Error) => e.message === "cancelled at random",
       );
-      engines.push(pid());
+      const engine = pid();
       await Bun.sleep(Math.random() * windowMs);
       w.cancel("cancelled at random");
+      void watch(engine);
       if ((await job) && i >= 5) cancelled++;
     }
     const grewMb = Math.round((rss() - before) / 1e5) / 10;
-    for (let i = 0; i < 100 && engines.some(alive); i++) await Bun.sleep(50);
-    const left = engines.filter(alive).length;
+    for (let i = 0; i < 100 && left > 0; i++) await Bun.sleep(50);
+    counting = false;
     const text = await run();
     write({ event: "cancels", cancelled, jobMs, windowMs, left, grewMb, text });
     // 20 minutes of the clip: long enough to be in the middle of it when the app is killed.
