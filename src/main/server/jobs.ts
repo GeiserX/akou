@@ -1353,7 +1353,13 @@ export class JobService {
     );
     if (!slot.worker || slot.spec !== key) {
       slot.worker?.close();
-      slot.worker = new JobWorker(spec, (level, msg) => this.o.log(level, `job: ${msg}`));
+      slot.worker = new JobWorker(
+        spec,
+        (level, msg) => this.o.log(level, `job: ${msg}`),
+        undefined,
+        // Dictation stays in a Worker, whatever the internal switch says (`engine-process.ts`).
+        this.laneSlots.includes(slot) ? "worker" : undefined,
+      );
       slot.spec = key;
     }
     slot.model = recognizer;

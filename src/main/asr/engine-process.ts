@@ -17,8 +17,9 @@
  * - **What a killed engine leaves on disk is removed here**: it runs no `finally`. It gets a temporary
  *   folder of its own (a call's audio passes through it), and a build it was unpacking is under its pid.
  *   When the app was killed with it, the next engine to start removes the folder.
- * - **Long audio goes in pieces** of 4 MiB, each sent when the one before has arrived, so an hour of it
- *   (230 MB) is never held twice.
+ * - **Long audio goes in pieces** of 4 MiB, each sent when the one before has arrived, so the
+ *   channel never holds more. Near the end of the sending the app and the engine both hold the audio
+ *   (230 MB for an hour); the app then lets go of its copy.
  */
 
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";

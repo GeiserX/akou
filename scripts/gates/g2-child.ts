@@ -220,7 +220,8 @@ async function jobs(plan: ChildPlan): Promise<void> {
       write({ event: "busy" });
     };
     void run(long, decoding).catch((e: Error) => write({ event: "error", error: e.message }));
-    write({ event: "ready", pid: pid(), execPath: process.execPath, bun: Bun.version });
+    // The gate asks the system which program it is.
+    write({ event: "ready", pid: pid() });
     write({ event: "text", text });
   } catch (err) {
     write({ event: "error", error: (err as Error).message });

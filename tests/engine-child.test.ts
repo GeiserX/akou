@@ -35,14 +35,15 @@ beforeAll(() => {
     spy,
     `import { appendFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createModels as fake } from ${JSON.stringify(FAKE)};
 export function createModels(options, model) {
   const say = (what) => appendFileSync(options.events, what + "\\n");
   const kid = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], {
     stdio: ["ignore", "ignore", "ignore"],
   });
-  writeFileSync(join(tmpdir(), "unit.wav"), "audio");
+  // In a Worker the temporary folder is the machine's, and nobody would remove the file.
+  writeFileSync(join(Bun.isMainThread ? tmpdir() : dirname(options.events), "unit.wav"), "audio");
   say(["engine", process.pid, Bun.isMainThread, kid.pid, tmpdir()].join(" "));
   const m = fake(options, model);
   const prepare = m.prepare.bind(m);
@@ -245,8 +246,7 @@ describe("a file job in a process of its own", () => {
     const e = await decoding(s);
     process.kill(e.pid, "SIGKILL");
     expect(await run).toContain("the speech engine's process ended");
-    // On Windows a program the engine never reported cannot be found once the engine is dead.
-    if (process.platform !== "win32") await gone(e);
+    await gone(e);
     const fast = spec();
     expect(text(await w.run({ ...input(), models: fast }))).toBe("deploy today");
     expect(engines(fast)[0]?.pid).not.toBe(e.pid);

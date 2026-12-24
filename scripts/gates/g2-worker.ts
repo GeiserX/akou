@@ -69,7 +69,7 @@ const MAC = process.platform === "darwin";
 interface ChildRun {
   /** The app's process, and whether its code ran in a Worker of it, as akou's does. */
   app?: { pid: number; execPath: string; worker: boolean };
-  engine?: { pid: number; execPath: string; bun: string };
+  engine?: { pid: number; execPath: string; bun?: string };
   text?: string;
   loadMs?: number;
   decodeMs?: number;
@@ -109,7 +109,7 @@ function childProblems(r: ChildRun, bun: string): string[] {
     ["engine", r.engine.execPath],
   ] as const) {
     // `native`, since a Windows runner's temporary folder has a short name (`RUNNER~1`) too.
-    if (realpathSync.native(path) !== realpathSync.native(bun)) {
+    if (!existsSync(path) || realpathSync.native(path) !== realpathSync.native(bun)) {
       problems.push(`the ${who} ran on ${path}, not on the packaged app's Bun`);
     }
   }
@@ -149,6 +149,16 @@ function alive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** The program `pid` runs, asked of the system; empty when it cannot say. */
+function programOf(pid: number): string {
+  const [cmd, ...args] = MAC
+    ? ["ps", "-o", "comm=", "-p", String(pid)]
+    : process.platform === "win32"
+      ? ["powershell", "-NoProfile", "-Command", `(Get-Process -Id ${pid}).Path`]
+      : ["readlink", `/proc/${pid}/exe`];
+  return spawnSync(cmd as string, args, { encoding: "utf8" }).stdout?.trim() ?? "";
 }
 
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
@@ -242,6 +252,7 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
     out.engine = said("ready");
     Object.assign(out, said("text"), said("error"));
     if (plan.jobs) out.cancels = said("cancels");
+    if (plan.jobs && out.engine) out.engine.execPath = programOf(out.engine.pid);
     if (!answered) out.error = "the engine gave no answer in 420 s";
     else if (!seen("text")) out.error ??= `the engine ended: ${JSON.stringify(said("exit"))}`;
     if (!out.app || !out.engine) {
