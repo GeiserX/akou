@@ -278,7 +278,17 @@ function pullPlan(
       named: name,
     };
   }
-  if (all.some((m) => m.id === name)) return { ids: [name], registry: all, named: name };
+  const one = all.find((m) => m.id === name);
+  if (one) {
+    // An entry with no `platforms` (a test's) runs everywhere, as in `modelsFor`.
+    const platforms = (one as Partial<CatalogEntry>).platforms as readonly string[] | undefined;
+    if (platforms && !platforms.includes(hostPlatform()))
+      return {
+        exit: EXIT.usage,
+        message: `${name} does not run on this machine (${hostPlatform()}): it is for ${platforms.join(", ")}`,
+      };
+    return { ids: [name], registry: all, named: name };
+  }
   return {
     exit: EXIT.usage,
     message: `no preset or model is called "${name}": the presets are ${PRESET_NAMES.join(", ")}, and \`akou models list\` names the models`,
