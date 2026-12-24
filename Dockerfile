@@ -45,7 +45,7 @@ RUN cargo build --locked --release && ./target/release/akou-diarize --version
 FROM ${BUN_IMAGE} AS llama
 ARG ACCELERATOR=cpu
 WORKDIR /src
-COPY src/main/asr/llama-builds.ts src/main/asr/llama-catalog.ts src/main/asr/aligner-catalog.ts src/main/asr/model-text.ts src/main/asr/models.ts src/main/asr/
+COPY src/main/asr/llama-builds.ts src/main/asr/llama-catalog.ts src/main/asr/aligner-catalog.ts src/main/asr/model-text.ts src/main/asr/models.ts src/main/asr/nemo-speech-catalog.ts src/main/asr/
 RUN bun -e 'await (await import("./src/main/asr/llama-builds.ts")).fetchForHost(process.env.ACCELERATOR, "/opt/llama")'
 # CrispASR for the word-time aligner of Qwen's words, from the release akou pins: only the vulkan
 # variant on amd64 gets a build (aligner-catalog.ts); the others get an empty /opt/crispasr.
