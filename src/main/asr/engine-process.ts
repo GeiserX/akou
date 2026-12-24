@@ -16,14 +16,14 @@
  *   loop does not turn while a model loads or decodes, so it could not see the app go.
  * - **What a killed engine leaves on disk is removed here**: it runs no `finally`. It gets a temporary
  *   folder of its own (a call's audio passes through it), and a build it was unpacking is under its pid.
- *   When the app was killed with it, the next engine to start removes the folder.
+ *   When the app was killed with it, the next start of the app or of an engine removes the folder.
  * - **Long audio goes in pieces** of 4 MiB, each sent when the one before has arrived, so the
  *   channel never holds more. Near the end of the sending the app and the engine both hold the audio
  *   (230 MB for an hour); the app then lets go of its copy.
  */
 
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,12 @@ const TMP_PREFIX = "akou-engine-";
 /** Samples in one piece of audio: 4 MiB, about 65 s. */
 export const PIECE_SAMPLES = (4 << 20) / Float32Array.BYTES_PER_ELEMENT;
 
+/**
+ * How long an engine may take to confirm a piece. A copy of 4 MiB takes milliseconds, and the first
+ * piece also waits for the process to start; the rest is for a machine that is slow and busy.
+ */
+const PIECE_MS = 60_000;
+
 const WIN = process.platform === "win32";
 
 type ToChild =
@@ -64,15 +70,18 @@ export class EngineChild {
   /** The folders its llama-server or aligner builds unpack into (`unpackDirs`). */
   unpacks: string[] = [];
   private readonly proc: Bun.Subprocess<"pipe", "inherit", "inherit"> | null = null;
-  private readonly tmp: string;
+  private tmp = "";
   private over = false;
   private took: (() => void) | null = null;
   private sending: Promise<void> = Promise.resolve();
 
-  constructor(module: URL) {
-    removeOrphans();
-    this.tmp = mkdtempSync(join(tmpdir(), `${TMP_PREFIX}${process.pid}-`));
+  constructor(
+    module: URL,
+    private readonly pieceMs = PIECE_MS,
+  ) {
+    void removeOrphans();
     try {
+      this.tmp = mkdtempSync(join(tmpdir(), `${TMP_PREFIX}${process.pid}-`));
       this.proc = Bun.spawn([process.execPath, fileURLToPath(module)], {
         // Held open and never written to: its end tells the engine that the app is gone.
         stdin: "pipe",
@@ -95,7 +104,9 @@ export class EngineChild {
           else this.onmessage?.({ data: m.m } as MessageEvent);
         },
         onExit: (_proc, code, signal) => {
-          this.killTree();
+          // It died by itself: what it started may live on in its group. After a kill of ours nothing
+          // does, and the group's id may be another program's by now.
+          if (!this.over) this.killTree();
           this.clean();
           this.end(`the speech engine's process ended (${signal ?? `exit ${code}`})`);
         },
@@ -122,30 +133,46 @@ export class EngineChild {
   postMessage(m: object): void {
     this.sending = this.sending
       .then(() => this.send(m as Record<string, unknown>))
-      // A channel that closed meanwhile: the exit says why.
-      .catch(() => {});
+      .catch((err) => this.fail(`the speech engine's process took no job: ${err.message}`));
   }
 
   private async send(m: Record<string, unknown>): Promise<void> {
     const { samples, ...rest } = m;
     const audio = samples instanceof Float32Array;
     if (audio) {
-      for (let at = 0; at < samples.length && !this.over; at += PIECE_SAMPLES) {
-        const arrived = new Promise<void>((r) => {
-          this.took = r;
-        });
-        this.write({
-          k: "audio",
-          at,
-          total: samples.length,
+      try {
+        for (let at = 0; at < samples.length && !this.over; at += PIECE_SAMPLES) {
           // A copy: a view is sent with the whole of its buffer.
-          samples: samples.slice(at, at + PIECE_SAMPLES),
-        });
-        await arrived;
+          const piece = samples.slice(at, at + PIECE_SAMPLES);
+          await this.confirmed({ k: "audio", at, total: samples.length, samples: piece });
+        }
+      } finally {
+        // A buffer that was emptied before throws here, as a transfer to a Worker does.
+        (samples.buffer as ArrayBuffer).transfer(0);
       }
-      (samples.buffer as ArrayBuffer).transfer(0);
     }
     if (!this.over) this.write({ k: "message", m: rest, audio });
+  }
+
+  /** Writes one piece and waits until the engine has it, or is over. */
+  private confirmed(m: ToChild): Promise<void> {
+    return new Promise((resolve, reject) => {
+      // clock: bounds the wait for a process that lives and does not answer.
+      const timer = setTimeout(
+        () => reject(new Error(`no answer in ${this.pieceMs / 1000} s`)),
+        this.pieceMs,
+      );
+      this.took = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      try {
+        this.write(m);
+      } catch (err) {
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
   }
 
   private write(m: ToChild): void {
@@ -154,13 +181,18 @@ export class EngineChild {
 
   /** Kills the engine and everything it started, wherever it is. No message or error follows. */
   terminate(): void {
-    if (this.over) return;
     this.onmessage = null;
     this.onerror = null;
+    this.fail("");
+  }
+
+  /** Kills the engine and everything it started, and says `why` to `onerror`, once. */
+  private fail(why: string): void {
+    if (this.over) return;
     this.killTree();
     // Again when it has exited; now, since a quitting app does not wait for that.
     if (!WIN) this.clean();
-    this.end("");
+    this.end(why);
   }
 
   private end(why: string): void {
@@ -172,6 +204,7 @@ export class EngineChild {
 
   /** Windows: a program just killed holds its files a moment longer, so there it is tried again. */
   private removeTmp(tries: number): void {
+    if (!this.tmp) return;
     try {
       rmSync(this.tmp, { recursive: true, force: true });
     } catch {
@@ -219,18 +252,29 @@ export class EngineChild {
   }
 }
 
-/** Removes the temporary folders of engines whose app is gone: Windows ends both at one moment. */
-function removeOrphans(): void {
-  const dir = tmpdir();
-  for (const f of readdirSync(dir)) {
-    const pid = f.startsWith(TMP_PREFIX) ? Number.parseInt(f.slice(TMP_PREFIX.length), 10) : 0;
-    if (!(pid > 0)) continue;
-    try {
-      process.kill(pid, 0);
-    } catch (err) {
-      if ((err as { code?: string }).code !== "ESRCH") continue;
-      void rm(join(dir, f), { recursive: true, force: true }).catch(() => {});
+/** An engine's temporary folder: the pid of its app, then what `mkdtemp` adds. */
+const TMP_NAME = new RegExp(`^${TMP_PREFIX}([1-9][0-9]*)-[A-Za-z0-9]{6}$`);
+
+/**
+ * Removes the temporary folders of engines whose app is gone, since a call's audio may be in one:
+ * Windows ends an engine at one moment with its app. Never fails, and never holds this thread.
+ */
+export async function removeOrphans(): Promise<void> {
+  try {
+    const dir = tmpdir();
+    for (const f of await readdir(dir, { withFileTypes: true })) {
+      const pid = Number(TMP_NAME.exec(f.name)?.[1]);
+      // A link by that name is not a folder of ours.
+      if (!pid || !f.isDirectory()) continue;
+      try {
+        process.kill(pid, 0);
+      } catch (err) {
+        if ((err as { code?: string }).code !== "ESRCH") continue;
+        await rm(join(dir, f.name), { recursive: true, force: true }).catch(() => {});
+      }
     }
+  } catch {
+    // No temporary folder to read, so nothing of ours is in it.
   }
 }
 

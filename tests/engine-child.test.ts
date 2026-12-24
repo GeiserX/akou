@@ -1,20 +1,29 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { EventDraft } from "../src/core/log/events.ts";
 import { EVENTS_FILE } from "../src/core/log/writer.ts";
 import type { ModelSpec } from "../src/main/asr/engine.ts";
-import { engineHost, PIECE_SAMPLES, unpackDirs } from "../src/main/asr/engine-process.ts";
+import {
+  EngineChild,
+  engineHost,
+  PIECE_SAMPLES,
+  unpackDirs,
+} from "../src/main/asr/engine-process.ts";
 import { finalizeCall, JobWorker } from "../src/main/asr/finalize-worker.ts";
+import { appRig } from "./api-helpers.ts";
 import { concat, silence, speak } from "./fixtures/asr-fake.ts";
 import { LogBuilder, T0 } from "./helpers.ts";
 
@@ -41,10 +50,12 @@ export function createModels(options, model) {
   const say = (what) => appendFileSync(options.events, what + "\\n");
   const kid = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], {
     stdio: ["ignore", "ignore", "ignore"],
+    detached: options.apart === true,
   });
   // In a Worker the temporary folder is the machine's, and nobody would remove the file.
   writeFileSync(join(Bun.isMainThread ? tmpdir() : dirname(options.events), "unit.wav"), "audio");
   say(["engine", process.pid, Bun.isMainThread, kid.pid, tmpdir()].join(" "));
+  if (options.crash) process.abort();
   const m = fake(options, model);
   const prepare = m.prepare.bind(m);
   m.prepare = (list) => {
@@ -252,6 +263,21 @@ describe("a file job in a process of its own", () => {
     expect(engines(fast)[0]?.pid).not.toBe(e.pid);
   }, 30_000);
 
+  test("a helper the engine never reported ends with an engine that crashes", async () => {
+    const run = async (options: Record<string, unknown>) => {
+      const s = spec({ crash: true, ...options });
+      const w = worker(s, "child");
+      await expect(w.run(input())).rejects.toThrow("the speech engine's process ended");
+      return engines(s)[0] as Engine;
+    };
+    await gone(await run({}));
+    // Positive control: one started apart from the engine lives on, so a survivor would be seen.
+    const apart = await run({ apart: true });
+    await Bun.sleep(1000);
+    expect(alive(apart.pid)).toBe(false);
+    expect(alive(apart.kid)).toBe(true);
+  }, 30_000);
+
   test("an engine killed between two jobs is replaced", async () => {
     const s = spec();
     const w = worker(s, "child");
@@ -316,19 +342,47 @@ describe("a file job in a process of its own", () => {
     for (const e of engines(s)) await gone(e);
   }, 120_000);
 
-  test("the folder of an engine whose app is gone is removed, and no other", async () => {
+  /** A folder an engine of the app `pid` had, with a call's audio in it. */
+  function folder(pid: number, name = `akou-engine-${pid}-`): string {
+    const d = mkdtempSync(join(tmpdir(), name));
+    writeFileSync(join(d, "unit.wav"), "audio");
+    return d;
+  }
+  async function deadPid(): Promise<number> {
     const app = Bun.spawn([process.execPath, "-e", ""]);
     await app.exited;
-    const [dead, live] = [app.pid, process.pid].map((pid) => {
-      const d = mkdtempSync(join(tmpdir(), `akou-engine-${pid}-`));
-      writeFileSync(join(d, "unit.wav"), "audio");
-      return d;
-    }) as [string, string];
-    await worker(spec(), "child").run(input());
-    expect(await until(() => !existsSync(dead))).toBe(true);
-    expect(existsSync(live)).toBe(true);
-    rmSync(live, { recursive: true });
+    return app.pid;
+  }
+
+  test("the folder of an engine whose app is gone is removed, and no other", async () => {
+    const pid = await deadPid();
+    const dead = folder(pid);
+    // Of an app that runs, of another program with a like name, and a link, which is no folder.
+    const others = [folder(process.pid), folder(pid, `akou-engine-${pid}x-`)];
+    const link = join(tmpdir(), `akou-engine-${pid}-linked`);
+    symlinkSync(others[1] as string, link, process.platform === "win32" ? "junction" : "dir");
+    try {
+      await worker(spec(), "child").run(input());
+      expect(await until(() => !existsSync(dead))).toBe(true);
+      await Bun.sleep(200);
+      expect(others.map((d) => existsSync(join(d, "unit.wav")))).toEqual([true, true]);
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    } finally {
+      rmSync(link, { force: true });
+      for (const d of others) rmSync(d, { recursive: true, force: true });
+    }
   });
+
+  test("the app removes such a folder at its start, with the switch off", async () => {
+    expect(process.env.AKOU_ENGINE_HOST).toBeUndefined();
+    const dead = folder(await deadPid());
+    const rig = await appRig();
+    try {
+      expect(await until(() => !existsSync(dead))).toBe(true);
+    } finally {
+      await rig.close();
+    }
+  }, 30_000);
 
   test("a hard kill of the app takes a busy engine and all it started", async () => {
     const s = spec({ slowMs: 60_000 });
@@ -342,6 +396,86 @@ describe("a file job in a process of its own", () => {
     await sweep();
     await gone(e);
   }, 30_000);
+});
+
+describe("an engine process that does not do its part", () => {
+  /** A process that lives and answers nothing. */
+  function deaf(pieceMs?: number): { child: EngineChild; errors: string[] } {
+    const path = join(dir, "deaf.ts");
+    writeFileSync(path, `process.on("message", () => {});\nsetInterval(() => {}, 1000);\n`);
+    const child = new EngineChild(pathToFileURL(path), pieceMs);
+    pids.push(child.pid as number);
+    const errors: string[] = [];
+    child.onerror = (e) => errors.push(e.message);
+    return { child, errors };
+  }
+
+  test("one that confirms no audio is killed, and the job fails once", async () => {
+    const { child, errors } = deaf(1000);
+    const samples = clip();
+    child.postMessage({ type: "job", samples });
+    expect(await until(() => errors.length > 0, 5000)).toBe(true);
+    expect(errors[0]).toContain("no answer in 1 s");
+    // Not held for a job that is over.
+    expect(await until(() => samples.length === 0)).toBe(true);
+    expect(await until(() => !alive(child.pid as number))).toBe(true);
+    await Bun.sleep(200);
+    expect(errors).toHaveLength(1);
+  });
+
+  test("a message that cannot be sent fails the job", async () => {
+    const { child, errors } = deaf();
+    const samples = clip();
+    // Emptied by someone else: there is nothing to send.
+    (samples.buffer as ArrayBuffer).transfer(0);
+    child.postMessage({ type: "job", samples });
+    expect(await until(() => errors.length > 0, 3000)).toBe(true);
+    expect(errors[0]).toContain("took no job");
+    expect(await until(() => !alive(child.pid as number))).toBe(true);
+    expect(errors).toHaveLength(1);
+  });
+
+  test("one that cannot have its temporary folder fails the job, and nothing is thrown", async () => {
+    const names = ["TMPDIR", "TMP", "TEMP"];
+    const before = names.map((n) => process.env[n]);
+    const w = worker(spec(), "child");
+    let run: Promise<unknown>;
+    for (const n of names) process.env[n] = join(dir, "no-such-folder");
+    try {
+      run = w.run(input());
+    } finally {
+      for (const [i, n] of names.entries()) {
+        if (before[i] === undefined) delete process.env[n];
+        else process.env[n] = before[i];
+      }
+    }
+    await expect(run).rejects.toThrow("the speech engine's process did not start");
+    expect(text(await w.run(input()))).toBe("deploy today");
+  });
+
+  // The id is free once the process is reaped, so a second signal may reach another program.
+  test.skipIf(process.platform === "win32")("a process group is signalled once", async () => {
+    const kill = process.kill;
+    const groups: number[] = [];
+    process.kill = (pid, signal) => {
+      if (pid < 0) groups.push(pid);
+      return kill.call(process, pid, signal);
+    };
+    try {
+      const told = deaf().child;
+      told.terminate();
+      expect(await until(() => !alive(told.pid as number))).toBe(true);
+      await Bun.sleep(200);
+      expect(groups).toEqual([-(told.pid as number)]);
+      // One that dies by itself is not signalled before, and may have left helpers in its group.
+      const { child, errors } = deaf();
+      kill.call(process, child.pid as number, "SIGKILL");
+      expect(await until(() => errors.length > 0)).toBe(true);
+      expect(groups.slice(1)).toEqual([-(child.pid as number)]);
+    } finally {
+      process.kill = kill;
+    }
+  });
 });
 
 describe("a call's final pass in a process of its own", () => {
