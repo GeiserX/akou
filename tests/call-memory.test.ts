@@ -316,6 +316,89 @@ describe("[CM-2] a restart never records on a controller the manager dropped", (
   );
 });
 
+describe("[CM-2] the app's work on a call that moves meanwhile", () => {
+  /** An app with one ended call, whose final pass says which folder it reads. */
+  async function moving() {
+    const t = tempDir("akou-call-memory-wav-");
+    const wav = speechWav(t.dir);
+    const dirs: string[] = [];
+    const rig = await appRig({
+      helperArgs: ["--wav", wav],
+      finalAudio: ({ dir, parts }) => {
+        dirs.push(dir);
+        return { kind: "wav", files: Object.fromEntries(parts.map((p) => [p, wav])) };
+      },
+    });
+    cleanups.push(t.cleanup, () => rig.close());
+    const id = await rig.startCall({ title: "Moves" });
+    expect((await rig.api("POST", "/calls/live/stop")).status).toBe(200);
+    const app = rig.app as unknown as {
+      finals: Map<string, Promise<unknown>>;
+      handoffs: Map<string, Promise<unknown>>;
+      readyRead(c: CallController): Promise<void>;
+    };
+    await until(
+      async () => (await rig.app.events(id, 0)).some((e) => e.type === "final.done"),
+      10_000,
+      "the first final pass",
+    );
+    await until(() => app.finals.size + app.handoffs.size === 0, 10_000, "the work after it");
+    dirs.length = 0;
+    /** Moves the call after the `n`th run of `fn` of the app from now, before its answer goes on. */
+    const moveAfter = (fn: "call" | "readyRead", n: number) => {
+      const o = rig.app as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      const real = o[fn]?.bind(rig.app) as (...a: unknown[]) => Promise<unknown>;
+      let runs = 0;
+      o[fn] = async (...a) => {
+        const r = await real(...a);
+        if (++runs === n)
+          expect(await rig.app.manager.move(id, "other")).toMatchObject({ ok: true });
+        return r;
+      };
+    };
+    return { rig, id, dirs, app, moveAfter };
+  }
+  const inOther = expect.stringContaining(join("other", ""));
+
+  for (const fn of ["call", "readyRead"] as const) {
+    test(
+      `a final pass asked for reads the folder the call moved to (after ${fn})`,
+      async () => {
+        const { rig, id, dirs, moveAfter } = await moving();
+        moveAfter(fn, 1);
+        expect(await rig.app.finalize(id, { force: true })).toMatchObject({ ok: true });
+        expect(dirs).toEqual([inOther]);
+      },
+      LONG,
+    );
+  }
+
+  test(
+    "a final pass that waited for the last one to settle reads the folder the call moved to",
+    async () => {
+      const { rig, id, dirs, app, moveAfter } = await moving();
+      const settling = Bun.sleep(50).then(() => void app.finals.delete(id));
+      app.finals.set(id, settling);
+      moveAfter("call", 2);
+      expect(await rig.app.finalize(id, { force: true })).toMatchObject({ ok: true });
+      expect(dirs).toEqual([inOther]);
+    },
+    LONG,
+  );
+
+  test(
+    "a write lands in the folder the call moved to",
+    async () => {
+      const { rig, id, moveAfter } = await moving();
+      moveAfter("readyRead", 1);
+      await rig.app.write(id, { type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+      expect((await rig.app.call(id)).dir).toEqual(inOther);
+      expect((await rig.app.call(id)).view.speakerLabel("c1")).toContain("Ben");
+    },
+    LONG,
+  );
+});
+
 describe("[CM-1] the app over calls that left memory", () => {
   /** An app whose final pass runs on what the fake helper plays. */
   async function rigged(settings: Record<string, unknown> = {}): Promise<AppRig> {
