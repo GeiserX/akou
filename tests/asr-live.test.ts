@@ -5,6 +5,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Channel, LogEvent, Seg } from "../src/core/log/events.ts";
 import { fold, PROVISIONAL_TTL_MS } from "../src/core/log/fold.ts";
@@ -24,6 +25,7 @@ import {
   type VocabSource,
   WorkerSide,
 } from "../src/main/asr/live-worker.ts";
+import type { LiveGpuSpec } from "../src/main/asr/nemo-speech.ts";
 import { MIN_SPAN_SECONDS, padSpan, prepareSpan } from "../src/main/asr/pad.ts";
 import { GREEDY_NO_HOTWORDS } from "../src/main/asr/sherpa.ts";
 import {
@@ -575,6 +577,8 @@ function rig(
     live?: LiveChoice;
     /** The calls' second pass. */
     review?: LiveReview;
+    /** The GPU engine in front of the streaming one. */
+    gpu?: LiveGpuSpec;
   } = {},
 ): Rig {
   const root =
@@ -593,6 +597,7 @@ function rig(
     path: FAKE,
     model: o.model ?? "fake-parakeet",
     options: o.fake ?? {},
+    ...(o.gpu ? { liveGpu: o.gpu } : {}),
   };
   let asr: LiveAsr | null = null;
   const mgr = new CallManager({
@@ -729,6 +734,46 @@ describe("the host writes the live layer", () => {
     expect(segs(r.events).map((x) => x.text)).toEqual([words.join(" ")]);
     expect(JSON.stringify(r.events)).not.toContain("provisional");
   });
+
+  test("a provisional line the GPU engine showed and the CPU engine does not hear is taken off", async () => {
+    const t = tempDir();
+    cleanups.push(t.cleanup);
+    const model = join(t.dir, "model.gguf");
+    writeFileSync(model, "");
+    const fake = join(import.meta.dir, "fixtures", "fake-nemo-speech.ts");
+    const log = join(t.dir, "log");
+    const r = rig({
+      live: { engine: "nemotron-3.5-560", lang: "auto" },
+      fake: { liveMissesFirst: "box" },
+      gpu: { model, command: [process.execPath, fake, "--fake-log", log] },
+    });
+    await startCall(r);
+    // The first audio starts the child: a real process, which a busy machine starts slowly.
+    r.engine.last.play(silence(0.1), silence(0.1));
+    await settle(r, () => r.logs.some((l) => l.msg.includes("the GPU engine is ready")), 40_000);
+    const view = r.mgr.live()?.view;
+    const shown = () => view?.provisional.current(r.clock.now()).map((p) => p.text);
+    // An answer is read with the next audio, so the call goes on in small pieces. The clock stands
+    // still, so no line expires.
+    const goOn = async (what: () => boolean) => {
+      const end = performance.now() + 20_000;
+      while (!what()) {
+        if (performance.now() > end) throw new Error(`never; shown: ${JSON.stringify(shown())}`);
+        r.engine.last.play(silence(0.1), silence(0.1));
+        await flush();
+        await Bun.sleep(50);
+      }
+    };
+    const said = concat(silence(0.5), speak(["box"]));
+    r.engine.last.play(said, silence(said.length / RATE));
+    await goOn(() => shown()?.length === 1);
+    expect(shown()).toEqual(["box"]);
+    process.kill(JSON.parse(readFileSync(log, "utf8").split("\n")[0] as string).pid, "SIGKILL");
+    await goOn(() => shown()?.length === 0);
+    expect(r.logs.some((l) => l.msg.includes("the GPU engine stopped"))).toBe(true);
+    await r.mgr.stop();
+    expect(segs(r.events)).toEqual([]);
+  }, 60_000);
 
   test("[T3.8] Capture priority under load: a backlog writes asr.lag, the audio is untouched", async () => {
     const r = rig();

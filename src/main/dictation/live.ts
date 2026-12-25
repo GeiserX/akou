@@ -21,7 +21,16 @@ import { CAPTURE_RATE } from "../capture/protocol.ts";
 import type { EngineDecoded, WordStream } from "./session.ts";
 
 /** Opens a stream on the live Worker, its words to `onWords`. */
-export type OpenStream = (onWords: (tokens: LiveToken[]) => void) => DictationStream;
+export type OpenStream = (onWords: (tokens: LiveToken[], from?: number) => void) => DictationStream;
+
+/** Adds a stream's words; with `from` they take the place of every word since then. */
+function addWords(all: LiveToken[], tokens: readonly LiveToken[], from?: number): void {
+  if (from !== undefined) {
+    const kept = all.filter((t) => t.t < from);
+    all.splice(0, all.length, ...kept);
+  }
+  all.push(...tokens);
+}
 
 /** The words of a stream's tokens, with their times: a leading space starts a word. */
 export function tokenWords(tokens: readonly LiveToken[]): EngineDecoded["words"] {
@@ -78,10 +87,11 @@ export class LiveWords implements WordStream {
     o: { now?: () => number; onLog?(msg: string): void } = {},
   ) {
     this.now = o.now ?? (() => performance.now());
-    this.stream = open((tokens) => {
-      this.tokens.push(...tokens);
+    this.stream = open((tokens, from) => {
+      addWords(this.tokens, tokens, from);
       const text = tokenText(this.tokens);
-      if (text !== "") this.onText(text);
+      // Words taken back with none in their place: what is shown has to go.
+      if (text !== "" || from !== undefined) this.onText(text);
     });
     this.stream.opened.then(
       (c) => {
@@ -131,7 +141,7 @@ const CHUNK_SECONDS = 1;
 export async function liveDecode(open: OpenStream, samples: Float32Array): Promise<EngineDecoded> {
   const tokens: LiveToken[] = [];
   const t = performance.now();
-  const s = open((got) => tokens.push(...got));
+  const s = open((got, from) => addWords(tokens, got, from));
   const choice = await s.opened;
   const step = CHUNK_SECONDS * CAPTURE_RATE;
   for (let at = 0; at < samples.length; at += step) s.push(samples.subarray(at, at + step));

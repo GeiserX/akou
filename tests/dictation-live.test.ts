@@ -328,6 +328,25 @@ describe("DC-E7: the stream's words", () => {
     expect(d.language).toBe("en");
   });
 
+  test("words taken back with none in their place clear what was shown", () => {
+    const seen: string[] = [];
+    let say!: (t: LiveToken[], from?: number) => void;
+    new LiveWords(
+      (onWords) => {
+        say = onWords;
+        return fakeOpen()(() => {});
+      },
+      (t) => seen.push(t),
+    );
+    say([]);
+    say([tok(" hello", 0.5)]);
+    say([], 0);
+    say([]);
+    say([tok(" world", 0.6)]);
+    // Only a replacement clears: an answer with no words says nothing.
+    expect(seen).toEqual(["hello", "", "world"]);
+  });
+
   test("a whole buffer streams in one-second pieces and comes back as one decode", async () => {
     const d = await liveDecode(fakeOpen(), new Float32Array(CAPTURE_RATE * 3));
     expect(d.text).toBe("w0 w1 w2 last");
@@ -360,8 +379,8 @@ describe("DC-E7: the live Worker shares its streaming model", () => {
     const p = new LivePipeline(models, {}, () => {});
     const got = p.openDictation(1, { engine: "nemotron-en-560", lang: "en" }, ["en"], false);
     expect(got.engine).toBe("nemotron-en-560");
-    const said = p.dictationAudio(1, speak(["hello"]));
-    const tail = p.closeDictation(1, true);
+    const said = p.dictationAudio(1, speak(["hello"])).tokens;
+    const tail = p.closeDictation(1, true).tokens;
     expect([...said, ...tail].map((t) => t.text.trim())).toEqual(["hello"]);
     // A call on the many-language model: the dictation streams on it, and nothing else loads.
     await p.beginCall({ ...noSpeakers, live: { engine: "nemotron-3.5-560", lang: "auto" } });

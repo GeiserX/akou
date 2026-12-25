@@ -229,6 +229,8 @@ export interface FakeOptions {
   liveTierMs?: number;
   /** Loading a streaming engine throws (a missing or broken model). */
   liveFails?: boolean;
+  /** Each stream of a streaming engine does not hear this word the first time it is said. */
+  liveMissesFirst?: string;
   /** Pushing audio into a streaming engine's stream throws (a native decode error). */
   livePushFails?: boolean;
   /** Each push into a streaming engine's stream busy-waits this long, ms (an engine behind). */
@@ -608,6 +610,7 @@ export class FakeModels implements ModelSet {
       this.o.liveTierMs ?? 560,
       this.o.livePushFails,
       this.o.livePushMs,
+      this.o.liveMissesFirst,
     );
     this.liveEngines.push(e);
     this.count(id);
@@ -759,7 +762,8 @@ function toneWord(x: Float32Array, a: number, b: number): string | null {
 export class FakeLiveStream implements LiveStream {
   private held: Float32Array[] = [];
   private heldStart = 0;
-  private pos = 0;
+  /** Samples pushed so far. */
+  pos = 0;
   /** Everything before this is decided. */
   private doneTo = 0;
   readonly tokens: LiveToken[] = [];
@@ -768,6 +772,7 @@ export class FakeLiveStream implements LiveStream {
   constructor(
     private readonly tierSeconds: number,
     readonly lang: string,
+    private misses?: string,
   ) {}
 
   push(samples: Float32Array): LiveToken[] {
@@ -801,6 +806,10 @@ export class FakeLiveStream implements LiveStream {
       const w = toneWord(buf, a, b);
       this.doneTo = to;
       if (!w) continue;
+      if (w === this.misses) {
+        this.misses = undefined;
+        continue;
+      }
       out.push({ text: ` ${w}`, t: from / RATE, conf: 1 });
     }
     this.held = [buf.subarray(keep - this.heldStart).slice()];
@@ -818,10 +827,11 @@ export class FakeLiveEngine implements LiveEngine {
     readonly tierMs: number,
     private readonly pushFails = false,
     private readonly pushMs = 0,
+    private readonly missesFirst?: string,
   ) {}
 
   open(lang: string): LiveStream {
-    const s = new FakeLiveStream(this.tierMs / 1000, lang);
+    const s = new FakeLiveStream(this.tierMs / 1000, lang, this.missesFirst);
     if (this.pushFails)
       s.push = () => {
         throw new Error("fake: the stream's decode failed");
