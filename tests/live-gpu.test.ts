@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LiveEngine, LiveToken } from "../src/main/asr/engine.ts";
+import type { LiveToken } from "../src/main/asr/engine.ts";
 import { tokenText } from "../src/main/asr/live-stream.ts";
 import { LiveAsr, type LiveOut, LivePipeline } from "../src/main/asr/live-worker.ts";
 import { freePort } from "../src/main/asr/llama-server.ts";
@@ -373,7 +373,8 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
     const gpu = fakeGpu();
     const r = rig(gpu.spec);
     await r.p.beginCall({ ...noSpeakers, live });
-    const s = (r.set.liveEngine?.(ENGINE) as LiveEngine).open("auto");
+    const s = r.set.liveEngine?.(ENGINE).open("auto");
+    if (!s) throw new Error("no live engine");
     const said = speak([...(SAID[2] as string[]), ...(SAID[2] as string[])]);
     for (let i = 0; i < said.length; i += RATE / 10) s.push(said.subarray(i, i + RATE / 10));
     const closed = Math.floor(said.length / RATE);
@@ -871,5 +872,28 @@ describe("[ASR-GPU] the words of the child as tokens", () => {
     expect(text([tok(" box", 7.2)], [tok(" box", 7.9)])).toBe("box");
     // A closed word it did not hear at all takes no later word with it.
     expect(text([tok(" box", 5)], [tok(" thanks", 6)])).toBe("thanks");
+  });
+
+  test("a second decode with an empty token, or another accent, takes no closed word twice", () => {
+    // The real engine's tokens for "sí, sí, sí" closed and "sí, sí" said after it.
+    const closed = [tok(" sí,", 20.28), tok(" sí,", 20.65), tok(" sí", 21.02)];
+    const said = [tok(" sí", 22.98), tok(",", 23.06), tok(" sí", 23.22)];
+    const again = (first: string, blank: LiveToken[]) => [
+      ...blank,
+      tok(first, 20.18),
+      tok(",", 20.42),
+      tok(" sí", 20.82),
+      tok(",", 20.98),
+      tok(" sí", 21.3),
+      ...said,
+    ];
+    const blank = [tok(" ", 20.18), tok(" ", 20.18)];
+    const text = (got: LiveToken[]) => tokenText(afterClosed(closed, got, 19, 1120));
+    expect(text(again(" sí", []))).toBe("sí, sí");
+    expect(text(again(" Sì", blank))).toBe("sí, sí");
+    // "sí" and "sì" are one word: with one closed, one goes, however the times fall.
+    expect(
+      tokenText(afterClosed([tok(" sí", 21)], [tok(" Sì", 20.5), tok(" sí", 21.2)], 19, 1120)),
+    ).toBe("sí");
   });
 });

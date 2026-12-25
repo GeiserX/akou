@@ -519,18 +519,24 @@ interface Word {
   key: string;
 }
 
-/** Tokens as words: a leading space starts one. */
+/**
+ * Tokens as words: a leading space starts one. The CPU engine also writes tokens of a space alone,
+ * which belong to the word after them. The key leaves accents out: an engine can write "sì" for "sí".
+ */
 function words(tokens: readonly LiveToken[]): Word[] {
   const out: Word[] = [];
   for (const t of tokens) {
     const last = out.at(-1);
-    if (last && !/^\s/.test(t.text)) last.tokens.push(t);
+    const blank = last?.tokens.every((k) => k.text.trim() === "");
+    if (last && (blank || !/^\s/.test(t.text))) last.tokens.push(t);
     else out.push({ tokens: [t], t: t.t, key: "" });
+    if (last && blank) last.t = t.t;
   }
   for (const w of out) {
     w.key = w.tokens
       .map((t) => t.text)
       .join("")
+      .normalize("NFD")
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, "");
   }
