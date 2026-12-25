@@ -665,7 +665,7 @@ describe("[ASR-GPU] the GPU live engine through the host", () => {
   }
 
   test("words already shown are replaced, not repeated, when the child dies under a dictation", async () => {
-    const gpu = fakeGpu(["--fake-die-after", "3.4"]);
+    const gpu = fakeGpu();
     const { asr } = host(gpu.spec);
     await asr.ready;
     const shown: string[] = [];
@@ -673,13 +673,20 @@ describe("[ASR-GPU] the GPU live engine through the host", () => {
       (on) => asr.openDictation(live, ["en"], on),
       (text) => shown.push(text),
     );
-    for (let at = 0; at < spoken.length; at += RATE / 10) {
-      words.push(spoken.subarray(at, at + RATE / 10));
-      await Bun.sleep(100 / SPEED);
-    }
+    const say = async (audio: Float32Array) => {
+      for (let at = 0; at < audio.length; at += RATE / 10) {
+        words.push(audio.subarray(at, at + RATE / 10));
+        await Bun.sleep(100 / SPEED);
+      }
+    };
+    await say(concat(silence(0.2), speak(WORDS.slice(0, 3)), silence(1), speak(WORDS.slice(3, 4))));
+    // The child dies once its words past the pause are shown, so there is something to replace.
+    const past = WORDS.slice(0, 4).join(" ");
+    for (let i = 0; i < 300 && !shown.includes(past); i++) await say(silence(0.1));
+    expect(shown).toContain(past);
+    process.kill(gpu.pids()[0] as number, "SIGKILL");
+    await say(concat(speak(WORDS.slice(4)), silence(0.3)));
     expect((await words.finish()).text).toBe(WORDS.join(" "));
-    // The child had written past the pause before it died, so there was something to replace.
-    expect(shown).toContain(WORDS.slice(0, 4).join(" "));
   });
 
   test("a dictation neither engine can finish fails, so another engine decodes its audio", async () => {
