@@ -368,4 +368,20 @@ describe("[CM-1] the app over calls that left memory", () => {
     },
     LONG,
   );
+
+  test(
+    "a forget by name still finds a name given on a call that left memory",
+    async () => {
+      const rig = await rigged();
+      const id = await recorded(rig, "Voices");
+      const others = [await recorded(rig, "B"), await recorded(rig, "C")];
+      await rig.app.write(id, { type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+      await rig.app.voices?.idle();
+      await collect(rig.app.manager, id, others);
+      expect((await rig.api("POST", "/voices/forget", { name: "Ben" })).status).toBe(200);
+      // The control: a name no call has.
+      expect((await rig.api("POST", "/voices/forget", { name: "Cy" })).status).toBe(404);
+    },
+    LONG,
+  );
 });
