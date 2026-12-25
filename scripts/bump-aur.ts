@@ -148,11 +148,18 @@ function writeAur(dir: string, files: ReturnType<typeof renderAur>): string[] {
   return [...Object.keys(files), "LICENSE"];
 }
 
-/** `[version, pkgrel]` of a .SRCINFO, or null when it has none. */
-function published(srcinfo: string): [string, number] | null {
-  const at = (key: string) => new RegExp(`^\\s*${key} = (\\S+)$`, "m").exec(srcinfo)?.[1];
-  const [version, pkgrel] = [at("pkgver"), at("pkgrel")];
-  return version && pkgrel ? [version, Number(pkgrel)] : null;
+/**
+ * `[version, pkgrel]` of the .SRCINFO on the AUR. Throws on one this script did not write and cannot
+ * put in order: an epoch goes before any version, and pacman orders other versions its own way.
+ */
+function published(srcinfo: string): [string, number] {
+  const at = (key: string) => new RegExp(`^\\s*${key} = (.*)$`, "m").exec(srcinfo)?.[1] ?? "";
+  const [epoch, version, pkgrel] = [at("epoch"), at("pkgver"), at("pkgrel")];
+  if (epoch || !/^\d+\.\d+\.\d+$/.test(version) || !/^\d+(\.\d+)?$/.test(pkgrel))
+    throw new Error(
+      `cannot compare with the AUR's epoch "${epoch}", pkgver "${version}", pkgrel "${pkgrel}". Nothing pushed: update the AUR by hand`,
+    );
+  return [version, Number(pkgrel)];
 }
 
 /** ssh as the AUR's git expects it: this key, these host keys, and nothing of the machine's own. */
@@ -217,7 +224,8 @@ export function main(
     };
     must(["clone", "--quiet", at("--repo") ?? AUR_REPO, repo], work);
     // A rerun of an old release must not take the package back, nor undo a packaging fix.
-    const there = published(git(["show", "HEAD:.SRCINFO"]).stdout ?? "");
+    const info = git(["show", "HEAD:.SRCINFO"]);
+    const there = info.status === 0 ? published(info.stdout) : null;
     const order = there ? Bun.semver.order(there[0], version) || there[1] - Number(pkgrel) : -1;
     if (there && order > 0) {
       console.log(
@@ -250,4 +258,8 @@ export function main(
   }
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) {
+  // Stopped by hand, git ends and `main` then removes the key file, instead of dying before it can.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => {});
+  process.exit(main(process.argv.slice(2)));
+}

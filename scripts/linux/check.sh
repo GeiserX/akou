@@ -96,7 +96,8 @@ build_aur() {
   as_builder 'makepkg --nodeps' >/tmp/makepkg.log 2>&1 || { tail -40 /tmp/makepkg.log; return 1; }
   grep -q "Found akou-$version-linux-x64.deb" /tmp/makepkg.log || { cat /tmp/makepkg.log; echo "makepkg did not use this run's .deb"; return 1; }
   built=$(find "$aur" -name '*.pkg.tar.*')
-  [ "$(wc -l <<<"$built")" = 1 ] || { echo "expected one package: $built"; return 1; }
+  # An empty list is one empty line to wc.
+  { [ -n "$built" ] && [ "$(wc -l <<<"$built")" = 1 ]; } || { echo "expected one package: $built"; return 1; }
   echo "ok: makepkg built $(basename "$built"), $(stat -c %s "$built") bytes"
 }
 as_builder() {
