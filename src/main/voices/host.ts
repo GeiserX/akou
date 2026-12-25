@@ -365,7 +365,8 @@ export class VoiceHost {
     }
     if (!this.o.enabled()) return;
     const c0 = await this.o.call(call);
-    if (!c0) return;
+    // Switched off while the call was read from its log: nothing is learned or written.
+    if (!c0 || !this.o.enabled()) return;
     // Both labels stand alone again: each teaches its own name, and one that teaches nothing now
     // loses the voiceprint it kept while it was the group's root.
     if (e.type === "speaker.unmerge") {
@@ -468,7 +469,8 @@ export class VoiceHost {
         ? this.tombstones.teaches(lesson.name, call, this.tombstones.lifted(call, n.seq) ?? n.t)
         : lesson?.name;
     try {
-      if (lesson && name) await this.o.store.upsert(name, lesson.exemplar);
+      // Asked again right before the write: the file's lock and its read take time too.
+      if (lesson && name) await this.o.store.upsert(name, lesson.exemplar, this.o.enabled);
       else if (drop) await this.o.store.removeExemplar(call, spk);
     } catch {
       this.o.log("warn", "voices: a voiceprint was not kept in voices.yaml");
