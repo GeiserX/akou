@@ -2339,6 +2339,8 @@ export class LiveAsr {
       for (const [part, pr] of parts) {
         for (const ch of CHANNELS) {
           const u = (pr.unwritten as Record<Channel, Unwritten>)[ch];
+          // Every channel's, not only the unfinished one's: audio the engine has taken can wait for the
+          // other channel's before it is decoded, so either one's may have ended it.
           if (last && stuck) u.clear();
           const { chunks, resume } = u.again();
           pr.acked[ch] = chunks[0]?.start ?? pr.posted[ch];
