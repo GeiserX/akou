@@ -4,7 +4,7 @@
  * package is the `linux-arch` job's part (scripts/linux/check.sh).
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +21,9 @@ import {
 import { tempDir } from "./helpers.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// A dozen git commands in one test pass the usual 5 s on a busy machine.
+setDefaultTimeout(30_000);
+
 const SHA = "a".repeat(64);
 const KEY = { AUR_SSH_PRIVATE_KEY: "not a key" };
 
@@ -147,7 +150,7 @@ describe("[CI-32] the push to the AUR", () => {
     expect(bump(args("1.10.0")).code).toBe(0);
     expect(file(".SRCINFO")).toContain("pkgver = 1.10.0");
     expect(git("--git-dir", repo, "rev-parse", "master^")).toBe(first);
-  }, 30_000);
+  });
 
   test("a rerun of an older release, or over a packaging fix, takes nothing back", () => {
     expect(bump(args("1.10.0", "--pkgrel", "2")).code).toBe(0);
@@ -182,7 +185,8 @@ describe("[CI-32] the push to the AUR", () => {
   test("an epoch or a version it cannot order on the AUR stops the push", () => {
     expect(bump(args("1.9.0")).code).toBe(0);
     const seed = join(t.dir, "seed");
-    git("clone", "--quiet", repo, seed);
+    // Git for Windows would check the files out with CRLF.
+    git("clone", "--quiet", "-c", "core.autocrlf=false", repo, seed);
     const good = readFileSync(join(seed, ".SRCINFO"), "utf8");
     for (const [from, to] of [
       ["\tpkgrel = 1\n", "\tpkgrel = 1\n\tepoch = 1\n"],
@@ -200,7 +204,22 @@ describe("[CI-32] the push to the AUR", () => {
       expect(r.said).toContain("::error::bump-aur: cannot compare with the AUR's epoch");
       expect(head()).toBe(before);
     }
-  }, 30_000);
+  });
+
+  test("a .SRCINFO with CRLF on the AUR is read like any other", () => {
+    expect(bump(args("1.10.0")).code).toBe(0);
+    const seed = join(t.dir, "seed");
+    git("clone", "--quiet", "-c", "core.autocrlf=false", repo, seed);
+    const info = join(seed, ".SRCINFO");
+    writeFileSync(info, readFileSync(info, "utf8").replaceAll("\n", "\r\n"));
+    const who = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"];
+    git("-C", seed, ...who, "commit", "--quiet", "-am", "by hand");
+    git("-C", seed, "push", "--quiet", "origin", "HEAD:master");
+    expect(file(".SRCINFO")).toContain("\r\n");
+    const r = bump(args("1.9.0"));
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.said).toContain("the AUR has 1.10.0-1, newer than 1.9.0-1");
+  });
 
   test("--out writes the files with no secret and no network", () => {
     const out = join(t.dir, "out");
