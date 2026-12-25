@@ -62,6 +62,20 @@ type ToChild =
   | { k: "message"; m: Record<string, unknown>; audio: boolean };
 type FromChild = { k: "took" } | { k: "message"; m: unknown };
 
+/**
+ * Removes a folder that could not be removed: a program that is ending holds its files a moment
+ * longer on Windows. 20 tries, 250 ms apart; nothing waits for them, and they keep no process alive.
+ * Bun's `rm` takes `maxRetries` and does not retry.
+ */
+function removeLater(path: string, tries = 20): void {
+  // clock: the pause between two tries.
+  setTimeout(() => {
+    void rm(path, { recursive: true, force: true }).catch(() => {
+      if (tries > 1) removeLater(path, tries - 1);
+    });
+  }, 250).unref();
+}
+
 // ---------------------------------------------------------------------------
 // The app's side
 
@@ -209,14 +223,12 @@ export class EngineChild {
     this.onerror?.({ message: why } as ErrorEvent);
   }
 
-  /** Windows: a program just killed holds its files a moment longer, so there it is tried again. */
-  private removeTmp(tries: number): void {
+  private removeTmp(): void {
     if (!this.tmp) return;
     try {
       rmSync(this.tmp, { recursive: true, force: true });
     } catch {
-      // clock: a file held by a dying program; nothing waits for this.
-      if (tries > 0) setTimeout(() => this.removeTmp(tries - 1), 250).unref();
+      removeLater(this.tmp);
     }
   }
 
@@ -236,14 +248,15 @@ export class EngineChild {
   }
 
   private clean(): void {
-    this.removeTmp(20);
+    this.removeTmp();
     const mine = `bin.${this.pid}.`;
     for (const dir of this.unpacks) {
       try {
         for (const f of readdirSync(dir)) {
           // Hundreds of megabytes, so not on this thread.
           if (f.startsWith(mine) && f.endsWith(".tmp")) {
-            void rm(join(dir, f), { recursive: true, force: true }).catch(() => {});
+            const build = join(dir, f);
+            void rm(build, { recursive: true, force: true }).catch(() => removeLater(build));
           }
         }
       } catch {
@@ -271,7 +284,8 @@ export async function removeOrphans(): Promise<void> {
         process.kill(pid, 0);
       } catch (err) {
         if ((err as { code?: string }).code !== "ESRCH") continue;
-        await rm(join(dir, f.name), { recursive: true, force: true }).catch(() => {});
+        const left = join(dir, f.name);
+        await rm(left, { recursive: true, force: true }).catch(() => removeLater(left));
       }
     }
   } catch {
