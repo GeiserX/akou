@@ -5,7 +5,14 @@
  */
 
 import { describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   CODEX_MIN_JSON,
@@ -769,7 +776,13 @@ describe("a harness that has ended is never given to taskkill", () => {
   };
   const command = [process.execPath, FAKE, join(FIX, "claude-ok.jsonl")];
 
-  /** Runs `body` on "Windows"; answers what each taskkill found under its id: `running` or `gone`. */
+  /** Told of each harness as it starts. */
+  let started: (p: ReturnType<typeof Bun.spawn>) => void = () => {};
+
+  /**
+   * Runs `body` on "Windows"; answers what each taskkill found under its id, in the order they looked:
+   * `running` or `gone`. Before that, `ended` for one that was started for an ended harness.
+   */
   async function onWindows(
     body: (dir: string, make: (env: Record<string, string>) => Rig) => Promise<void>,
   ): Promise<string[]> {
@@ -784,16 +797,22 @@ const [found, pid] = process.argv.slice(2);
 await Bun.sleep(${LOOK_MS});
 let up = true;
 try { process.kill(Number(pid), 0); } catch { up = false; }
+// Said before the kill: another one may look right after it.
+appendFileSync(found, (up ? "running" : "gone") + "\\n");
 if (up && process.platform === "win32") Bun.spawnSync(["taskkill", "/pid", pid, "/T", "/F"]);
 else if (up) process.kill(Number(pid), "SIGKILL");
-appendFileSync(found, (up ? "running" : "gone") + "\\n");
 `,
     );
     const platform = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
     const real = Bun.spawn;
     const kills: Promise<number>[] = [];
     const spy = spyOn(Bun, "spawn").mockImplementation(((cmd: string[], o: object) => {
-      if (cmd[0] !== "taskkill") return real(cmd, o);
+      if (cmd[0] !== "taskkill") {
+        const harness = real(cmd, o);
+        started(harness);
+        return harness;
+      }
+      if (!alive(Number(cmd[2]))) appendFileSync(found, "ended\n");
       const p = real([process.execPath, late, found, cmd[2] as string], o);
       kills.push(p.exited);
       return p;
@@ -814,6 +833,7 @@ appendFileSync(found, (up ? "running" : "gone") + "\\n");
       return readFileSync(found, "utf8").split("\n").slice(0, -1);
     } finally {
       for (const s of spares) await s.clear();
+      started = () => {};
       Object.defineProperty(process, "platform", platform);
       spy.mockRestore();
       t.cleanup();
@@ -849,26 +869,23 @@ appendFileSync(found, (up ? "running" : "gone") + "\\n");
       await spare.clear();
       expect(alive(pid)).toBe(false);
     });
-    expect(found).toEqual(["running"]);
+    // On a slow machine the second kill can start before the first has looked, and find what the
+    // other one ended. The first to look tells whether akou let the harness end before.
+    expect(found[0]).toBe("running");
+    expect(found).not.toContain("ended");
   }, 30_000);
 
   test("one that answered and ended, its output still held open, when the question is cancelled", async () => {
     const found = await onWindows(async (dir, make) => {
-      const pidFile = join(dir, "harness.pid");
       const holder = join(dir, "holder.pid");
-      const { provider } = make({
-        FAKE_PIDFILE: pidFile,
-        FAKE_GRANDCHILD: "escape",
-        FAKE_GRANDCHILD_PID: holder,
-      });
+      const { provider } = make({ FAKE_GRANDCHILD: "escape", FAKE_GRANDCHILD_PID: holder });
       const ac = new AbortController();
+      const harness = new Promise<ReturnType<typeof Bun.spawn>>((r) => {
+        started = r;
+      });
       const err = provider.complete(ASK, () => {}, ac.signal).catch((e) => e.kind ?? e.message);
-      // Not only there but written: an empty file reads as 0, which is this test's own group.
-      expect(await until(() => existsSync(holder) && readFileSync(holder, "utf8") !== "")).toBe(
-        true,
-      );
-      expect(await until(() => !alive(Number(readFileSync(pidFile, "utf8"))))).toBe(true);
-      ac.abort();
+      // At its very end: the question waits only a second more for the output.
+      await (await harness).exited.then(() => ac.abort());
       try {
         // `cancelled`: the question was still open, waiting for the output, when it was cancelled.
         expect(await err).toBe("cancelled");
@@ -892,7 +909,7 @@ test("a cancel, a deadline and a quit each end a running harness and what it sta
     }
   };
   const until = async (ok: () => boolean) => {
-    const end = performance.now() + 10_000;
+    const end = performance.now() + 20_000;
     while (!ok() && performance.now() < end) await Bun.sleep(20);
     return ok();
   };
@@ -912,31 +929,38 @@ test("a cancel, a deadline and a quit each end a running harness and what it sta
         env: { ...process.env, FAKE_PIDFILE: pidFile, FAKE_START_MS: "60000" },
         spare,
       });
-      const ac = new AbortController();
-      const ask = { system: "SYS", prompt: "P", maxTokens: 10 };
-      const end =
-        how === "quit"
-          ? provider.warm("SYS")
-          : runProvider(provider, ask, () => {}, {
-              signal: ac.signal,
-              ...(how === "deadline" ? { timeoutMs: 3000 } : {}),
-            }).catch((e) => e.kind);
+      // Started early and seen running, so no start, however slow, counts against the deadline.
+      expect(await provider.warm("SYS")).toEqual({ warming: true });
+      const shellPid = spare.pid();
       expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "")).toBe(
         true,
       );
       const pid = Number(readFileSync(pidFile, "utf8"));
       // The shell is the harness; the pid file has its child's id.
-      if (how === "quit") expect(spare.pid()).not.toBe(pid);
+      expect(shellPid).not.toBe(pid);
       expect(alive(pid)).toBe(true);
-      if (how === "cancel") ac.abort();
       if (how === "quit") await spare.clear();
-      else expect(await end).toBe(how === "cancel" ? "cancelled" : "other");
+      else {
+        const ac = new AbortController();
+        const end = runProvider(
+          provider,
+          { system: "SYS", prompt: "P", maxTokens: 10 },
+          () => {},
+          how === "cancel" ? { signal: ac.signal } : { timeoutMs: 500 },
+        ).catch((e) => e.kind);
+        // The question took the harness that waited.
+        expect(await until(() => spare.pid() === null)).toBe(true);
+        if (how === "cancel") ac.abort();
+        expect(await end).toBe(how === "cancel" ? "cancelled" : "other");
+      }
       const gone = await until(() => !alive(pid));
       if (!gone) process.kill(pid, "SIGKILL");
       expect([how, gone]).toEqual([how, true]);
     };
-    await Promise.all([stopped("cancel"), stopped("deadline"), stopped("quit")]);
+    await stopped("cancel");
+    await stopped("deadline");
+    await stopped("quit");
   } finally {
     t.cleanup();
   }
-}, 30_000);
+}, 90_000);
