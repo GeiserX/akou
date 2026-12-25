@@ -328,6 +328,8 @@ describe("a file job in a process of its own", () => {
     } as const;
     const models: ModelSpec = { ...s, final };
     expect(unpackDirs(models)).toEqual([build]);
+    const gpu = { dir: `${build}-gpu`, archives: [], platform: "" };
+    expect(unpackDirs({ ...models, liveGpu: { model: "", build: gpu } })).toEqual([build, gpu.dir]);
     const run = w.run({ ...input(), models }).catch(() => {});
     expect(await until(() => engines(s).length > 0)).toBe(true);
     const e = engines(s)[0] as Engine;

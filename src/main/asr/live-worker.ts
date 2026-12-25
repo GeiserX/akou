@@ -55,6 +55,10 @@
  *   lines are closed, so they land in the last call's log before its `call.ended`.
  * - A Worker that dies is replaced (at most three times in ten minutes) and takes over the current
  *   call from its log; a dead Worker never throws into the call's packet or event path.
+ * - With `AKOU_ENGINE_HOST=child` (off by default) the Worker's side runs in a process of its own
+ *   (engine-process.ts), started here with no model loaded. The host then also keeps the audio
+ *   whose words it has not received (`Unwritten`), so the next process writes the lines the dead one
+ *   still owed (`takeOver`). A Worker loses them to the final pass.
  *
  * The Worker never writes the log and never prints: engine and pipeline messages come back as
  * `log` messages for the app log (TRAPS T1.45).
@@ -84,12 +88,22 @@ import {
   type Vad,
   type WordHyp,
 } from "./engine.ts";
+import {
+  EngineChild,
+  type EngineHost,
+  engineHost,
+  isEngineChild,
+  letMessagesLeave,
+  serveEngineChild,
+  unpackDirs,
+} from "./engine-process.ts";
 import { DEFAULT_FINAL, timelinePieces } from "./finalize-worker.ts";
 import { isLiveEngine, LIVE_ENGINES, type LiveChoice, streamLanguage } from "./live-engines.ts";
 import { CausalGain, LINE_TAIL_SECONDS, StreamChannel, type StreamLine } from "./live-stream.ts";
 import { RECOGNIZER } from "./models.ts";
 import { type NativeFlag, nativeFlag, stopWorker, useNativeFlag } from "./native-guard.ts";
 import { gainFor, prepareSpan } from "./pad.ts";
+import { type Resume, Unwritten } from "./rejoin.ts";
 import { siblingModule } from "./sibling.ts";
 import {
   highestLabel,
@@ -176,13 +190,18 @@ export type LiveOut =
       key?: number;
       /** Its speaker is `c?` until the stream diarizer decides it: a `label` with its key follows. */
       held?: true;
+      /** A streaming line's tokens, in seconds of the part's file; only when `resumable`. */
+      tokens?: LiveToken[];
     }
   /** The stream diarizer decided the speaker of the held line `key` (`c?` when it could not). */
   | { type: "label"; key: number; spk: string }
   | UpgradeOut
   /** The open line as it stands. An empty text takes it off: its words were withdrawn. */
   | { type: "provisional"; part: number; ch: Channel; pseq: number; a0: number; text: string }
-  | { type: "progress"; part: number; ch: Channel; pos: number }
+  /** `keep`: no line to come starts before it; only when `resumable`. */
+  | { type: "progress"; part: number; ch: Channel; pos: number; keep?: number }
+  /** The part has ended and its lines are all sent; only when `resumable`. */
+  | { type: "settled"; part: number }
   | {
       type: "vocab";
       version: number;
@@ -350,6 +369,8 @@ interface ChannelState {
   utt: { part: number; from: number; to: number; keys: number[]; lines: string[] } | null;
   /** The open line's text as last published, so an unchanged line is not published again. */
   shown: string;
+  /** Where to go on from a lost engine's process, until its audio has come. */
+  resume: ({ part: number } & Resume) | null;
 }
 
 /** A dictation's stream, and where a second decode of it would start. */
@@ -400,6 +421,8 @@ export class LivePipeline {
   private engine: LiveEngine | null = null;
   /** The call has a second pass: each closed utterance goes to the host for review. */
   private upgrade = false;
+  /** The host starts another process if this one dies, and asks for what that one needs. */
+  private resumable = false;
   /** Something of the call decodes on the recognizer: its lines, or its second pass. */
   private recognizes = true;
   /** The last line key given out; keys never repeat within a Worker. */
@@ -437,6 +460,7 @@ export class LivePipeline {
       live: null,
       utt: null,
       shown: "",
+      resume: null,
     });
     this.chans = new Map(CHANNELS.map((ch) => [ch, state(ch)]));
   }
@@ -460,6 +484,7 @@ export class LivePipeline {
       live?: LiveChoice;
       upgrade?: boolean;
       recognizer?: boolean;
+      resumable?: boolean;
     },
   ): Promise<void> {
     let open = false;
@@ -475,7 +500,11 @@ export class LivePipeline {
     this.speakers = new LiveSpeakers();
     this.speakers.restore(state);
     for (const id of state.ids ?? []) this.speakers.noteId(id);
-    for (const st of this.chans.values()) this.resetChannel(st, null, 0);
+    this.resumable = state.resumable === true;
+    for (const st of this.chans.values()) {
+      this.resetChannel(st, null, 0);
+      st.resume = null;
+    }
     // The host numbers each call's lists from 1 again.
     this.vocabShown = -1;
     if (state.live) await this.models.liveReady?.(state.live.engine);
@@ -530,6 +559,7 @@ export class LivePipeline {
         pause: this.o.segmentPause,
         window: this.o.segmentWindow,
         tierMs: engine.tierMs,
+        ...(this.resumable ? { tokens: true } : {}),
       });
     }
   }
@@ -695,6 +725,17 @@ export class LivePipeline {
       return;
     }
     this.live = live;
+    const r = st.resume;
+    if (r && r.part === part) {
+      st.resume = null;
+      if (st.live && r.closed.length > 0) {
+        st.live.resume(start, r);
+      } else {
+        // No streaming model to give these words to again: the lines go on where they stopped.
+        samples = samples.subarray(Math.max(0, r.from - start));
+        start = Math.max(start, r.from);
+      }
+    }
     if (st.part !== part) {
       if (st.part !== null) this.closeOpen(st);
       this.resetChannel(st, part, start);
@@ -717,7 +758,7 @@ export class LivePipeline {
     if (ch === "call") this.toStream(part, st.pos, samples);
     if (st.live) {
       this.streamAudio(st, st.live, part, samples);
-      this.emit({ type: "progress", part, ch, pos: st.pos });
+      this.progress(part, ch, st.pos, st.live.unwritten());
       return;
     }
     st.pos += samples.length;
@@ -745,7 +786,17 @@ export class LivePipeline {
       st.pending = buf.slice(off);
       st.pendingStart = at;
     }
-    this.emit({ type: "progress", part, ch, pos: st.pos });
+    this.progress(part, ch, st.pos, Math.max(st.audio.start, st.closedAt));
+  }
+
+  private progress(part: number, ch: Channel, pos: number, keep: number): void {
+    this.emit({ type: "progress", part, ch, pos, ...(this.resumable ? { keep } : {}) });
+  }
+
+  /** A channel of the call this process took over goes on where the lost one stopped. */
+  resume(part: number, ch: Channel, r: Resume): void {
+    const st = this.chans.get(ch);
+    if (st) st.resume = { part, ...r };
   }
 
   private window(st: ChannelState, ws: number, we: number, speech: boolean): void {
@@ -922,7 +973,8 @@ export class LivePipeline {
       st.shown = "";
       if (l.to > l.from) {
         const samples = st.audio.slice(l.from, l.to);
-        const key = this.emitLine(st, l.part, l.from, l.to, samples, { text: l.text, model });
+        const said = { text: l.text, model, ...(l.tokens ? { tokens: l.tokens } : {}) };
+        const key = this.emitLine(st, l.part, l.from, l.to, samples, said);
         if (key !== null && this.upgrade) {
           if (st.utt && st.utt.part !== l.part) this.upgradeUtterance(st);
           st.utt ??= { part: l.part, from: l.from, to: l.to, keys: [], lines: [] };
@@ -974,7 +1026,7 @@ export class LivePipeline {
     from: number,
     to: number,
     samples: Float32Array,
-    r: { text: string; lang?: string; model: string },
+    r: { text: string; lang?: string; model: string; tokens?: LiveToken[] },
   ): number | null {
     if (r.text === "") return null;
     const a0 = from / ASR_RATE;
@@ -993,6 +1045,7 @@ export class LivePipeline {
         key,
         held: true,
         ...(r.lang ? { lang: r.lang } : {}),
+        ...(r.tokens ? { tokens: r.tokens } : {}),
       });
       const s = this.stream && !this.stream.dead ? this.stream : null;
       const range = s ? streamRange(s, part, from, to) : null;
@@ -1032,6 +1085,7 @@ export class LivePipeline {
       model: r.model,
       key,
       ...(r.lang ? { lang: r.lang } : {}),
+      ...(r.tokens ? { tokens: r.tokens } : {}),
     });
     if (st.ch === "call") {
       for (const m of this.speakers.merges()) this.emit(m);
@@ -1053,6 +1107,7 @@ export class LivePipeline {
       this.closeOpen(st);
       this.resetChannel(st, null, 0);
     }
+    if (this.resumable) this.emit({ type: "settled", part });
     if (this.pending.length > 0) await this.settleStream();
     for (const c of this.speakers.centroids(this.now(), true)) this.emit(c);
   }
@@ -1428,7 +1483,11 @@ export type ToWorker =
       upgrade?: boolean;
       /** That second pass decodes on this Worker's recognizer (`LiveReview.onRecognizer`). */
       recognizer?: boolean;
+      /** The host may start another process for the call (`LiveAsr.takeOver`). */
+      resumable?: boolean;
     }
+  /** After `call`: where a channel goes on from a lost process. Its audio follows. */
+  | ({ type: "resume"; part: number; ch: Channel } & Resume)
   | { type: "decode-list"; list: DecodeList | null; version: number }
   | {
       type: "audio";
@@ -1522,7 +1581,11 @@ export class WorkerSide {
   private readonly reviewing = new Set<number>();
   private callId = "";
 
-  constructor(private readonly reply: (m: FromWorker) => void) {}
+  /** `after` runs after each message: a process on Windows lets its answers leave. */
+  constructor(
+    private readonly reply: (m: FromWorker) => void,
+    private readonly after?: () => Promise<void> | undefined,
+  ) {}
 
   private out(o: LiveOut): void {
     this.reply({ ...o, call: this.callId });
@@ -1536,6 +1599,7 @@ export class WorkerSide {
   /** Messages are handled one at a time, in order. */
   handle(m: ToWorker): void {
     this.queue = this.queue.then(() => this.run(m));
+    if (this.after) this.queue = this.queue.then(this.after);
   }
 
   private async run(m: ToWorker): Promise<void> {
@@ -1615,6 +1679,9 @@ export class WorkerSide {
           // The previous call's closing lines are tagged with its own id.
           await p.beginCall(m);
           this.callId = m.id;
+          break;
+        case "resume":
+          p.resume(m.part, m.ch, m);
           break;
         case "decode-list":
           p.setDecodeList(m.list, m.version);
@@ -1778,7 +1845,18 @@ export const LIVE_WORKER_NAME = "akou-live-asr";
 // importing this module from the main thread or from another Worker never installs it.
 declare const self: Worker;
 if (!Bun.isMainThread && workerData === LIVE_WORKER_NAME) {
-  const post = (m: FromWorker) => self.postMessage(m);
+  const side = serve((m) => self.postMessage(m));
+  self.onmessage = (e: MessageEvent<ToWorker>) => {
+    if (e.data.type === "init") useNativeFlag(e.data.native);
+    side.handle(e.data);
+  };
+} else if (isEngineChild(import.meta.main)) {
+  const post = serveEngineChild((m) => side.handle(m as ToWorker));
+  const side = serve(post, letMessagesLeave);
+}
+
+/** The Worker's side in a Worker or in a process of its own; `post` answers the host. */
+function serve(post: (m: FromWorker) => void, after?: () => Promise<void> | undefined): WorkerSide {
   // Nothing in the Worker prints: every line goes to the app log (TRAPS T1.45).
   const toLog =
     (level: "info" | "warn" | "error") =>
@@ -1789,11 +1867,7 @@ if (!Bun.isMainThread && workerData === LIVE_WORKER_NAME) {
   console.warn = toLog("warn");
   console.error = toLog("error");
   reportCrashes(post);
-  const side = new WorkerSide(post);
-  self.onmessage = (e: MessageEvent<ToWorker>) => {
-    if (e.data.type === "init") useNativeFlag(e.data.native);
-    side.handle(e.data);
-  };
+  return new WorkerSide(post, after);
 }
 
 // ---------------------------------------------------------------------------
@@ -1837,6 +1911,8 @@ export interface LiveAsrOptions {
   onLog?(level: "info" | "warn" | "error", msg: string): void;
   /** Runs the pipeline on this thread. Tests only: the app always uses the Worker. */
   inThread?: boolean;
+  /** Where the engine runs; by default what `AKOU_ENGINE_HOST` says. */
+  host?: EngineHost;
   /**
    * `asr.modelIdleMinutes`, read at each check: the Worker lets go of its models once no call and
    * no dictation has used them for this long (0: as soon as none does). Absent: they stay loaded.
@@ -1848,7 +1924,8 @@ export interface LiveAsrOptions {
 
 interface Transport {
   post(m: ToWorker, transfer?: ArrayBuffer[]): void;
-  close(): void;
+  /** A process of its own also says when it is gone. */
+  close(): void | Promise<void>;
 }
 
 /**
@@ -2019,6 +2096,10 @@ interface HostCall {
       posted: Record<Channel, number>;
       acked: Record<Channel, number>;
       ended: boolean;
+      /** With a process of its own: the audio whose words have not come (`takeOver`). */
+      unwritten?: Record<Channel, Unwritten>;
+      /** How far audio was given a second time, by channel. */
+      again?: Record<Channel, number>;
     }
   >;
   lagLevel: number;
@@ -2054,6 +2135,7 @@ export class LiveAsr {
   loads: Record<string, number> = {};
   /** `loads` as the Worker last let its models go: what is over it is loaded now. */
   private freed: Record<string, number> = {};
+  private readonly host: EngineHost;
   private transport: Transport;
   private readonly clock: Clock;
   private readonly inflight: number;
@@ -2062,7 +2144,7 @@ export class LiveAsr {
   private readonly calls = new Map<string, HostCall>();
   /** The call the Worker is transcribing. The Worker transcribes one call at a time. */
   private current: HostCall | null = null;
-  private readonly flushes = new Map<number, () => void>();
+  private readonly flushes = new Map<number, { call: string; done: () => void }>();
   private flushToken = 0;
   /** Dictation decodes waiting for their answer, by token. */
   private readonly decodes = new Map<
@@ -2100,6 +2182,7 @@ export class LiveAsr {
     this.clock = o.clock ?? realClock;
     this.inflight = Math.round((o.inflightSeconds ?? 4) * ASR_RATE);
     this.lagLevels = o.lagLevels ?? [10, 30];
+    this.host = o.inThread ? "worker" : (o.host ?? engineHost());
     this.ready = new Promise((res, rej) => {
       this.resolveReady = res;
       this.rejectReady = rej;
@@ -2116,6 +2199,8 @@ export class LiveAsr {
     if (this.o.inThread) {
       const side = new WorkerSide((m) => queueMicrotask(() => onMessage(m)));
       t = { post: (m) => side.handle(m), close: () => side.close() };
+    } else if (this.host === "child") {
+      t = this.spawnChild(onMessage);
     } else {
       const w = new Worker(siblingModule(import.meta.url, "live-worker"), {
         workerData: LIVE_WORKER_NAME,
@@ -2158,6 +2243,35 @@ export class LiveAsr {
     return t;
   }
 
+  /** The Worker's side in a process of its own. Nothing it sent counts once it is dead. */
+  private spawnChild(onMessage: (m: FromWorker) => void): Transport {
+    const child = new EngineChild(siblingModule(import.meta.url, "live-worker"), null);
+    child.unpacks = unpackDirs(this.o.models);
+    let dead = false;
+    const died = (error: string) => {
+      if (dead) return;
+      dead = true;
+      child.terminate();
+      this.crashed(t, error);
+    };
+    child.onmessage = (e: MessageEvent<FromWorker>) => {
+      if (dead) return;
+      if (e.data.type === CRASHED) died(e.data.error);
+      else onMessage(e.data);
+    };
+    child.onerror = (e) => died(e.message);
+    const t: Transport = {
+      post: (m) => {
+        if (!dead) child.postMessage(m);
+      },
+      close: () => {
+        dead = true;
+        return child.stop();
+      },
+    };
+    return t;
+  }
+
   /**
    * The Worker died (an uncaught error, a native crash). Audio it held is lost to the live layer
    * (the final pass covers it); a new Worker takes over the current call from its log, so this
@@ -2165,9 +2279,12 @@ export class LiveAsr {
    */
   private crashed(t: Transport, error: string): void {
     if (t !== this.transport || this.closed || this.failed) return;
-    for (const done of this.flushes.values()) done();
-    this.flushes.clear();
-    this.dropDecodes(`the recognizer stopped (${error})`);
+    const child = this.host === "child";
+    const why = `the recognizer stopped (${error})`;
+    if (!child) {
+      this.endFlushes();
+      this.dropDecodes(why);
+    }
     const now = this.clock.now();
     while (this.respawns.length > 0 && now - (this.respawns[0] as number) > RESPAWN_WINDOW_MS)
       this.respawns.shift();
@@ -2182,6 +2299,12 @@ export class LiveAsr {
     queueMicrotask(() => {
       if (this.closed || this.failed || t !== this.transport) return;
       this.transport = this.spawn();
+      if (child) {
+        // Only now: what a dictation asks for next goes to the new process.
+        this.dropDecodes(why);
+        this.takeOver(this.respawns.length === RESPAWN_LIMIT);
+        return;
+      }
       const c = this.current;
       if (!c) return;
       for (const pr of c.parts.values()) pr.acked = { ...pr.posted };
@@ -2193,6 +2316,53 @@ export class LiveAsr {
     });
   }
 
+  /**
+   * Gives a new process the calls, the audio whose words the dead one still owed, and the flushes
+   * that wait. `last`: no other process will follow, so audio one has already died on is left out.
+   */
+  private takeOver(last: boolean): void {
+    // A call that is still stopping comes before the one that took the recognizer over.
+    for (const c of this.calls.values()) {
+      const parts = [...c.parts].filter(([, pr]) => pr.unwritten);
+      const stuck = parts.some(([, pr]) =>
+        CHANNELS.some((ch) => pr.acked[ch] < (pr.again?.[ch] ?? 0)),
+      );
+      if (last && stuck) {
+        this.log(
+          "error",
+          "the live engine died again on the same audio: it goes on after it, and the final pass covers it",
+        );
+      }
+      this.beginCall(c);
+      // The new process counts its updates from 1: an open line of the old one would win over them.
+      for (const ch of CHANNELS) c.access.view.provisional.clear(ch);
+      for (const [part, pr] of parts) {
+        for (const ch of CHANNELS) {
+          const u = (pr.unwritten as Record<Channel, Unwritten>)[ch];
+          if (last && stuck) u.clear();
+          const { chunks, resume } = u.again();
+          pr.acked[ch] = chunks[0]?.start ?? pr.posted[ch];
+          if (chunks.length === 0) continue;
+          pr.again = { mic: 0, call: 0, ...pr.again, [ch]: pr.posted[ch] };
+          this.transport.post({ type: "resume", part, ch, ...resume });
+          for (const k of chunks) {
+            const behind = (pr.ingest.pos[ch] - k.start - k.samples.length) / ASR_RATE;
+            this.transport.post({ type: "audio", part, ch, ...k, live: behind < 2 });
+          }
+        }
+        if (pr.ended) this.transport.post({ type: "end-part", part });
+        else this.pump(c, part, false);
+      }
+    }
+    for (const [token, f] of this.flushes)
+      this.transport.post({ type: "flush", token, call: f.call });
+  }
+
+  private endFlushes(): void {
+    for (const f of this.flushes.values()) f.done();
+    this.flushes.clear();
+  }
+
   private log(level: "info" | "warn" | "error", msg: string): void {
     this.o.onLog?.(level, msg);
   }
@@ -2200,8 +2370,7 @@ export class LiveAsr {
   private fail(error: string): void {
     this.failed = error;
     this.rejectReady(new Error(error));
-    for (const done of this.flushes.values()) done();
-    this.flushes.clear();
+    this.endFlushes();
     this.dropDecodes(`the recognizer failed: ${error}`);
   }
 
@@ -2401,6 +2570,7 @@ export class LiveAsr {
     let pr = c.parts.get(part);
     if (!pr) {
       pr = { ingest, posted: { mic: 0, call: 0 }, acked: { mic: 0, call: 0 }, ended: false };
+      if (this.host === "child") pr.unwritten = { mic: new Unwritten(), call: new Unwritten() };
       c.parts.set(part, pr);
     }
     this.pump(c, part, false);
@@ -2466,7 +2636,7 @@ export class LiveAsr {
     if (c === this.current) for (const part of c.parts.keys()) this.pump(c, part, true);
     const token = ++this.flushToken;
     return new Promise<void>((resolve) => {
-      this.flushes.set(token, resolve);
+      this.flushes.set(token, { call: callId, done: resolve });
       this.transport.post({ type: "flush", token, call: callId });
     });
   }
@@ -2557,10 +2727,10 @@ export class LiveAsr {
     this.closed = true;
     this.disarmIdle();
     for (const c of this.calls.values()) this.endUpgrade(c);
-    this.transport.close();
-    for (const done of this.flushes.values()) done();
-    this.flushes.clear();
+    const gone = this.transport.close();
+    this.endFlushes();
     this.dropDecodes("the recognizer is closed");
+    if (gone) await gone;
   }
 
   // --- internals ----------------------------------------------------------------------------
@@ -2651,6 +2821,7 @@ export class LiveAsr {
       ...(live ? { live } : {}),
       ...(c.upgrade ? { upgrade: true } : {}),
       ...(c.upgrade?.onRecognizer ? { recognizer: true } : {}),
+      ...(this.host === "child" ? { resumable: true } : {}),
     });
     c.listKey = "";
     this.sendDecodeList(c);
@@ -2689,6 +2860,8 @@ export class LiveAsr {
         for (const k of chunks) {
           const samples = k.samples.slice();
           pr.posted[ch] = k.start + samples.length;
+          // A process gets a copy, so the same samples are kept here.
+          pr.unwritten?.[ch].push({ start: k.start, samples });
           this.transport.post(
             { type: "audio", part, ch, start: k.start, samples, live: behind < 2 },
             [samples.buffer],
@@ -2733,9 +2906,9 @@ export class LiveAsr {
         this.fail(m.error);
         return;
       case "flushed": {
-        const done = this.flushes.get(m.token);
+        const f = this.flushes.get(m.token);
         this.flushes.delete(m.token);
-        done?.();
+        f?.done();
         return;
       }
       case "decoded": {
@@ -2802,7 +2975,13 @@ export class LiveAsr {
         const pr = c?.parts.get(m.part);
         if (!c || !pr) return;
         pr.acked[m.ch] = Math.max(pr.acked[m.ch], m.pos);
+        if (m.keep !== undefined) pr.unwritten?.[m.ch].keep(m.keep);
         this.pump(c, m.part, pr.ended);
+        return;
+      }
+      case "settled": {
+        const pr = c?.parts.get(m.part);
+        for (const ch of CHANNELS) pr?.unwritten?.[ch].clear();
         return;
       }
       case "vocab": {
@@ -2900,6 +3079,7 @@ export class LiveAsr {
     c.access.view.provisional.commit(m.ch, w1);
     if (c.upgrade && m.key !== undefined) c.upgrade.keys.set(m.key, id);
     if (m.held && m.key !== undefined) c.held.set(m.key, id);
+    c.parts.get(m.part)?.unwritten?.[m.ch].written(Math.round(m.a1 * ASR_RATE), m.tokens);
     this.markEcho(c, id);
   }
 

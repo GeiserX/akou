@@ -29,9 +29,10 @@ import {
   type ModelSet,
 } from "./engine.ts";
 import { isLiveEngine, LIVE_ENGINES, type LiveEngineInfo } from "./live-engines.ts";
-import { spacelessPieces, startsWord } from "./live-stream.ts";
+import { spacelessPieces } from "./live-stream.ts";
 import { extractBuild, freePort } from "./llama-server.ts";
 import { NEMO_SPEECH_BUILD, NEMO_SPEECH_NAME, NEMOTRON_GGUF } from "./nemo-speech-catalog.ts";
+import { CONTEXT_SECONDS, Rejoin } from "./rejoin.ts";
 
 /** What the live Worker needs to run the GPU engine. */
 export interface LiveGpuSpec {
@@ -70,24 +71,6 @@ const CHECK_MS = 250;
 const EXIT_GRACE_MS = 300;
 /** A stream with nothing to send asks for a sign of life this often. */
 const IDLE_PING_MS = 5_000;
-/**
- * Audio decoded again before the point a stream recovers from, so the CPU engine starts warm. That
- * point is a little after the last closed word. With 2 s the engine could start in the middle of a
- * repeated word, and then it wrote none of the same words said next.
- */
-const CONTEXT_SECONDS = 3;
-/**
- * How much earlier than the GPU engine the CPU engine may time the same word: a chunk, since the
- * GPU engine's time is that of its chunk, and this much for the engines themselves. It may be later
- * by half of that: the GPU engine is the late one. Over recorded calls the CPU engine timed a word
- * from about 0.9 s earlier to 0.2 s later, with chunks of 560 and of 1120 ms.
- */
-const SAME_WORD_SECONDS = 0.44;
-const sameWordSeconds = (tierMs: number) => tierMs / 1000 + SAME_WORD_SECONDS;
-/** A word this long after the last closed one is a new word, not that one heard differently. */
-const LATER_WORD_SECONDS = 0.3;
-/** A word this close to where a second decode starts may be cut there. */
-const EDGE_SECONDS = 0.5;
 /** The child refuses a stream longer than this many MiB of 16-bit audio: about 37 hours. */
 const STREAM_MAX_MB = 4096;
 
@@ -514,89 +497,6 @@ export function spread(text: string, from: number, to: number): LiveToken[] {
   return parts.map((p, i) => ({ text: p, t: from + step * (i + 0.5), conf: 1 }));
 }
 
-interface Word {
-  tokens: LiveToken[];
-  t: number;
-  key: string;
-}
-
-/**
- * Tokens as words: a leading space starts one, and so does each letter of a script written without
- * spaces, also inside a token, since the two engines cut such text into tokens differently. The CPU
- * engine also writes tokens of a space alone, which belong to the word after them. The key leaves
- * accents out: an engine can write "sì" for "sí".
- */
-function words(tokens: readonly LiveToken[]): Word[] {
-  const out: Word[] = [];
-  const pieces = tokens.flatMap((t) => spacelessPieces(t.text).map((text) => ({ ...t, text })));
-  for (const t of pieces) {
-    const last = out.at(-1);
-    const blank = last?.tokens.every((k) => k.text.trim() === "");
-    if (last && (blank || !startsWord(t.text))) last.tokens.push(t);
-    else out.push({ tokens: [t], t: t.t, key: "" });
-    if (last && blank) last.t = t.t;
-  }
-  for (const w of out) {
-    w.key = w.tokens
-      .map((t) => t.text)
-      .join("")
-      .normalize("NFD")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "");
-  }
-  return out;
-}
-
-/**
- * The tokens of a second decode that come after the words already closed. The second decode started
- * before those words' end, for context, so it holds some of them again, and it must have got past
- * the last one. The closed words are matched against the start of the second decode, as an edit
- * distance, and the best match says where the new words begin. So as many repeats of a word go as
- * were closed, and one said again stays. The two engines time a word up to a chunk apart: the same
- * word further apart than that was said twice. Times also break a tie, and say which
- * word is too late to be a closed one heard differently. A closed word before `edge` may have been
- * cut by the start of the second decode, which can miss it.
- */
-export function afterClosed(
-  closed: readonly LiveToken[],
-  again: readonly LiveToken[],
-  edge: number,
-  tierMs = 560,
-): LiveToken[] {
-  const near = sameWordSeconds(tierMs);
-  const had = words(closed).filter((w) => w.key !== "");
-  const got = words(again);
-  const last = had.at(-1);
-  if (!last) return [...again];
-  const late = (w: Word) => (w.t > last.t + LATER_WORD_SECONDS ? 2 : 1);
-  const same = (w: Word, h: Word) => w.key === h.key && w.t - h.t <= near / 2 && h.t - w.t <= near;
-  // `cost[c]`: turning the closed words so far into the first `c` words of the second decode.
-  let cost = [0];
-  for (const w of got) cost.push((cost.at(-1) as number) + late(w));
-  for (const h of had) {
-    const miss = h.t < edge ? 0 : 1;
-    const row = [(cost[0] as number) + miss];
-    got.forEach((w, i) => {
-      row.push(
-        Math.min(
-          (cost[i] as number) + (same(w, h) ? 0 : late(w)),
-          (cost[i + 1] as number) + miss,
-          (row[i] as number) + late(w),
-        ),
-      );
-    });
-    cost = row;
-  }
-  const off = (c: number) => (c === 0 ? 1 : Math.abs((got[c - 1] as Word).t - last.t));
-  let best = 0;
-  cost.forEach((c, i) => {
-    const b = cost[best] as number;
-    // At the same time too (the letters of one token), the later one has more closed words found.
-    if (c < b || (c === b && off(i) <= off(best))) best = i;
-  });
-  return got.slice(best).flatMap((w) => w.tokens);
-}
-
 /** One stream on the child's model, and on the CPU engine once the child is lost. */
 class GpuStream implements LiveStream {
   private ws: WebSocket | null = null;
@@ -627,12 +527,8 @@ class GpuStream implements LiveStream {
   private cpu: { stream: LiveStream; at: number } | null = null;
   /** Why no engine is left for this stream. */
   private over: string | null = null;
-  /**
-   * After a loss, until the CPU engine is surely past the last closed word: its words so far, held
-   * back, since only then can they be told from the closed ones. It answers later than the audio,
-   * by its chunk and by its wait for the other channel.
-   */
-  private held: { closed: LiveToken[]; got: LiveToken[]; edge: number; from: number } | null = null;
+  /** After a loss: tells the CPU engine's new words from the closed ones. */
+  private rejoin: Rejoin | null = null;
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor(
@@ -815,7 +711,7 @@ class GpuStream implements LiveStream {
     });
     this.cpu = { stream, at };
     const closed = this.returned.filter((t) => t.t < from);
-    this.held = closed.length > 0 ? { closed, got: [], edge: at + EDGE_SECONDS, from } : null;
+    this.rejoin = closed.length > 0 ? new Rejoin(closed, from, at, this.tierMs) : null;
     const again = this.kept.flatMap((k) => stream.push(k));
     const out = this.fromCpu(again);
     this.kept = [];
@@ -868,17 +764,7 @@ class GpuStream implements LiveStream {
   private fromCpu(tokens: LiveToken[], flushed = false): LiveToken[] {
     const at = this.cpu?.at ?? 0;
     const out = at === 0 ? tokens : tokens.map((t) => ({ ...t, t: t.t + at }));
-    const h = this.held;
-    if (!h) return out;
-    h.got.push(...out);
-    const sure = h.from + sameWordSeconds(this.tierMs);
-    const past =
-      flushed ||
-      (h.got.at(-1)?.t ?? 0) >= sure ||
-      this.pushed / ASR_RATE >= sure + (2 * this.tierMs) / 1000;
-    if (!past) return [];
-    this.held = null;
-    return afterClosed(h.closed, h.got, h.edge, this.tierMs);
+    return this.rejoin ? this.rejoin.take(out, this.pushed / ASR_RATE, flushed) : out;
   }
 
   private trim(before: number): void {
