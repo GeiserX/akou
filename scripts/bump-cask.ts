@@ -41,15 +41,17 @@ end
 `;
 }
 
-/** The DMG's SHA-256 in a `SHA256SUMS` file, or null. */
-export function dmgSum(sums: string, version: string): string | null {
-  const dmg = dmgName(version);
+/** The SHA-256 a `SHA256SUMS` file gives for `file`, or null. */
+export function fileSum(sums: string, file: string): string | null {
   for (const line of sums.split("\n")) {
     const m = /^([0-9a-f]{64}) [ *](.+)$/.exec(line.trim());
-    if (m?.[2] === dmg) return m[1] as string;
+    if (m?.[2] === file) return m[1] as string;
   }
   return null;
 }
+
+/** The DMG's SHA-256 in a `SHA256SUMS` file, or null. */
+export const dmgSum = (sums: string, version: string) => fileSum(sums, dmgName(version));
 
 function git(cwd: string, ...args: string[]): void {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });

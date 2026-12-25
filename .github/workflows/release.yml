@@ -23,7 +23,7 @@ name: release
 # and notarizes it, build-cli.ts does the same for the CLI and build-app.ts for the akou-diarize
 # archive, and the job checks all three before upload.
 #
-# Every job that reads a secret (app, image on a push, image-manifest, cask) runs in the `release`
+# Every job that reads a secret (app, image on a push, image-manifest, cask, aur) runs in the `release`
 # environment when it can read one (docs/CI-CD.md CI-16). The environment's deployment policy, set
 # in the repository settings, decides which refs may reach its secrets; a gate in this file holds
 # only for the copy of the file on the ref that runs.
@@ -66,6 +66,8 @@ on:
       - scripts/first-open.ts
       - scripts/package-linux.ts
       - scripts/linux/**
+      - scripts/bump-aur.ts
+      - scripts/aur/**
       - scripts/capture-rig.sh
       - Dockerfile
       - .dockerignore
@@ -507,7 +509,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       IMAGE: ${{ matrix.image }}
       PACKAGE: ${{ matrix.package }}
-    steps:
+    steps: &try-the-package
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -563,6 +565,24 @@ jobs:
           path: results/
           if-no-files-found: warn
           retention-days: 90
+
+  # The Arch Linux package (docs/CI-CD.md CI-32): the same steps, where check.sh first builds
+  # `akou-bin` from this run's .deb. A job of its own, because Arch changes under us every day: a
+  # broken mirror or a library that moved turns the run red and holds back the `aur` job, and never
+  # the release. Arch has one rolling image, so there is no version to pin.
+  linux-arch:
+    needs: app-linux
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, image: "archlinux:base", package: deb }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.image }}
+      PACKAGE: ${{ matrix.package }}
+    steps: *try-the-package
 
   # The CLI on each machine it is released for, built on that machine (linux-arm64 is the
   # Raspberry Pi and arm64 server build, SV-P8).
@@ -835,3 +855,33 @@ jobs:
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS
           bun scripts/bump-cask.ts --sums SHA256SUMS
+
+  # The Arch Linux package `akou-bin` (docs/CI-CD.md CI-32): the AUR is another git server, so the
+  # push uses AUR_SSH_PRIVATE_KEY, a key of the AUR account made for this job, against the host keys
+  # in scripts/aur/known_hosts. It runs once the release is out, as the package downloads its .deb,
+  # and only when that .deb worked on Arch. A failure leaves the release as it is; rerun the failed
+  # jobs. A prerelease never goes to the AUR: this gate skips it and the script refuses it.
+  aur:
+    needs: [release, linux-arch]
+    if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          no-cache: true
+      - name: push the package to the AUR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          AUR_SSH_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.AUR_SSH_PRIVATE_KEY || '' }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS
+          bun scripts/bump-aur.ts --sums SHA256SUMS
