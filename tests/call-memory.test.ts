@@ -119,6 +119,34 @@ describe("[CM-1] the manager lets go of finished calls", () => {
   );
 
   test(
+    "calls whose work ends together are let go then, not at the next open; a live one stays",
+    async () => {
+      const s = setup();
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) ids.push(await finished(s, { title: `Call ${i}` }));
+      const live = await s.mgr.start({ workspace: "work", title: "Live" });
+      if (!live.ok) throw new Error(live.error);
+      const held = () => [...inside(s.mgr).controllers.keys()];
+      // As five final passes: each holds its call's log.
+      const ends: (() => void)[] = [];
+      for (const id of ids) ends.push(((await s.mgr.open(id)) as CallController).holdWriter());
+      expect(held().sort()).toEqual([...ids, live.call].sort());
+      ends[0]?.();
+      ends[1]?.();
+      ends[2]?.();
+      // Two still at work, two idle, and the live one.
+      expect(held().sort()).toEqual([...ids.slice(1), live.call].sort());
+      ends[3]?.();
+      ends[4]?.();
+      expect(held().sort()).toEqual([...ids.slice(3), live.call].sort());
+      // A call that ends after others were opened is the one used last: its final pass comes next.
+      await s.mgr.stop();
+      expect(held()).toEqual([ids[4] as string, live.call]);
+    },
+    LONG,
+  );
+
+  test(
     "a call let go while something uses its view is the same call when it opens again",
     async () => {
       const s = setup();
@@ -311,6 +339,89 @@ describe("[CM-2] a restart never records on a controller the manager dropped", (
       expect(moved).toMatchObject({ ok: true });
       expect(c?.dir).toContain(join("other", ""));
       expect(s.mgr.controller(id) === c).toBe(true);
+    },
+    LONG,
+  );
+});
+
+describe("[CM-2] the app's work on a call that moves meanwhile", () => {
+  /** An app with one ended call, whose final pass says which folder it reads. */
+  async function moving() {
+    const t = tempDir("akou-call-memory-wav-");
+    const wav = speechWav(t.dir);
+    const dirs: string[] = [];
+    const rig = await appRig({
+      helperArgs: ["--wav", wav],
+      finalAudio: ({ dir, parts }) => {
+        dirs.push(dir);
+        return { kind: "wav", files: Object.fromEntries(parts.map((p) => [p, wav])) };
+      },
+    });
+    cleanups.push(t.cleanup, () => rig.close());
+    const id = await rig.startCall({ title: "Moves" });
+    expect((await rig.api("POST", "/calls/live/stop")).status).toBe(200);
+    const app = rig.app as unknown as {
+      finals: Map<string, Promise<unknown>>;
+      handoffs: Map<string, Promise<unknown>>;
+      readyRead(c: CallController): Promise<void>;
+    };
+    await until(
+      async () => (await rig.app.events(id, 0)).some((e) => e.type === "final.done"),
+      10_000,
+      "the first final pass",
+    );
+    await until(() => app.finals.size + app.handoffs.size === 0, 10_000, "the work after it");
+    dirs.length = 0;
+    /** Moves the call after the `n`th run of `fn` of the app from now, before its answer goes on. */
+    const moveAfter = (fn: "call" | "readyRead", n: number) => {
+      const o = rig.app as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      const real = o[fn]?.bind(rig.app) as (...a: unknown[]) => Promise<unknown>;
+      let runs = 0;
+      o[fn] = async (...a) => {
+        const r = await real(...a);
+        if (++runs === n)
+          expect(await rig.app.manager.move(id, "other")).toMatchObject({ ok: true });
+        return r;
+      };
+    };
+    return { rig, id, dirs, app, moveAfter };
+  }
+  const inOther = expect.stringContaining(join("other", ""));
+
+  for (const fn of ["call", "readyRead"] as const) {
+    test(
+      `a final pass asked for reads the folder the call moved to (after ${fn})`,
+      async () => {
+        const { rig, id, dirs, moveAfter } = await moving();
+        moveAfter(fn, 1);
+        expect(await rig.app.finalize(id, { force: true })).toMatchObject({ ok: true });
+        expect(dirs).toEqual([inOther]);
+      },
+      LONG,
+    );
+  }
+
+  test(
+    "a final pass that waited for the last one to settle reads the folder the call moved to",
+    async () => {
+      const { rig, id, dirs, app, moveAfter } = await moving();
+      const settling = Bun.sleep(50).then(() => void app.finals.delete(id));
+      app.finals.set(id, settling);
+      moveAfter("call", 2);
+      expect(await rig.app.finalize(id, { force: true })).toMatchObject({ ok: true });
+      expect(dirs).toEqual([inOther]);
+    },
+    LONG,
+  );
+
+  test(
+    "a write lands in the folder the call moved to",
+    async () => {
+      const { rig, id, moveAfter } = await moving();
+      moveAfter("readyRead", 1);
+      await rig.app.write(id, { type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+      expect((await rig.app.call(id)).dir).toEqual(inOther);
+      expect((await rig.app.call(id)).view.speakerLabel("c1")).toContain("Ben");
     },
     LONG,
   );

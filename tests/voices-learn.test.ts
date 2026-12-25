@@ -67,6 +67,8 @@ class Rig {
   private readonly thresholds: VoiceThresholds;
   enabled = true;
   closed = false;
+  /** Held: the Host's next look for the call waits for it, as a read from disk does. */
+  lookup: Promise<void> | null = null;
   /** The calls opened since the start. */
   loaded: string[] = [CALL];
   /** The Host's wall clock; null is the real one. */
@@ -91,10 +93,12 @@ class Rig {
       store: this.store,
       enabled: () => this.enabled,
       thresholds: () => this.thresholds,
-      call: (id) =>
-        id === CALL
+      call: async (id) => {
+        await this.lookup;
+        return id === CALL
           ? { view: this.view, append: (d) => (this.closed ? null : this.add(d)) }
-          : undefined,
+          : undefined;
+      },
       log: () => {},
       now: () => this.clock ?? Date.now(),
       loaded: () => this.loaded,
@@ -345,6 +349,87 @@ describe("the Host learns", () => {
       }
     }
   });
+});
+
+describe("voices.enabled switched off while the Host works on an event", () => {
+  /** Holds the look for the call, adds the event, switches off (or not), then lets the look go. */
+  async function meanwhile(r: Rig, off: boolean, add: () => void): Promise<void> {
+    let release = () => {};
+    r.lookup = new Promise((ok) => {
+      release = ok;
+    });
+    add();
+    await Bun.sleep(20);
+    r.enabled = !off;
+    release();
+    await r.settle();
+  }
+
+  for (const off of [true, false]) {
+    const then = off ? "off: nothing is kept" : "positive control: left on, it is kept";
+    test(`a name typed while the call is read, ${then}`, async () => {
+      const r = rig();
+      await seed(r, [person("Ben", [at(0)])]);
+      r.speakers("c1", "c2");
+      r.add(centroid("c1", at(2), 30));
+      r.add(centroid("c2", at(90), 30));
+      await r.settle();
+      expect(r.voices()).toMatchObject([{ spk: "c1", name: "Ben", status: "named" }]);
+      const file = readFileSync(r.store.path, "utf8");
+      // It would teach c2, and take the name Ben from c1 in the call.
+      await meanwhile(r, off, () =>
+        r.add({ type: "speaker.name", spk: "c2", name: "Ben", by: "user" }),
+      );
+      expect(r.voices()).toHaveLength(off ? 1 : 2);
+      expect(readFileSync(r.store.path, "utf8") === file).toBe(off);
+    });
+
+    test(`a merge while the call is read, ${then}`, async () => {
+      const r = rig();
+      r.speakers("c1", "c2");
+      r.add(centroid("c1", at(0), 30));
+      // Under MIN_LEARN_SEC until the merge gives the name to c1.
+      r.add(centroid("c2", at(1), 1));
+      r.add({ type: "speaker.name", spk: "c2", name: "Ben", by: "user" });
+      await r.settle();
+      expect(await r.names()).toEqual({});
+      await meanwhile(r, off, () => r.add({ type: "speaker.merge", from: "c2", into: "c1" }));
+      expect(Object.keys(await r.names())).toEqual(off ? [] : ["Ben"]);
+    });
+
+    test(`a voiceprint that waits for the file, ${then}`, async () => {
+      const r = rig(T, (path) => new Held(path, { now: () => T0, log: () => {} }));
+      const store = r.store as Held;
+      r.speakers("c1");
+      r.add(centroid("c1", at(0), 30));
+      await r.settle();
+      let release = () => {};
+      store.gate = new Promise((ok) => {
+        release = ok;
+      });
+      r.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+      expect(await until(() => store.waits)).toBe(true);
+      r.enabled = !off;
+      release();
+      await r.settle();
+      expect(Object.keys(await r.names())).toEqual(off ? [] : ["Ben"]);
+    });
+  }
+
+  /** A store whose write waits, as for the file's lock. */
+  class Held extends VoiceStore {
+    gate: Promise<void> | null = null;
+    waits = false;
+    override async upsert(...a: Parameters<VoiceStore["upsert"]>): Promise<void> {
+      this.waits = true;
+      await this.gate;
+      return super.upsert(...a);
+    }
+  }
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 500 && !ok(); i++) await Bun.sleep(10);
+    return ok();
+  };
 });
 
 describe("the Host matches", () => {

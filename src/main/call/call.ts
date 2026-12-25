@@ -131,6 +131,8 @@ export interface ControllerDeps {
    * segments still open. A call never waits on it past the budget.
    */
   beforeEnd?(callId: string): Promise<void>;
+  /** The call's last work ended: it is no longer `busy()`. */
+  onIdle?(c: CallController): void;
 }
 
 export type StartOk = { call: string; folder: string; part: number; startMs: number };
@@ -305,7 +307,13 @@ export class CallController {
       released = true;
       this.holds--;
       if (this.holds === 0 && !this.live && this.status !== "stopping") this.closeWriter();
+      this.rested();
     };
+  }
+
+  /** Says so when nothing works on the call any more. */
+  private rested(): void {
+    if (!this.busy() && this.status !== "stopping") this.deps.onIdle?.(this);
   }
 
   /** Gives the live recognizer its budget to write the open segments before the call ends. */
@@ -317,14 +325,20 @@ export class CallController {
 
   private track<T>(p: Promise<T>): Promise<T> {
     this.pending.add(p);
-    const done = () => this.pending.delete(p);
+    const done = () => {
+      this.pending.delete(p);
+      this.rested();
+    };
     p.then(done, done);
     return p;
   }
 
   private spawnBackground(p: Promise<unknown>): void {
     this.background.add(p);
-    const done = () => this.background.delete(p);
+    const done = () => {
+      this.background.delete(p);
+      this.rested();
+    };
     p.then(done, (err) => {
       done();
       console.error(`call ${this.id}: background task failed`, err);
@@ -877,6 +891,7 @@ export class CallController {
       );
     this.stopping = this.doStop().finally(() => {
       this.stopping = null;
+      this.rested();
     });
     return this.stopping;
   }

@@ -2714,10 +2714,13 @@ export class AkouApp implements ApiApp {
   }
 
   async call(id: string): Promise<CallController> {
-    const c = await this.manager.open(id);
-    if (!c) throw new HttpError(404, "not_found", `no call ${id}`, { call: id });
-    await this.readyRead(c);
-    return c;
+    for (;;) {
+      const c = await this.manager.open(id);
+      if (!c) throw new HttpError(404, "not_found", `no call ${id}`, { call: id });
+      await this.readyRead(c);
+      // A move while the vocabulary was read dropped this controller, which writes to the old folder.
+      if (this.manager.current(c)) return c;
+    }
   }
 
   async query(id: string): Promise<CallQuery> {
@@ -2889,28 +2892,31 @@ export class AkouApp implements ApiApp {
     id: string,
     opts: { force?: boolean; model?: string },
   ): Promise<Outcome<{ call: string; started: boolean; model?: string }>> {
-    let c = await this.call(id);
-    if (c.live || c.status === "stopping") {
-      return fail(409, "not_ended", "the call is still recording", { call: id });
+    for (;;) {
+      const c = await this.call(id);
+      if (c.live || c.status === "stopping") {
+        return fail(409, "not_ended", "the call is still recording", { call: id });
+      }
+      // A pass whose end is in the log is only settling (its Worker and llama-server stopping):
+      // waited for, so `akou wait --for final.done` then `akou finalize --force` is never refused.
+      const settling = this.finals.get(id);
+      if (settling && c.view.final.state !== "running") {
+        await settling;
+        // The wait may have let the call go, or moved it: looked up again.
+        continue;
+      }
+      // Nothing awaits between this look and the pass, so it reads the folder the call is in.
+      if (!this.manager.current(c)) continue;
+      if (settling) return fail(409, "final_running", "the final pass is running", { call: id });
+      if (finalCurrent(c.view) && !opts.force) {
+        return fail(409, "already_final", "the final pass already ran; use force to run it again", {
+          call: id,
+        });
+      }
+      const r = this.runFinal(c, true, opts.model);
+      if (r) return fail(501, "final_unavailable", r.why, { call: id });
+      break;
     }
-    // A pass whose end is in the log is only settling (its Worker and llama-server stopping):
-    // waited for, so `akou wait --for final.done` then `akou finalize --force` is never refused.
-    const settling = this.finals.get(id);
-    if (settling && c.view.final.state !== "running") {
-      await settling;
-      // The wait may have let the call go, or moved it: opened again, so the pass runs on a call
-      // that is held.
-      c = await this.call(id);
-    }
-    if (this.finals.has(id))
-      return fail(409, "final_running", "the final pass is running", { call: id });
-    if (finalCurrent(c.view) && !opts.force) {
-      return fail(409, "already_final", "the final pass already ran; use force to run it again", {
-        call: id,
-      });
-    }
-    const r = this.runFinal(c, true, opts.model);
-    if (r) return fail(501, "final_unavailable", r.why, { call: id });
     const model = this.finalRuns.get(id)?.model;
     return { ok: true, call: id, started: true, ...(model ? { model } : {}) };
   }

@@ -46,6 +46,8 @@ sudo apt install ./akou-*-linux-*.deb   # Ubuntu, Debian
 sudo dnf install ./akou-*-linux-*.rpm   # Fedora
 ```
 
+On Arch Linux (x64), install [`akou-bin`](https://aur.archlinux.org/packages/akou-bin) from the AUR, for example with `paru -S akou-bin`.
+
 Take the `x64` file for an Intel or AMD computer and the `arm64` one for an ARM computer. Run the command in the folder you downloaded it to. [Getting started on Linux](https://geiserx.github.io/akou/getting-started/#linux) says what has been tested and what has not.
 
 ## Status

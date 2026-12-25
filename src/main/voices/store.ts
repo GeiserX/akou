@@ -344,9 +344,10 @@ export class VoiceStore {
 
   /**
    * Keeps `exemplar` under `name`. An exemplar of the same call and speaker label moves here from
-   * whoever held it. A person keeps the newest `MAX_EXEMPLARS`.
+   * whoever held it. A person keeps the newest `MAX_EXEMPLARS`. `wanted` is asked right before the
+   * write, once the lock is held and the file is read: false leaves the file as it is.
    */
-  upsert(name: string, exemplar: Exemplar): Promise<void> {
+  upsert(name: string, exemplar: Exemplar, wanted: () => boolean = () => true): Promise<void> {
     const who = cleanName(name);
     if (who === null)
       return Promise.reject(
@@ -360,6 +361,7 @@ export class VoiceStore {
       );
     const ex = canonical(exemplar);
     return this.edit((all) => {
+      if (!wanted()) return { people: all, result: undefined, changed: false };
       const people = all.map((p) => ({
         name: p.name,
         exemplars: p.exemplars.filter((e) => !(e.call === ex.call && e.spk === ex.spk)),

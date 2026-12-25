@@ -2,6 +2,30 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Linux
+- **akou on the AUR for Arch Linux.** Install `akou-bin` on x64 with your AUR helper. It has the same files as the `.deb`, and every full release updates it. Each version is built and used in an Arch container before it goes to the AUR, not on a real Arch desktop ([getting started](docs/getting-started.md#linux)).
+
+### Memory
+- **A finished call leaves memory.** akou kept every call it recorded or opened in memory until you quit it. It now keeps the last two and reads an older one from disk when you need it. Over 95 short test calls, the memory akou's own data takes stayed near 18 MB, where it had grown to 33 MB. akou as a whole still grows by about 0.8 MB with each short call, and the cause of that is not known yet.
+
+### Experimental
+- **Live words and dictation on the GPU of an Apple silicon Mac.** Set `asr.live.gpu` to `true` and the multilingual Nemotron runs on the GPU, which leaves the processor free for your other apps. It is off by default, and akou then downloads and starts nothing for it. On a busy M4 Mac mini, half of the live words appeared within 0.50 s, against 0.62 to 0.71 s on the processor. The text of a 5 s dictation was ready about 0.05 s after the key was released, against 0.34 s. Accuracy is about the same: 10.07 % of the English words were wrong, against 9.90 %, and 6.29 % of the Spanish ones on both. It has not been measured on a long call yet, nor beside a Qwen review.
+- **If the GPU engine stops, the processor takes over.** Its model loads only then, so on a busy Mac the live words pause for 6 to 17 s and then catch up. The recording never stops. Keep the processor's Nemotron downloaded for this.
+- **To try it,** run `akou models pull nemo-speech-v0.4.0-darwin-arm64-metal` and `akou models pull nemotron-3.5-gguf` (about 750 MB together), then `akou config set asr.live.gpu true`, and restart akou ([configuration](docs/configuration.md)).
+
+### Models
+- **akou refuses to download a model that cannot run on this computer,** and says why.
+
+### Fixes
+- **A call you start again while it is being moved or trashed is no longer lost from view.** In a very short window, akou could go on recording into a call it no longer listed, or fail with a file error. It now looks the call up again first.
+- **On Windows, akou takes more care when it stops a program it started.** When a hook, an AI helper or a speech engine had already ended, akou could still try to stop it by its old id, which Windows may have given to another program. It now checks first. If the command that stops an AI helper hangs, akou ends it and tries again.
+- **Files left by a stopped speech engine are removed on Windows** also when Windows holds them a little longer.
+
+### Behind the scenes
+- **The speech engine can run in a process of its own,** for file jobs and final transcripts, so that a crash costs one job and not the app. It is an internal switch and off ([DESIGN](docs/DESIGN.md)).
+
 ## 1.9.0 — a Linux app, and less memory during a call
 
 akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final transcript. Dictation stays macOS only. The Linux app has been tested in containers of those systems, not yet on a real desktop.

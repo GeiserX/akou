@@ -261,6 +261,10 @@ export class CallManager {
       },
       onPacket: this.o.onPacket,
       beforeEnd: this.o.beforeEnd,
+      // Work that ends lets go of the calls past `IDLE_KEPT`, not only the next open.
+      onIdle: (c: CallController) => {
+        if (this.controller(c.id) === c) this.keep(c);
+      },
     };
   }
 
@@ -436,6 +440,11 @@ export class CallManager {
   /** A call's controller while it is in memory; `open` reads one that is not. */
   controller(id: string): CallController | undefined {
     return this.controllers.get(id) ?? this.released.get(id)?.ref.deref();
+  }
+
+  /** Whether `c` is still its call's controller, with no move under way that will drop it (CM-2). */
+  current(c: CallController): boolean {
+    return !this.moving.has(c.id) && this.controller(c.id) === c;
   }
 
   /** Holds a call as the one used last, and lets go of the idle ones past `IDLE_KEPT`. */
@@ -693,7 +702,7 @@ export class CallManager {
       if (this.folderStage) await this.folderSettled();
       // A move or the trash dropped this controller meanwhile, or is about to: a part started on it
       // would record where `live()` never looks (CM-2). Read the call again, from where it is now.
-      if (this.moving.has(id) || this.controller(id) !== c) continue;
+      if (!this.current(c)) continue;
       // Nothing awaits between this look and the new part, so no quit is accepted in between.
       const late = taken();
       if (late) return late;

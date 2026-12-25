@@ -6,6 +6,7 @@ A release is a `v<version>` tag on `main`. The [release workflow](../.github/wor
 
 1. `main` is green on `ci-ok`. The tag runs no tests of its own: it waits for `ci-ok` on the tagged commit and stops unless it passed ([CI-CD](../docs/CI-CD.md) CI-19). If a known flake turned it red, rerun the failed legs of that CI run, then rerun the release's failed jobs.
 2. The `TAP_PUSH_TOKEN` secret exists (`gh secret list --repo GeiserX/akou`). The tag's `cask` job pushes the Homebrew cask bump with it and fails without it, because the workflow's own token cannot push to `GeiserX/homebrew-akou` ([CI-CD](../docs/CI-CD.md) CI-25). Make it a fine-grained token with Contents read and write on that repository only. A failed `cask` job leaves the release published: add the secret, then rerun the failed job.
+   The `AUR_SSH_PRIVATE_KEY` secret exists in the `release` environment (`gh secret list --repo GeiserX/akou --env release`): the private half of a key made for this job only, whose public half is in the AUR account's profile. The tag's `aur` job pushes `akou-bin` with it and fails without it (CI-32). A failed `aur` job leaves the release published too.
 3. `native/akou-capture` is on `main`. Without it the workflow stops: an app without its helper cannot record.
 4. Set the version everywhere, from one place:
 
@@ -53,6 +54,7 @@ The workflow checks the tag equals every version string and that `ci-ok` passed 
 
 1. The release page lists the DMG, the zip, the Linux `.deb` and `.rpm`, four CLI archives, the update manifest and bundle (`stable-macos-arm64-*`) and `SHA256SUMS`, and its notes start with the version's changelog section, then the signed-and-notarized note. From a downloaded asset, `gh attestation verify <file> -R GeiserX/akou` passes (CI-21).
    `Casks/akou.rb` in https://github.com/GeiserX/homebrew-akou says this version (CI-25).
+   https://aur.archlinux.org/packages/akou-bin says this version (CI-32). It stays as it is after a prerelease (a tag with a hyphen) and after a rerun of a release older than the one it has. In any other case, look at the run's `linux-arch` job: when it is red, `aur` was skipped and the release went out without it. Rerun the failed jobs if a mirror was at fault. For a packaging fix between releases, such as a dependency Arch renamed, change `scripts/bump-aur.ts`, write the files with `bun scripts/bump-aur.ts --sums SHA256SUMS --version <version> --pkgrel <n> --out <folder>`, where `<n>` is one more than the `pkgrel` on the AUR, and push them to the AUR by hand.
    The `update-feed` release holds the same manifest and bundle: the release job replaced them and fetched the manifest back as the app does (CI-23).
 2. On a test Mac (never the build machine), from the downloaded DMG:
    - `shasum -a 256 -c SHA256SUMS --ignore-missing` passes.

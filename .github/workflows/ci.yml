@@ -84,7 +84,8 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.code == 'true' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 30 }}
+    # The suite takes about 25 minutes on ubuntu-latest, and one slow package mirror adds five.
+    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,7 +169,8 @@ jobs:
             tests: ./tests/ui/transcript-audio.test.ts
     name: ui (${{ matrix.leg || matrix.browser }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 20 }}
+    # The tests take minutes; a slow Ubuntu mirror takes up to 20 for the browser's libraries.
+    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 35 }}
     env:
       AKOU_UI_BROWSER: ${{ matrix.browser }}
       TEST_REPEAT: ${{ inputs.repeat || 1 }}
