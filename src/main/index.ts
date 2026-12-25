@@ -112,6 +112,7 @@ import {
   type ModelSpec,
   type ParakeetDecoding,
 } from "./asr/engine.ts";
+import { removeOrphans } from "./asr/engine-process.ts";
 import {
   chooseFinalModel,
   FINAL_FUSION,
@@ -4942,6 +4943,8 @@ export class AkouApp implements ApiApp {
     this.writeRuntime();
     this.detectAccelerator();
     this.startJobs();
+    // Whatever the engine switch says now: a call's audio may be left from a start that had it on.
+    void removeOrphans();
     // SV-C2: bound where the API binds, so 127.0.0.1 in the app; off unless `server.wyoming`.
     if (s["server.wyoming"] && this.jobService) {
       this.wyoming = WyomingServer.listen({
