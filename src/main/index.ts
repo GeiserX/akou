@@ -1668,11 +1668,12 @@ export class AkouApp implements ApiApp {
       const next = this.manager.live();
       const qwen = (call: string) => this.liveRan.get(call)?.review?.model === "qwen";
       const nextKeeps = next && next.id !== id && qwen(next.id);
+      const c = this.manager.controller(id);
       if (qwen(id) && !nextKeeps) this.stopLiveQwen();
       // After the event is out, so the pass starts from a log that has it.
       queueMicrotask(() => {
         try {
-          this.finalAtEnd(id);
+          if (c) this.finalAtEnd(c);
         } finally {
           // A call on another streaming model let the dictation's go: load it again now, so the next
           // press finds it, and the pill says "loading model" while it loads (DC-E7). Behind a pass
@@ -1986,7 +1987,7 @@ export class AkouApp implements ApiApp {
   handoff(id: string, stage: HookStage): Promise<void> {
     return this.serial(id, async () => {
       if (this.quitting) return;
-      const c = this.manager.controller(id);
+      const c = await this.manager.open(id);
       // `enhanced` on a live call ("enhance so far") waits for the call's end, which exports it.
       if (!c || !this.ended(c)) return;
       let exportMd: string | null = null;
@@ -2758,9 +2759,9 @@ export class AkouApp implements ApiApp {
     return this.voices;
   }
 
-  /** A loaded call as the voices Host reads and writes it: each write is made at once. */
-  private voiceCall(id: string): VoiceCall | undefined {
-    const c = this.manager.controller(id);
+  /** A call as the voices Host reads and writes it: each write is made at once. */
+  private async voiceCall(id: string): Promise<VoiceCall | undefined> {
+    const c = await this.manager.open(id).catch(() => null);
     if (!c) return undefined;
     return {
       view: c.view,
@@ -2888,14 +2889,19 @@ export class AkouApp implements ApiApp {
     id: string,
     opts: { force?: boolean; model?: string },
   ): Promise<Outcome<{ call: string; started: boolean; model?: string }>> {
-    const c = await this.call(id);
+    let c = await this.call(id);
     if (c.live || c.status === "stopping") {
       return fail(409, "not_ended", "the call is still recording", { call: id });
     }
     // A pass whose end is in the log is only settling (its Worker and llama-server stopping):
     // waited for, so `akou wait --for final.done` then `akou finalize --force` is never refused.
     const settling = this.finals.get(id);
-    if (settling && c.view.final.state !== "running") await settling;
+    if (settling && c.view.final.state !== "running") {
+      await settling;
+      // The wait may have let the call go, or moved it: opened again, so the pass runs on a call
+      // that is held.
+      c = await this.call(id);
+    }
     if (this.finals.has(id))
       return fail(409, "final_running", "the final pass is running", { call: id });
     if (finalCurrent(c.view) && !opts.force) {
@@ -2903,7 +2909,7 @@ export class AkouApp implements ApiApp {
         call: id,
       });
     }
-    const r = this.runFinal(id, true, opts.model);
+    const r = this.runFinal(c, true, opts.model);
     if (r) return fail(501, "final_unavailable", r.why, { call: id });
     const model = this.finalRuns.get(id)?.model;
     return { ok: true, call: id, started: true, ...(model ? { model } : {}) };
@@ -3019,10 +3025,9 @@ export class AkouApp implements ApiApp {
    * recorded as `final.failed {step: unavailable}`, so `akou wait`, the window and the API say why
    * instead of waiting for a pass that never comes.
    */
-  private finalAtEnd(id: string): void {
-    const r = this.runFinal(id, false);
-    const c = this.manager.controller(id);
-    if (!r?.unavailable || !c) return;
+  private finalAtEnd(c: CallController): void {
+    const r = this.runFinal(c, false);
+    if (!r?.unavailable) return;
     const release = c.holdWriter();
     try {
       c.record({ type: "final.failed", step: "unavailable", error: r.why });
@@ -3075,14 +3080,14 @@ export class AkouApp implements ApiApp {
    * `unavailable` when the call lacks what the pass needs (readable audio, the models).
    */
   private runFinal(
-    id: string,
+    c: CallController,
     force: boolean,
     asked?: string,
   ): { why: string; unavailable?: true } | null {
+    const { id } = c;
     if (this.quitting) return { why: "akou is quitting" };
     if (this.finals.has(id)) return { why: "the final pass is already running" };
-    const c = this.manager.controller(id);
-    if (!c || c.live) return { why: "the call is not ended" };
+    if (c.live) return { why: "the call is not ended" };
     if (!force && finalCurrent(c.view)) return { why: "the final pass already ran" };
     // No speech engine in this process (#436): a final-pass Worker could only fail.
     if (this.o.noEngine) return { why: this.o.noEngine, unavailable: true };
@@ -3340,7 +3345,7 @@ export class AkouApp implements ApiApp {
     const run = async (s: { id: string; dir: string }, parts: number[]) => {
       if (!this.finalAudio({ id: s.id, dir: s.dir, parts })) return;
       const c = await this.manager.open(s.id);
-      if (!c || this.runFinal(s.id, false) !== null) return;
+      if (!c || this.runFinal(c, false) !== null) return;
       // The room is kept from one pass of the backlog to the next: nothing loads between two.
       if (this.roomFor.has(s.id)) this.roomFor.add(BACKLOG);
       await this.finals.get(s.id);

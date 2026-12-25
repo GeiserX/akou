@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -447,13 +448,25 @@ describe("a file job in a process of its own", () => {
     const half = join(build, `bin.${child.pid}.1.tmp`);
     mkdirSync(half, { recursive: true });
     const release = await hold(half);
+    // The first try, which the engine's end starts, must have failed before the folder is let go.
+    let failed = 0;
+    const rm = fsp.rm;
+    const removals = spyOn(fsp, "rm").mockImplementation((async (...a: Parameters<typeof rm>) => {
+      try {
+        await rm(...a);
+      } catch (err) {
+        if (a[0] === half) failed++;
+        throw err;
+      }
+    }) as typeof rm);
     try {
       child.terminate();
       expect(await until(() => !alive(child.pid as number))).toBe(true);
-      // Past the first try, which the engine's end starts.
-      await Bun.sleep(200);
+      pids.delete(child.pid as number);
+      expect(await until(() => failed > 0)).toBe(true);
       expect(existsSync(half)).toBe(true);
     } finally {
+      removals.mockRestore();
       await release();
     }
     expect(await until(() => !existsSync(half), 3000)).toBe(true);
