@@ -119,6 +119,34 @@ describe("[CM-1] the manager lets go of finished calls", () => {
   );
 
   test(
+    "calls whose work ends together are let go then, not at the next open; a live one stays",
+    async () => {
+      const s = setup();
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) ids.push(await finished(s, { title: `Call ${i}` }));
+      const live = await s.mgr.start({ workspace: "work", title: "Live" });
+      if (!live.ok) throw new Error(live.error);
+      const held = () => [...inside(s.mgr).controllers.keys()];
+      // As five final passes: each holds its call's log.
+      const ends: (() => void)[] = [];
+      for (const id of ids) ends.push(((await s.mgr.open(id)) as CallController).holdWriter());
+      expect(held().sort()).toEqual([...ids, live.call].sort());
+      ends[0]?.();
+      ends[1]?.();
+      ends[2]?.();
+      // Two still at work, two idle, and the live one.
+      expect(held().sort()).toEqual([...ids.slice(1), live.call].sort());
+      ends[3]?.();
+      ends[4]?.();
+      expect(held().sort()).toEqual([...ids.slice(3), live.call].sort());
+      // A call that ends after others were opened is the one used last: its final pass comes next.
+      await s.mgr.stop();
+      expect(held()).toEqual([ids[4] as string, live.call]);
+    },
+    LONG,
+  );
+
+  test(
     "a call let go while something uses its view is the same call when it opens again",
     async () => {
       const s = setup();
