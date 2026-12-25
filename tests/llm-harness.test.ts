@@ -785,6 +785,7 @@ describe("a harness that has ended is never given to taskkill", () => {
    */
   async function onWindows(
     body: (dir: string, make: (env: Record<string, string>) => Rig) => Promise<void>,
+    lookMs = LOOK_MS,
   ): Promise<string[]> {
     const t = tempDir();
     const found = join(t.dir, "found");
@@ -794,7 +795,7 @@ describe("a harness that has ended is never given to taskkill", () => {
       late,
       `import { appendFileSync } from "node:fs";
 const [found, pid] = process.argv.slice(2);
-await Bun.sleep(${LOOK_MS});
+await Bun.sleep(${lookMs});
 let up = true;
 try { process.kill(Number(pid), 0); } catch { up = false; }
 // Said before the kill: another one may look right after it.
@@ -869,10 +870,18 @@ else if (up) process.kill(Number(pid), "SIGKILL");
       await spare.clear();
       expect(alive(pid)).toBe(false);
     });
-    // On a slow machine the second kill can start before the first has looked, and find what the
-    // other one ended. The first to look tells whether akou let the harness end before.
-    expect(found[0]).toBe("running");
-    expect(found).not.toContain("ended");
+    expect(found).toEqual(["running"]);
+  }, 30_000);
+
+  test("a taskkill slower than the time to the second one: the second never looks for an ended harness", async () => {
+    const found = await onWindows(async (dir, make) => {
+      const ready = join(dir, "ready");
+      const { spare, provider } = make({ FAKE_READYFILE: ready });
+      await provider.warm("SYS");
+      expect(await until(() => existsSync(ready))).toBe(true);
+      await spare.clear();
+    }, 2600);
+    expect(found).toEqual(["running"]);
   }, 30_000);
 
   test("one that answered and ended, its output still held open, when the question is cancelled", async () => {
