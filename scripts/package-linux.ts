@@ -45,8 +45,8 @@ const DESCRIPTION = [
   "computer while the call runs, and answers questions about it. Nothing leaves the",
   "computer unless you choose a cloud provider.",
 ];
-const HOMEPAGE = "https://geiserx.github.io/akou/";
-const MAINTAINER = "GeiserX <9169332+GeiserX@users.noreply.github.com>";
+export const HOMEPAGE = "https://geiserx.github.io/akou/";
+export const MAINTAINER = "GeiserX <9169332+GeiserX@users.noreply.github.com>";
 
 /** What Hutch's self-updater and self-uninstaller use, and its own desktop entry. */
 export const LEFT_OUT = [

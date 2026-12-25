@@ -4,10 +4,14 @@
 #
 #   scripts/linux/check.sh <akou .deb or .rpm> <results folder>
 #
+# On Arch Linux it takes the x64 .deb, first builds the AUR package from it (scripts/bump-aur.ts,
+# CI-32), and installs that.
+#
 # with the models (scripts/linux/models.ts) in AKOU_MODELS_DIR. In order:
 #
 # 1. The package installs with nothing but what it depends on, and every program and library in it
 #    finds all it links. The test tools come after, so none of them hides a missing dependency.
+#    On Arch, namcap must then agree that the package names every dependency.
 # 2. The control: with one library the app links hidden, the same start check must fail, and the
 #    app must name that library. A check that passes there would prove nothing.
 # 3. scripts/linux/check.ts as a normal user, over a virtual sound server: on an X11 display, then
@@ -58,8 +62,58 @@ as_user() {
     "$here/check.sh" --session "$@"
 }
 
+# Arch: the AUR package, built from this .deb by a normal user, as makepkg demands. Leaves its path
+# in $built, its files in $aur, and what the .deb holds in /tmp/deb.
+build_aur() {
+  local version
+  # A mirror that is behind or busy gets another try. Arch has no partial upgrades: bring all of it
+  # up to date first, the keyring before the rest, or an older image refuses newer signatures.
+  for try in 1 2 3; do
+    if pacman -Sy --noconfirm --needed archlinux-keyring && pacman -Su --noconfirm &&
+      pacman -S --noconfirm --needed fakeroot; then break; fi
+    [ "$try" -lt 3 ] || return 1
+    sleep $((try * 15))
+  done >/tmp/pacman.log 2>&1 || { tail -40 /tmp/pacman.log; return 1; }
+  # A prerelease has no AUR package (bump-aur.ts refuses it), so its build is tried under the
+  # version it leads to.
+  version=$(basename "$package" -linux-x64.deb)
+  version=${version#akou-}
+  version=${version%%-*}
+  useradd -m builder
+  aur=/home/builder/akou-bin
+  mkdir -p "$aur" /tmp/deb
+  # Under the name the PKGBUILD gives its source, so makepkg finds it here and downloads nothing.
+  cp "$package" "$aur/akou-$version-linux-x64.deb"
+  (cd "$aur" && sha256sum -- *.deb) >/tmp/SHA256SUMS
+  bsdtar -xOf "$package" data.tar.zst | bsdtar -xf - -C /tmp/deb
+  "/tmp/deb$prefix/bin/bun" "$here/../bump-aur.ts" --sums /tmp/SHA256SUMS --version "$version" --out "$aur"
+  cp "$aur/PKGBUILD" "$aur/.SRCINFO" "$out/"
+  chown -R builder: "$aur"
+  as_builder 'makepkg --printsrcinfo' >/tmp/srcinfo
+  diff "$aur/.SRCINFO" /tmp/srcinfo || { echo "makepkg writes another .SRCINFO than bump-aur.ts"; return 1; }
+  echo "ok: .SRCINFO is what makepkg --printsrcinfo says"
+  # --nodeps: nothing is compiled, and what the package needs must come with its install below.
+  as_builder 'makepkg --nodeps' >/tmp/makepkg.log 2>&1 || { tail -40 /tmp/makepkg.log; return 1; }
+  grep -q "Found akou-$version-linux-x64.deb" /tmp/makepkg.log || { cat /tmp/makepkg.log; echo "makepkg did not use this run's .deb"; return 1; }
+  built=$(find "$aur" -name '*.pkg.tar.*')
+  [ "$(wc -l <<<"$built")" = 1 ] || { echo "expected one package: $built"; return 1; }
+  echo "ok: makepkg built $(basename "$built"), $(stat -c %s "$built") bytes"
+}
+as_builder() {
+  runuser -u builder -- env -i HOME=/home/builder USER=builder LANG=C.UTF-8 PATH=/usr/bin \
+    bash -c "cd '$aur' && $1"
+}
+
 echo "== 1. install, with only what the package asks for"
-if command -v apt-get >/dev/null; then
+name=akou
+if command -v pacman >/dev/null; then
+  name=akou-bin
+  trap '[ $? = 0 ] || echo "::error title=Arch Linux::akou-bin failed on Arch Linux today. No release waits for this check, but the AUR keeps the last version until it passes: fix it, or rerun the failed jobs if a mirror was at fault"' EXIT
+  build_aur
+  pacman -U --noconfirm "$built" >/tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }
+  diff -r --no-dereference "/tmp/deb$prefix" "$prefix" || { echo "makepkg changed the app's files"; exit 1; }
+  echo "ok: the installed app is the .deb's, byte for byte"
+elif command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends "$package" >/tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }
@@ -80,7 +134,11 @@ echo "ok: $linked programs and libraries find everything they link"
 [ -z "$(find "$prefix" -not -user root -o -perm /022 -not -type l)" ] || { echo "files others can write"; exit 1; }
 
 echo "== test tools"
-if command -v apt-get >/dev/null; then
+if command -v pacman >/dev/null; then
+  pacman -S --noconfirm --needed xorg-server-xvfb openbox xdotool xorg-xprop imagemagick dbus \
+    pipewire pipewire-pulse wireplumber libpulse weston xorg-xwayland procps-ng desktop-file-utils \
+    ttf-dejavu namcap >/tmp/tools.log 2>&1 || { tail -40 /tmp/tools.log; exit 1; }
+elif command -v apt-get >/dev/null; then
   apt-get install -y -qq --no-install-recommends xvfb openbox xdotool x11-utils imagemagick dbus \
     pipewire pipewire-bin pipewire-pulse wireplumber pulseaudio-utils weston xwayland procps \
     desktop-file-utils fonts-dejavu-core >/tmp/tools.log 2>&1 || { tail -40 /tmp/tools.log; exit 1; }
@@ -95,6 +153,11 @@ useradd -m tester
 mkdir -p /tmp/.X11-unix
 chmod 1777 /tmp/.X11-unix
 install -d -o tester "$out"
+
+if [ "$name" = akou-bin ]; then
+  echo "== namcap, on the PKGBUILD and on the package"
+  namcap "$aur/PKGBUILD" "$built" | tee "$out/namcap.txt"
+fi
 
 echo "== 2. control: a library the app links is hidden"
 lib=$(ldconfig -p | awk '/libayatana-appindicator3\.so\.1 /{print $NF; exit}')
@@ -115,8 +178,14 @@ echo "== 3. Wayland (headless Weston, the window through XWayland)"
 as_user wayland wayland "$out" || { tail -30 /home/tester/weston.log; exit 1; }
 
 echo "== 4. remove"
-if command -v apt-get >/dev/null; then apt-get remove -y -qq akou >/dev/null; else dnf remove -y -q akou >/dev/null; fi
-for left in "$prefix" /usr/bin/akou /usr/share/applications/akou.desktop; do
+if command -v pacman >/dev/null; then
+  pacman -R --noconfirm akou-bin >/dev/null
+elif command -v apt-get >/dev/null; then
+  apt-get remove -y -qq akou >/dev/null
+else
+  dnf remove -y -q akou >/dev/null
+fi
+for left in "$prefix" /usr/bin/akou /usr/share/applications/akou.desktop "/usr/share/licenses/$name"; do
   if [ -e "$left" ] || [ -L "$left" ]; then echo "$left is still there"; exit 1; fi
 done
 echo "ok: nothing is left behind"

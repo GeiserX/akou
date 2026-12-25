@@ -760,13 +760,13 @@ describe("[WFS-1] a release secret is read only inside the release environment",
 
   test("every job that reads a secret runs in the release environment whenever it can read it", () => {
     const wf = releaseWorkflow();
-    // The check is not empty: these four jobs read the signing, Docker Hub and tap secrets.
+    // The check is not empty: these five jobs read the signing, Docker Hub, tap and AUR secrets.
     expect(
       Object.entries(wf.jobs)
         .filter(([, job]) => gatesOf(job).length > 0)
         .map(([name]) => name)
         .sort(),
-    ).toEqual(["app", "cask", "image", "image-manifest"]);
+    ).toEqual(["app", "aur", "cask", "image", "image-manifest"]);
     expect(outsideRelease(wf)).toEqual([]);
     // A pull request's dry run builds unsigned and pushes nothing, so it never needs the
     // environment, whose policy would refuse a pull request's ref.
@@ -853,6 +853,7 @@ describe("[WFS-2] the workflows keep no token, publish nothing from a cache, and
       [
         "app",
         "app-linux",
+        "aur",
         "cask",
         "cli",
         "image",
