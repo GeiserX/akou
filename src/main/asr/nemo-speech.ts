@@ -29,6 +29,7 @@ import {
   type ModelSet,
 } from "./engine.ts";
 import { isLiveEngine, LIVE_ENGINES, type LiveEngineInfo } from "./live-engines.ts";
+import { spacelessPieces, startsWord } from "./live-stream.ts";
 import { extractBuild, freePort } from "./llama-server.ts";
 import { NEMO_SPEECH_BUILD, NEMO_SPEECH_NAME, NEMOTRON_GGUF } from "./nemo-speech-catalog.ts";
 
@@ -503,12 +504,12 @@ function beyond(last: string, whole: string): string {
 }
 
 /**
- * Text decoded over `(from, to]` seconds as tokens, one per word, spread evenly over that time: the
- * server gives a word's own time only when the stream ends. The span is one chunk, so a time is off
- * by less than the chunk.
+ * Text decoded over `(from, to]` seconds as tokens, one per word (per letter in Chinese, Japanese
+ * and Thai, as the CPU engine times them), spread evenly over that time: the server gives a word's
+ * own time only when the stream ends. The span is one chunk, so a time is off by less than the chunk.
  */
 export function spread(text: string, from: number, to: number): LiveToken[] {
-  const parts = text.match(/\s*\S+/g) ?? [];
+  const parts = (text.match(/\s*\S+/g) ?? []).flatMap(spacelessPieces);
   const step = (to - from) / Math.max(1, parts.length);
   return parts.map((p, i) => ({ text: p, t: from + step * (i + 0.5), conf: 1 }));
 }
@@ -520,15 +521,18 @@ interface Word {
 }
 
 /**
- * Tokens as words: a leading space starts one. The CPU engine also writes tokens of a space alone,
- * which belong to the word after them. The key leaves accents out: an engine can write "sì" for "sí".
+ * Tokens as words: a leading space starts one, and so does each letter of a script written without
+ * spaces, also inside a token, since the two engines cut such text into tokens differently. The CPU
+ * engine also writes tokens of a space alone, which belong to the word after them. The key leaves
+ * accents out: an engine can write "sì" for "sí".
  */
 function words(tokens: readonly LiveToken[]): Word[] {
   const out: Word[] = [];
-  for (const t of tokens) {
+  const pieces = tokens.flatMap((t) => spacelessPieces(t.text).map((text) => ({ ...t, text })));
+  for (const t of pieces) {
     const last = out.at(-1);
     const blank = last?.tokens.every((k) => k.text.trim() === "");
-    if (last && (blank || !/^\s/.test(t.text))) last.tokens.push(t);
+    if (last && (blank || !startsWord(t.text))) last.tokens.push(t);
     else out.push({ tokens: [t], t: t.t, key: "" });
     if (last && blank) last.t = t.t;
   }
@@ -587,7 +591,8 @@ export function afterClosed(
   let best = 0;
   cost.forEach((c, i) => {
     const b = cost[best] as number;
-    if (c < b || (c === b && off(i) < off(best))) best = i;
+    // At the same time too (the letters of one token), the later one has more closed words found.
+    if (c < b || (c === b && off(i) <= off(best))) best = i;
   });
   return got.slice(best).flatMap((w) => w.tokens);
 }

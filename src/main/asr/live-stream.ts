@@ -38,6 +38,21 @@ const KEEP_SECONDS = 2;
  */
 const SPACELESS_WORD =
   /^(?!\p{M})[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const BEFORE_SPACELESS = new RegExp(`(?<=\\S)(?=${SPACELESS_WORD.source.slice(1)})`, "u");
+
+/**
+ * A text cut before each letter that `SPACELESS_WORD` says starts a word. An engine can give several
+ * of them as one token. Text of any other script comes back as one piece.
+ */
+export function spacelessPieces(text: string): string[] {
+  return text.split(BEFORE_SPACELESS);
+}
+
+/** Whether a token starts a word. */
+export function startsWord(text: string): boolean {
+  return /^\s/.test(text) || SPACELESS_WORD.test(text);
+}
+
 /** Past the window by this much, a line breaks before any token, word start or not. */
 const WINDOW_GRACE_SECONDS = 1;
 
@@ -231,7 +246,7 @@ export class StreamChannel {
     const out: StreamLine[] = [];
     for (const tok of tokens) {
       const l = this.line;
-      const word = !l || tok.text.startsWith(" ") || SPACELESS_WORD.test(tok.text);
+      const word = !l || startsWord(tok.text);
       const overdue = l !== null && tok.t - l.first >= this.o.window + WINDOW_GRACE_SECONDS;
       if (
         l &&

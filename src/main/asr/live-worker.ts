@@ -180,6 +180,7 @@ export type LiveOut =
   /** The stream diarizer decided the speaker of the held line `key` (`c?` when it could not). */
   | { type: "label"; key: number; spk: string }
   | UpgradeOut
+  /** The open line as it stands. An empty text takes it off: its words were withdrawn. */
   | { type: "provisional"; part: number; ch: Channel; pseq: number; a0: number; text: string }
   | { type: "progress"; part: number; ch: Channel; pos: number }
   | {
@@ -934,6 +935,19 @@ export class LivePipeline {
       if (l.stopped || long) this.upgradeUtterance(st);
     }
     st.inSpeech = st.live?.open() != null;
+    // A lost engine's open line whose words the next engine did not hear: no line will replace it.
+    if (!st.inSpeech && st.shown !== "" && st.part !== null) {
+      st.shown = "";
+      st.pseq++;
+      this.emit({
+        type: "provisional",
+        part: st.part,
+        ch: st.ch,
+        pseq: st.pseq,
+        a0: st.pos / ASR_RATE,
+        text: "",
+      });
+    }
   }
 
   /** The closed utterance's lines and audio, for Qwen, sent right after its last line's `seg`. */
@@ -2824,6 +2838,10 @@ export class LiveAsr {
       case "provisional": {
         const clock = c?.access.view.part(m.part)?.clock;
         if (!c || !clock) return;
+        if (m.text === "") {
+          c.access.view.provisional.clear(m.ch);
+          return;
+        }
         c.access.view.provisional.update({
           ch: m.ch,
           part: m.part,

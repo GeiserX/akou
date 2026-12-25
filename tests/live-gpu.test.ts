@@ -402,6 +402,34 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
     );
   });
 
+  for (const [name, o] of [
+    ["that the CPU engine does not hear", { liveMissesFirst: "box" }],
+    ["with no engine left after it", { liveFails: true }],
+  ] as const) {
+    test(`words shown by a child that dies, ${name}, are taken off`, async () => {
+      const gpu = fakeGpu();
+      const r = rig(gpu.spec, o);
+      const shown = () =>
+        r.out
+          .filter((x) => x.type === "provisional" && x.ch === "mic")
+          .map((x) => "text" in x && x.text);
+      const mic = concat(silence(0.5), speak(["box"]), silence(3));
+      await r.p.beginCall({ ...noSpeakers, live });
+      let killed = false;
+      for (let i = 0; i < mic.length; i += RATE / 10) {
+        r.p.audio(1, "mic", i, mic.subarray(i, i + RATE / 10));
+        await Bun.sleep(100 / SPEED);
+        if (killed || shown().length === 0) continue;
+        killed = true;
+        process.kill(gpu.pids()[0] as number, "SIGKILL");
+        await until("the engine was given up", () => r.logs.some((l) => l.startsWith("warn")));
+      }
+      await r.p.endPart(1);
+      expect(shown()).toEqual(["box", ""]);
+      expect(r.lines("mic")).toEqual([]);
+    });
+  }
+
   test("a child that dies by itself is named with its own last words", async () => {
     const gpu = fakeGpu(["--fake-die-after", "4"]);
     const r = rig(gpu.spec);
@@ -485,7 +513,7 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
 
   // Whose port it is can be asked on a Mac, the one place the engine runs.
   test.skipIf(process.platform !== "darwin")(
-    "a program that answers like the server on its port gets neither the key nor audio",
+    "a program that answers like the server on its port gets neither the key nor audio (requires macOS)",
     async () => {
       const gpu = fakeGpu();
       const seen: string[] = [];
@@ -526,7 +554,7 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
   }
 
   test.skipIf(process.platform === "win32")(
-    "the guard needs nothing from PATH to end the child",
+    "the guard needs nothing from PATH to end the child (requires POSIX)",
     async () => {
       for (const PATH of ["", "/nonexistent"]) {
         const child = Bun.spawn(guarded(["/bin/sleep", "60"]), { stdin: "pipe", env: { PATH } });
@@ -671,7 +699,7 @@ describe("[ASR-GPU] the GPU live engine through the host", () => {
 
   // Whose port it is can be asked on a Mac, the one place the engine runs.
   test.skipIf(process.platform !== "darwin")(
-    "a program that takes the port after the start gets no audio from a new stream",
+    "a program that takes the port after the start gets no audio from a new stream (requires macOS)",
     async () => {
       const t = tempDir();
       cleanups.push(t.cleanup);
@@ -718,7 +746,7 @@ describe("[ASR-GPU] the GPU live engine through the host", () => {
   });
 
   test.skipIf(process.platform === "win32")(
-    "a hard kill of the app leaves no child behind",
+    "a hard kill of the app leaves no child behind (requires POSIX)",
     async () => {
       const gpu = fakeGpu();
       const script = `
@@ -830,6 +858,13 @@ describe("[ASR-GPU] the words of the child as tokens", () => {
   test("a chunk's words are spread over its time", () => {
     expect(spread(" a b", 1, 2)).toEqual([tok(" a", 1.25), tok(" b", 1.75)]);
     expect(spread("", 1, 2)).toEqual([]);
+    // Scripts written without spaces: a time for each letter, and a mark stays with its letter.
+    expect(spread(" 你好。 ok", 1, 4)).toEqual([
+      tok(" 你", 1.5),
+      tok("好。", 2.5),
+      tok(" ok", 3.5),
+    ]);
+    expect(spread("ที่นี่", 0, 2)).toEqual([tok("ที่", 0.5), tok("นี่", 1.5)]);
   });
 
   test("a second decode starts after the last closed word, repeats and case included", () => {
@@ -872,6 +907,19 @@ describe("[ASR-GPU] the words of the child as tokens", () => {
     expect(text([tok(" box", 7.2)], [tok(" box", 7.9)])).toBe("box");
     // A closed word it did not hear at all takes no later word with it.
     expect(text([tok(" box", 5)], [tok(" thanks", 6)])).toBe("thanks");
+  });
+
+  test("a second decode in a script without spaces: no closed word again, and no new one lost", () => {
+    for (const [a, b, c, d] of ["你好再见", "はいまた"].map((s) => [...s]) as string[][]) {
+      const closed = spread(` ${a}${b}`, 4.8, 5.3);
+      // The CPU engine can give a token per letter, or one for several.
+      for (const again of [
+        [tok(` ${a}`, 5), tok(`${b}`, 5.1), tok(`${c}`, 6.5), tok(`${d}`, 6.6)],
+        [tok(` ${a}${b}`, 5), tok(`${c}${d}`, 6.5)],
+      ])
+        for (const edge of [0, 5.5])
+          expect(tokenText(afterClosed(closed, again, edge))).toBe(`${c}${d}`);
+    }
   });
 
   test("a second decode with an empty token, or another accent, takes no closed word twice", () => {
