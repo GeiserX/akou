@@ -69,8 +69,12 @@ const CHECK_MS = 250;
 const EXIT_GRACE_MS = 300;
 /** A stream with nothing to send asks for a sign of life this often. */
 const IDLE_PING_MS = 5_000;
-/** Audio decoded again before the point a stream recovers from, so the CPU engine starts warm. */
-const CONTEXT_SECONDS = 2;
+/**
+ * Audio decoded again before the point a stream recovers from, so the CPU engine starts warm. That
+ * point is a little after the last closed word. With 2 s the engine could start in the middle of a
+ * repeated word, and then it wrote none of the same words said next.
+ */
+const CONTEXT_SECONDS = 3;
 /**
  * How much earlier than the GPU engine the CPU engine may time the same word: a chunk, since the
  * GPU engine's time is that of its chunk, and this much for the engines themselves. It may be later

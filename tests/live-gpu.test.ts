@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LiveToken } from "../src/main/asr/engine.ts";
+import type { LiveEngine, LiveToken } from "../src/main/asr/engine.ts";
 import { tokenText } from "../src/main/asr/live-stream.ts";
 import { LiveAsr, type LiveOut, LivePipeline } from "../src/main/asr/live-worker.ts";
 import { freePort } from "../src/main/asr/llama-server.ts";
@@ -365,6 +365,29 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
     }
     await r.p.endPart(1);
     expect(r.lines("mic").map((l) => l.text)).toEqual(["move the box", "box today"]);
+  });
+
+  // The real CPU engine, started in the middle of a repeated "yes", wrote none of the ones said
+  // after it. Started 2.5 s or more before the end of the closed words, it wrote the new ones.
+  test("the CPU engine starts 3 s before the end of the last closed line", async () => {
+    const gpu = fakeGpu();
+    const r = rig(gpu.spec);
+    await r.p.beginCall({ ...noSpeakers, live });
+    const s = (r.set.liveEngine?.(ENGINE) as LiveEngine).open("auto");
+    const said = speak([...(SAID[2] as string[]), ...(SAID[2] as string[])]);
+    for (let i = 0; i < said.length; i += RATE / 10) s.push(said.subarray(i, i + RATE / 10));
+    const closed = Math.floor(said.length / RATE);
+    expect(closed).toBeGreaterThan(3);
+    expect(s.recover?.(closed)).toBeNull();
+    process.kill(gpu.pids()[0] as number, "SIGKILL");
+    await until("the engine was given up", () => r.logs.some((l) => l.startsWith("warn")));
+    expect(s.recover?.(closed)).not.toBeNull();
+    const cpu = r.models.liveEngines.at(-1)?.streams.at(-1);
+    const before = closed - (said.length - (cpu?.pos ?? 0)) / RATE;
+    // Audio is kept in the pieces it came in, 0.1 s each.
+    expect(before).toBeGreaterThan(2.99);
+    expect(before).toBeLessThan(3.11);
+    s.close();
   });
 
   test("neither engine loads: the call's lines come from the recognizer", async () => {

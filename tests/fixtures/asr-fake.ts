@@ -762,7 +762,8 @@ function toneWord(x: Float32Array, a: number, b: number): string | null {
 export class FakeLiveStream implements LiveStream {
   private held: Float32Array[] = [];
   private heldStart = 0;
-  private pos = 0;
+  /** Samples pushed so far. */
+  pos = 0;
   /** Everything before this is decided. */
   private doneTo = 0;
   readonly tokens: LiveToken[] = [];
