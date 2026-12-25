@@ -6,8 +6,8 @@
  *   bun scripts/bump-aur.ts --sums SHA256SUMS --out <folder>          # only write the files
  *   AUR_SSH_PRIVATE_KEY=... bun scripts/bump-aur.ts --sums SHA256SUMS [--dry-run] [--repo <git url or path>]
  *
- * `--version` replaces package.json's version. `--pkgrel 2` is for a packaging fix between two
- * releases, such as a dependency Arch renamed. `--dry-run` does everything but push.
+ * `--version` replaces package.json's version. `--pkgrel` is for a packaging fix between two
+ * releases, such as a dependency Arch renamed: one more than the AUR has, or nobody gets the fix. `--dry-run` does everything but push.
  *
  * This is the only place the PKGBUILD and its .SRCINFO come from: both are written from the same
  * fields, and scripts/linux/check.sh fails when `makepkg --printsrcinfo` disagrees. The rules they
@@ -157,11 +157,12 @@ function published(srcinfo: string): [string, number] | null {
 
 /** ssh as the AUR's git expects it: this key, these host keys, and nothing of the machine's own. */
 export function sshCommand(keyFile: string, knownHosts = KNOWN_HOSTS): string {
-  const quoted = (path: string) => `'${path.replaceAll("\\", "/")}'`;
+  // Read twice: by the shell git starts ssh with, then, for the option, by ssh, which splits at spaces.
+  const shell = (word: string) => `'${word.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`;
   return [
-    ...["ssh", "-F", "/dev/null", "-i", quoted(keyFile)],
+    ...["ssh", "-F", "/dev/null", "-i", shell(keyFile)],
     ...["IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=yes"].map((o) => `-o ${o}`),
-    ...["-o", `UserKnownHostsFile=${quoted(knownHosts)}`, "-o", "GlobalKnownHostsFile=/dev/null"],
+    ...["-o", shell(`UserKnownHostsFile="${knownHosts}"`), "-o", "GlobalKnownHostsFile=/dev/null"],
     ...["-o", "ConnectTimeout=30"],
   ].join(" ");
 }
