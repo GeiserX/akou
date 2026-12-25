@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -20,6 +21,7 @@ import {
   EngineChild,
   engineHost,
   PIECE_SAMPLES,
+  removeOrphans,
   unpackDirs,
 } from "../src/main/asr/engine-process.ts";
 import { finalizeCall, JobWorker } from "../src/main/asr/finalize-worker.ts";
@@ -397,6 +399,83 @@ describe("a file job in a process of its own", () => {
       for (const d of others) rmSync(d, { recursive: true, force: true });
     }
   });
+
+  /**
+   * Makes `d` one that cannot be removed, until the function it returns is called: on Windows a
+   * program runs in it, elsewhere a folder in it lets nothing go.
+   */
+  async function hold(d: string): Promise<() => Promise<void>> {
+    const inner = join(d, "held");
+    mkdirSync(inner);
+    writeFileSync(join(inner, "f"), "");
+    if (process.platform !== "win32") {
+      chmodSync(inner, 0o555);
+      return async () => chmodSync(inner, 0o755);
+    }
+    const p = Bun.spawn([process.execPath, "-e", "console.log(1); setInterval(() => {}, 1000)"], {
+      cwd: inner,
+      stdout: "pipe",
+    });
+    await p.stdout.getReader().read();
+    return async () => {
+      p.kill();
+      await p.exited;
+    };
+  }
+
+  test("such a folder that a program still holds is removed once it is let go", async () => {
+    const dead = folder(await deadPid());
+    const release = await hold(dead);
+    try {
+      await removeOrphans();
+      expect(existsSync(dead)).toBe(true);
+    } finally {
+      await release();
+    }
+    expect(await until(() => !existsSync(dead), 3000)).toBe(true);
+  }, 30_000);
+
+  test("a build the killed engine was unpacking is removed once it is let go", async () => {
+    const build = join(dir, "held-build");
+    const module = join(dir, "idle.ts");
+    writeFileSync(module, "setInterval(() => {}, 1000);\n");
+    const child = new EngineChild(pathToFileURL(module));
+    pids.add(child.pid as number);
+    child.unpacks = [build];
+    const half = join(build, `bin.${child.pid}.1.tmp`);
+    mkdirSync(half, { recursive: true });
+    const release = await hold(half);
+    try {
+      child.terminate();
+      expect(await until(() => !alive(child.pid as number))).toBe(true);
+      // Past the first try, which the engine's end starts.
+      await Bun.sleep(200);
+      expect(existsSync(half)).toBe(true);
+    } finally {
+      await release();
+    }
+    expect(await until(() => !existsSync(half), 3000)).toBe(true);
+  }, 30_000);
+
+  test("a folder that stays held does not keep a process that is done alive", async () => {
+    const dead = folder(await deadPid());
+    const release = await hold(dead);
+    try {
+      const module = join(import.meta.dir, "..", "src", "main", "asr", "engine-process.ts");
+      const code = `import { removeOrphans } from ${JSON.stringify(module)}; await removeOrphans(); console.log("tried");`;
+      const p = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "inherit" });
+      const { value } = await p.stdout.getReader().read();
+      const t = performance.now();
+      expect(new TextDecoder().decode(value).trim()).toBe("tried");
+      expect(await p.exited).toBe(0);
+      // All its tries would take 5 s.
+      expect(performance.now() - t).toBeLessThan(2500);
+      expect(existsSync(dead)).toBe(true);
+    } finally {
+      await release();
+      rmSync(dead, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   test("the app removes such a folder at its start, with the switch off", async () => {
     expect(process.env.AKOU_ENGINE_HOST).toBeUndefined();
