@@ -6,7 +6,15 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { countsOf, judge, scaled, skippedOf } from "../scripts/ci/test-floor.ts";
 import { tempDir } from "./helpers.ts";
@@ -330,8 +338,38 @@ describe("[CI-2] one workflow, one required check", () => {
       });
   });
 
+  test("a workflow ci.yml never runs is no code, ci.yml and an unlisted workflow are", () => {
+    const re = docsPattern(ciYaml());
+    // Every workflow in the tree but ci.yml is listed, so none starts the macOS and Windows legs.
+    const workflows = readdirSync(join(ROOT, ".github", "workflows")).map(
+      (f) => `.github/workflows/${f}`,
+    );
+    expect(workflows.filter((f) => needsCode(re, [f]))).toEqual([".github/workflows/ci.yml"]);
+    expect(
+      needsCode(re, [
+        ".github/dependabot.yml",
+        ".github/zizmor.yml",
+        ".github/scripts/site-check.py",
+      ]),
+    ).toBe(false);
+    expect(needsCode(re, [".github/workflows/new.yml"])).toBe(true);
+    expect(needsCode(re, [".github/workflows/release.yml", "scripts/build-app.ts"])).toBe(true);
+  });
+
+  test("a new push cancels a pull request's older run; main, a tag and a dispatch are never cancelled", () => {
+    for (const f of ["ci", "models", "release"]) {
+      const wf = Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github", "workflows", `${f}.yml`), "utf8"),
+      ) as { concurrency?: Record<string, unknown> };
+      expect(wf.concurrency).toEqual({
+        group: `${f}-\${{ github.ref }}`,
+        "cancel-in-progress": `\${{ github.event_name == 'pull_request' }}`,
+      });
+    }
+  });
+
   test("positive control: the filter before the fix counted a tracker-only change as code", () => {
-    const before = ciYaml().replace("^(docs/|\\.beads/|[^/]+\\.md$)", "^(docs/|[^/]+\\.md$)");
+    const before = ciYaml().replace("^(docs/|\\.beads/|", "^(docs/|");
     expect(before).not.toBe(ciYaml());
     expect(needsCode(docsPattern(before), [".beads/issues.jsonl"])).toBe(true);
   });

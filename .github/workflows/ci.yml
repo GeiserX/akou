@@ -32,8 +32,10 @@ concurrency:
 
 jobs:
   # What a pull request needs. `code` is false only when every changed file is documentation
-  # (under docs/, the issue tracker's export under .beads/, or a Markdown file at the top); then
-  # only the Linux `check` leg runs, because some tests read the docs. `diarize` is true when the
+  # (under docs/, the issue tracker's export under .beads/, or a Markdown file at the top) or a file
+  # of .github/ that no leg here runs (every workflow but this one, by name, so a new workflow counts
+  # as code until it is listed); then only the Linux `check` leg and `workflows` run, because some
+  # tests read the docs and the workflows, the same way on every OS. `diarize` is true when the
   # diarization helper, its client, its smoke or their fixtures changed; that leg downloads a model
   # on three OSes, so it runs only then. `gpu` is true when the image, the llama-server builds or the
   # accelerator choice changed; that leg downloads the CUDA runtime (about 750 MB) twice, so it too
@@ -61,7 +63,7 @@ jobs:
           fi
           git diff --name-only HEAD^1 HEAD > changed.txt
           cat changed.txt
-          if grep -qvE '^(docs/|\.beads/|[^/]+\.md$)' changed.txt; then
+          if grep -qvE '^(docs/|\.beads/|[^/]+\.md$|\.github/(workflows/(dockerhub-description|docs|models|nightly|release|stale)\.yml$|scripts/|[^/]+\.yml$))' changed.txt; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
@@ -257,6 +259,20 @@ jobs:
           rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
           rustup default 1.97.1
           cargo --version
+      # macOS only: its runners are the scarce ones (five at a time), and the repository's 10 GB of
+      # caches is full. Only the crates in Cargo.lock are kept, never akou's own, and only main
+      # saves. The key holds the runner image, so a new image never reuses an old target/ (CI-10).
+      # Nothing built here is published: release.yml restores no Rust cache (CI-16).
+      - if: runner.os == 'macOS'
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'macOS'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/akou-capture
+          key: ${{ steps.image.outputs.version }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo fmt --check
         working-directory: native/akou-capture
         run: cargo fmt --check
@@ -1806,6 +1822,20 @@ jobs:
         run: |
           rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
           rustup default 1.97.1
+      # macOS only: its runners are the scarce ones (five at a time), and the repository's 10 GB of
+      # caches is full. Only the crates in Cargo.lock are kept, never akou's own, and only main
+      # saves. The key holds the runner image, so a new image never reuses an old target/ (CI-10).
+      # Nothing built here is published: release.yml restores no Rust cache (CI-16).
+      - if: runner.os == 'macOS'
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'macOS'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/akou-diarize
+          key: ${{ steps.image.outputs.version }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo fmt --check
         working-directory: native/akou-diarize
         run: cargo fmt --check
