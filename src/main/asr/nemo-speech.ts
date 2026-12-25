@@ -50,6 +50,8 @@ export interface LiveGpuHooks {
   log(level: "info" | "warn" | "error", msg: string): void;
   /** Tests only: where the child's port comes from. */
   freePort?(): Promise<number>;
+  /** Tests only: the command that says whose a port is, in place of the system's `lsof`. */
+  lsof?: readonly string[];
 }
 
 /** An answer this late means the GPU engine has fallen behind the audio. */
@@ -69,13 +71,14 @@ const EXIT_GRACE_MS = 300;
 const IDLE_PING_MS = 5_000;
 /** Audio decoded again before the point a stream recovers from, so the CPU engine starts warm. */
 const CONTEXT_SECONDS = 2;
-/** How much earlier than the GPU engine the CPU engine may time the same word. */
-const SAME_WORD_SECONDS = 1;
 /**
- * And how much later. The GPU engine's time is that of its chunk, so it is the late one: over a
- * recorded call the CPU engine timed a line's first word from 0.5 s earlier to 0.03 s later.
+ * How much earlier than the GPU engine the CPU engine may time the same word: a chunk, since the
+ * GPU engine's time is that of its chunk, and this much for the engines themselves. It may be later
+ * by half of that: the GPU engine is the late one. Over recorded calls the CPU engine timed a word
+ * from about 0.9 s earlier to 0.2 s later, with chunks of 560 and of 1120 ms.
  */
-const SAME_WORD_LATER_SECONDS = 0.5;
+const SAME_WORD_SECONDS = 0.44;
+const sameWordSeconds = (tierMs: number) => tierMs / 1000 + SAME_WORD_SECONDS;
 /** A word this long after the last closed one is a new word, not that one heard differently. */
 const LATER_WORD_SECONDS = 0.3;
 /** A word this close to where a second decode starts may be cut there. */
@@ -146,27 +149,41 @@ const BIND_FAILED = "could not bind HTTP";
 /** Ports tried before the GPU engine is given up. */
 const PORT_TRIES = 3;
 
+/** Who listens on a port: the child, another program, or `unknown` when nothing says. */
+type PortOwner = "child" | "other" | "unknown";
+
 /**
  * Whether `pid` listens on a loopback port, asked before the key or any audio goes there: between
  * akou's choice of a free port and the server's bind, another user's program can take it.
  */
-async function listens(pid: number, port: number): Promise<boolean> {
+async function portOwner(
+  pid: number,
+  port: number,
+  lsof: readonly string[] | undefined,
+): Promise<PortOwner> {
   // The GPU engine is a Mac's; elsewhere only the tests' fake runs.
-  if (process.platform !== "darwin") return true;
-  const lsof = Bun.spawn(
-    [
-      "/usr/sbin/lsof",
-      "-nP",
-      "-a",
-      "-p",
-      String(pid),
-      `-iTCP@127.0.0.1:${port}`,
-      "-sTCP:LISTEN",
-      "-t",
-    ],
-    { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5000 },
-  );
-  return (await new Response(lsof.stdout).text()).trim() === String(pid);
+  if (!lsof && process.platform !== "darwin") return "child";
+  const ask = async (only: string[]) => {
+    const p = Bun.spawn(
+      [
+        ...(lsof ?? ["/usr/sbin/lsof"]),
+        "-nP",
+        ...only,
+        `-iTCP@127.0.0.1:${port}`,
+        "-sTCP:LISTEN",
+        "-t",
+      ],
+      { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5000 },
+    );
+    return (await new Response(p.stdout).text()).trim();
+  };
+  try {
+    if ((await ask(["-a", "-p", String(pid)])) === String(pid)) return "child";
+    // No answer is not proof of another program: lsof may have been refused or too slow.
+    return (await ask([])) === "" ? "unknown" : "other";
+  } catch {
+    return "unknown";
+  }
 }
 
 /** The one child: started, asked for a first decode, and stopped. */
@@ -252,9 +269,12 @@ export class NemoSpeechServer {
         () => false,
       );
       if (up) {
-        if (await listens(proc.pid, this.port)) break;
+        const owner = await this.portOwner();
+        if (owner === "child") break;
         proc.kill("SIGKILL");
         await exited;
+        // Another port would not make the check answer.
+        if (owner === "unknown") throw new Error(`akou could not check whose port ${this.port} is`);
         throw new PortTaken(`another program answers on port ${this.port}`);
       }
       // clock: the health check's poll while the model loads, bounded by `until`.
@@ -277,12 +297,12 @@ export class NemoSpeechServer {
   }
 
   /**
-   * Whether the child still listens on its port. It never listens a second time, so when this is
-   * true after a socket opened, the child is the one that took it. When it has died and its exit is
+   * Who listens on the child's port now. The child never listens a second time, so when it is the
+   * child after a socket opened, the child is the one that took it. When it has died and its exit is
    * not read yet, another program may have the port.
    */
-  async holdsPort(): Promise<boolean> {
-    return this.proc !== null && (await listens(this.proc.pid, this.port));
+  async portOwner(): Promise<PortOwner> {
+    return this.proc ? await portOwner(this.proc.pid, this.port, this.hooks.lsof) : "unknown";
   }
 
   /** A stream's socket, not open yet. */
@@ -527,14 +547,15 @@ export function afterClosed(
   closed: readonly LiveToken[],
   again: readonly LiveToken[],
   edge: number,
+  tierMs = 560,
 ): LiveToken[] {
+  const near = sameWordSeconds(tierMs);
   const had = words(closed).filter((w) => w.key !== "");
   const got = words(again);
   const last = had.at(-1);
   if (!last) return [...again];
   const late = (w: Word) => (w.t > last.t + LATER_WORD_SECONDS ? 2 : 1);
-  const same = (w: Word, h: Word) =>
-    w.key === h.key && w.t - h.t <= SAME_WORD_LATER_SECONDS && h.t - w.t <= SAME_WORD_SECONDS;
+  const same = (w: Word, h: Word) => w.key === h.key && w.t - h.t <= near / 2 && h.t - w.t <= near;
   // `cost[c]`: turning the closed words so far into the first `c` words of the second decode.
   let cost = [0];
   for (const w of got) cost.push((cost.at(-1) as number) + late(w));
@@ -617,10 +638,14 @@ class GpuStream implements LiveStream {
     this.ws = ws;
     // A socket is never opened again, so this one check covers all of the stream's audio.
     ws.onopen = async () => {
-      const ours = await server.holdsPort().catch(() => false);
+      const owner = await server.portOwner();
       if (this.lost) return;
-      if (!ours) {
-        this.engine.fail("it no longer holds its port");
+      if (owner !== "child") {
+        this.engine.fail(
+          owner === "other"
+            ? "it no longer holds its port"
+            : "akou could not check whose port it is",
+        );
         return;
       }
       const q = this.queue ?? [];
@@ -831,13 +856,14 @@ class GpuStream implements LiveStream {
     const h = this.held;
     if (!h) return out;
     h.got.push(...out);
+    const sure = h.from + sameWordSeconds(this.tierMs);
     const past =
       flushed ||
-      (h.got.at(-1)?.t ?? 0) >= h.from + SAME_WORD_SECONDS ||
-      this.pushed / ASR_RATE >= h.from + SAME_WORD_SECONDS + (2 * this.tierMs) / 1000;
+      (h.got.at(-1)?.t ?? 0) >= sure ||
+      this.pushed / ASR_RATE >= sure + (2 * this.tierMs) / 1000;
     if (!past) return [];
     this.held = null;
-    return afterClosed(h.closed, h.got, h.edge);
+    return afterClosed(h.closed, h.got, h.edge, this.tierMs);
   }
 
   private trim(before: number): void {

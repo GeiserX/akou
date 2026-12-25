@@ -96,12 +96,18 @@ async function until(what: string, ok: () => boolean, ms = 10_000): Promise<void
 }
 
 /** A pipeline whose streaming engine is the fake child in front of the fake CPU engine. */
-function rig(gpu: LiveGpuSpec | null, o: FakeOptions = {}, port?: () => Promise<number>) {
+function rig(
+  gpu: LiveGpuSpec | null,
+  o: FakeOptions = {},
+  port?: () => Promise<number>,
+  lsof?: string[],
+) {
   const models = new FakeModels(o);
   const logs: string[] = [];
   const hooks: LiveGpuHooks = {
     log: (level, msg) => logs.push(`${level} ${msg}`),
     ...(port ? { freePort: port } : {}),
+    ...(lsof ? { lsof } : {}),
   };
   const set = gpu ? withLiveGpu(models, gpu, hooks) : models;
   const out: LiveOut[] = [];
@@ -478,6 +484,23 @@ describe("[ASR-GPU] the GPU live engine on a call", () => {
     },
   );
 
+  for (const [name, says, starts, why] of [
+    ["says nothing", () => "", 1, "akou could not check whose port"],
+    ["names another program", () => "process.stdout.write('1')", 3, "another program answers"],
+  ] as const) {
+    test(`an lsof that ${name}: ${starts} start(s), no audio, and the log says which it was`, async () => {
+      const gpu = fakeGpu();
+      const r = rig(gpu.spec, {}, undefined, [process.execPath, "-e", says(), "--"]);
+      await r.p.beginCall({ ...noSpeakers, live });
+      expect(gpu.pids().length).toBe(starts);
+      expect(gpu.wrote().filter((l) => l.session)).toEqual([]);
+      expect(r.logs.join("\n")).toContain(why);
+      await call(r.p, MIC, FAR, 1e6);
+      await r.p.endPart(1);
+      expectWhole(r);
+    });
+  }
+
   test.skipIf(process.platform === "win32")(
     "the guard needs nothing from PATH to end the child",
     async () => {
@@ -818,6 +841,11 @@ describe("[ASR-GPU] the words of the child as tokens", () => {
     // The control: the same word, timed up to a chunk apart, is still the closed one.
     expect(text([tok(" box", 7.2)], [tok(" box", 7.6)])).toBe("");
     expect(text([tok(" box", 7.2)], [tok(" box", 6.3)])).toBe("");
+    // A chunk twice as long times a word up to twice as far off.
+    const long = (t: number) =>
+      tokenText(afterClosed([tok(" box", 7.2)], [tok(" box", t)], 0, 1120));
+    expect([long(5.8), long(7.9), long(8.2)]).toEqual(["", "", "box"]);
+    expect(text([tok(" box", 7.2)], [tok(" box", 7.9)])).toBe("box");
     // A closed word it did not hear at all takes no later word with it.
     expect(text([tok(" box", 5)], [tok(" thanks", 6)])).toBe("thanks");
   });
