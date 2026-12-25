@@ -607,6 +607,20 @@ describe("DC-E5: the words as you speak on the ticker", () => {
     ]);
   });
 
+  test("a partial with no words takes the shown ones away", () => {
+    const f = pill({ preview: true });
+    f.to("listening");
+    f.tell({ kind: "partial", text: "the plan", language: "en" });
+    f.tell({ kind: "partial", text: "", language: null });
+    f.tell({ kind: "partial", text: "the plan", language: "en" });
+    const previews = f.sent.filter((m) => m.name === "preview").map((m) => m.payload);
+    expect(previews).toEqual([
+      { text: "the plan", settled: 0 },
+      { text: "", settled: 0 },
+      { text: "the plan", settled: 0 },
+    ]);
+  });
+
   test("a new session starts with nothing settled", () => {
     const f = pill({ preview: true });
     f.to("listening");

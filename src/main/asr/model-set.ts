@@ -37,6 +37,7 @@ import { type LiveSetupContext, qwenRoom, reviewerId, reviewerOf } from "./live-
 import { QWEN_ASR } from "./llama-catalog.ts";
 import { llamaRuntime } from "./llama-server.ts";
 import { type CatalogEntry, type ModelSpecEntry, modelFile, RECOGNIZER } from "./models.ts";
+import { NEMO_SPEECH_BUILD, NEMOTRON_GGUF } from "./nemo-speech-catalog.ts";
 
 /** The settings the choice reads. */
 export interface ModelSetSettings {
@@ -45,6 +46,8 @@ export interface ModelSetSettings {
   readonly "asr.languages": readonly string[];
   readonly "asr.review.model": string;
   readonly "asr.final.model": string;
+  /** Absent: off. */
+  readonly "asr.live.gpu"?: boolean;
   readonly "dictation.enabled": boolean;
   readonly "dictation.engine": string;
   readonly "dictation.final": string;
@@ -134,6 +137,8 @@ export function keptModels(c: ModelSetContext): string[] {
   const out = chosenModels(c);
   const review = reviewerOf(s["asr.review.model"]);
   if (review) out.push(...withRuntime(c, reviewerId(review)));
+  // The GPU live engine's own files: never waited for, since the CPU model runs without them.
+  if (s["asr.live.gpu"]) out.push(NEMO_SPEECH_BUILD, NEMOTRON_GGUF);
   if (s["dictation.enabled"]) {
     const engine = s["dictation.engine"];
     const by =

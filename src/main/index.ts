@@ -178,6 +178,7 @@ import {
   RECOGNIZER,
   WHISPER_LARGE_V3,
 } from "./asr/models.ts";
+import { liveGpuSpec, NEMO_SPEECH_BUILD, NEMOTRON_GGUF } from "./asr/nemo-speech-catalog.ts";
 import { DIARIZE_HELPER_NAME } from "./asr/nemotron.ts";
 import { QwenEngine } from "./asr/qwen.ts";
 import { availableMemory, StartWarm, type WarmSetting } from "./asr/start-warm.ts";
@@ -704,6 +705,8 @@ export class AkouApp implements ApiApp {
   private asrDiarizer: DiarizerKind | null = null;
   /** How the running recognizer decodes. `asr.parakeet.decoding` also waits for the next start. */
   private asrDecoding: ParakeetDecoding | null = null;
+  /** Whether the running recognizer has the GPU live engine, whatever the setting says now. */
+  private asrLiveGpu = false;
 
   private cfg: LoadedConfig;
   private readonly clock: Clock;
@@ -1556,13 +1559,15 @@ export class AkouApp implements ApiApp {
       };
       return;
     }
-    const spec: ModelSpec | null = this.o.models !== undefined ? this.o.models : this.sherpaSpec(s);
+    const spec: ModelSpec | null =
+      this.o.models !== undefined ? this.o.models : this.liveSherpaSpec(s);
     if (!spec) {
       this.asrState = { state: "unavailable", reason: "no recognizer configured" };
       return;
     }
     this.asrDiarizer = s["asr.diarizer"] as DiarizerKind;
     this.asrDecoding = s["asr.parakeet.decoding"] as ParakeetDecoding;
+    this.asrLiveGpu = spec.liveGpu !== undefined;
     const asr = new LiveAsr(
       {
         models: spec,
@@ -3043,6 +3048,20 @@ export class AkouApp implements ApiApp {
    */
   finalSherpaSpec(): ModelSpec {
     return this.sherpaSpec(this.cfg.settings, this.runningDiarizer(), this.runningDecoding());
+  }
+
+  /**
+   * The real engines of the live Worker: `sherpaSpec`, and the GPU's live engine when it is on. The
+   * final pass never gets that one. Public so a test can read it without real models.
+   */
+  liveSherpaSpec(s: Settings = this.cfg.settings): ModelSpec {
+    const liveGpu = liveGpuSpec({
+      on: s["asr.live.gpu"],
+      platform: hostPlatform(),
+      server: this.runMode === "server",
+      modelsDir: s["asr.modelsDir"],
+    });
+    return { ...this.sherpaSpec(s), ...(liveGpu ? { liveGpu } : {}) };
   }
 
   /** Where the final pass reads a call's audio: the test's choice, or `partsAudio`. */
@@ -4665,7 +4684,10 @@ export class AkouApp implements ApiApp {
       ]),
       inUse:
         this.asr !== null || this.finals.size > 0 || this.modelsPull.running
-          ? new Set(this.runningSet().map((m) => m.id))
+          ? new Set([
+              ...this.runningSet().map((m) => m.id),
+              ...(this.asr !== null && this.asrLiveGpu ? [NEMO_SPEECH_BUILD, NEMOTRON_GGUF] : []),
+            ])
           : new Set(),
     };
   }

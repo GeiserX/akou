@@ -199,7 +199,13 @@ const SUBS: Record<string, SubPage> = {
       },
       {
         title: "Engines",
-        keys: ["asr.threads", "asr.warmAtStart", "asr.modelIdleMinutes", "asr.modelsDir"],
+        keys: [
+          "asr.threads",
+          "asr.live.gpu",
+          "asr.warmAtStart",
+          "asr.modelIdleMinutes",
+          "asr.modelsDir",
+        ],
       },
       { title: "Programs", keys: ["asr.llamaServer", "asr.diarizeHelper"] },
     ],

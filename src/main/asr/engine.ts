@@ -19,6 +19,7 @@ import type { Provider } from "../llm/provider.ts";
 import type { TermCheck } from "../vocab/bpe-vocab.ts";
 import type { DecodeList, ModelKind } from "../vocab/decode-list.ts";
 import type { Accelerator } from "./models.ts";
+import type { LiveGpuSpec } from "./nemo-speech.ts";
 
 export const ASR_RATE = 16000;
 
@@ -112,6 +113,22 @@ export interface LiveStream {
   /** Decodes everything pushed so far and returns the rest of its tokens; the stream goes on. */
   flush(): LiveToken[];
   close(): void;
+  /**
+   * For an engine in another process (nemo-speech.ts), whose words come back after `push` returned;
+   * all three are absent on an engine that answers at once. `drain` is awaited before a `flush`, so
+   * the flush can answer everything pushed.
+   */
+  drain?(): Promise<void>;
+  /** Samples pushed that the engine has not decoded yet. */
+  behind?(): number;
+  /**
+   * Asked before every `push` and `flush`, with the time on the stream (seconds) after which the
+   * caller can still change its text. Null, as a rule. When the engine was lost, the tokens another
+   * engine gives for the audio since `from`: they take the place of all returned since then.
+   */
+  recover?(from: number): LiveToken[] | null;
+  /** Why no more words can come, once the engine was lost and the other one did not load. */
+  failure?(): string | null;
 }
 
 /** A streaming engine of the live pass (`asr.live.engine`). */
@@ -267,6 +284,8 @@ export interface ModelSet {
    * at a time. Absent when the set has none: the live pass then re-decodes VAD windows.
    */
   liveEngine?(id: string): LiveEngine;
+  /** Awaited before `liveEngine` is asked, by a set whose engine starts a process. Never rejects. */
+  liveReady?(id: string): Promise<void>;
   /** Model loads so far, by model. */
   readonly loads: Readonly<Record<string, number>>;
   /**
@@ -341,6 +360,8 @@ export type ModelSpec = (
   fusion?: FusionSpec;
   translate?: TranslateSpec;
   cloud?: CloudEngineSpec;
+  /** The live Worker's experimental GPU engine (`asr.live.gpu`); absent: it does not exist. */
+  liveGpu?: LiveGpuSpec;
 };
 
 /**

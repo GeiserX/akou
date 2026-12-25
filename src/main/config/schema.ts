@@ -556,6 +556,11 @@ export const SETTINGS = {
     default: "auto",
     doc: "The model that writes the live transcript of a call: `auto`, or a model's id (`nemotron-3.5-560`, `nemotron-3.5-1120`, `nemotron-en-560`, `parakeet-tdt-0.6b-v3-fp32`, or another chunk size of a streaming Nemotron: `nemotron-en-80`, `nemotron-en-160`, `nemotron-en-1120`, `nemotron-3.5-80`, `nemotron-3.5-160`, `nemotron-3.5-320`), as the Record row's Live panel saves it. `nemotron`: streaming Nemotron (`asr.live.engine` picks which), a word shown is never taken back. `parakeet`: Parakeet re-decodes each stretch between pauses, and words on screen can change. `auto` picks `nemotron` when its model is downloaded, else `parakeet`. A model that is not downloaded never runs. `upgrade`, the old value, is read as `nemotron` with `asr.review.model` `qwen`, and saved that way. `akou start --live` sets it for one call. A change applies from the next call; a running call keeps its model.",
   },
+  "asr.live.gpu": {
+    type: "boolean",
+    default: false,
+    doc: "Experimental, Macs with Apple silicon only: runs the multilingual streaming Nemotron on the GPU for live words and dictation, through NVIDIA's NeMo-Speech.cpp in a process of its own. It changes nothing on another machine, in server mode, for the English Nemotron or for Parakeet. It needs two more downloads, `akou models pull nemo-speech-v0.4.0-darwin-arm64-metal` and `akou models pull nemotron-3.5-gguf`, about 750 MB, and the processor's model stays needed: when the GPU's program does not start, stops or falls more than 2 seconds behind, that model takes over and writes the words since the last finished line again. It is loaded only then, so live words stop for that long, 6 to 17 seconds on a busy Mac, and then catch up: no audio is lost. Off, nothing of it is downloaded, started or loaded. Takes effect at the next start.",
+  },
   "asr.review.model": {
     type: "string",
     values: REVIEW_MODELS,

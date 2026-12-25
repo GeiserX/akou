@@ -133,14 +133,15 @@ export interface ChipAnswer {
  * The preview the main side may send for a partial (DC-O2 under DC-D2's rule): its words when
  * `dictation.pillPreview` is on, otherwise null, and then nothing is sent. The main side passes
  * every partial through this, as `indicatorStatus` cuts the indicator's status, so with the preview
- * off no message to the pill carries dictated text.
+ * off no message to the pill carries dictated text. An empty partial takes the shown words away.
  */
 export function pillPreview(
   partial: unknown,
   rule: { pillPreview: unknown },
 ): { text: string } | null {
   if (rule.pillPreview !== true) return null;
-  return typeof partial === "string" && partial.trim() !== "" ? { text: partial } : null;
+  if (typeof partial !== "string") return null;
+  return partial === "" || partial.trim() !== "" ? { text: partial } : null;
 }
 
 export interface PillRpc {

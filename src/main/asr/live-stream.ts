@@ -38,6 +38,21 @@ const KEEP_SECONDS = 2;
  */
 const SPACELESS_WORD =
   /^(?!\p{M})[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const BEFORE_SPACELESS = new RegExp(`(?<=\\S)(?=${SPACELESS_WORD.source.slice(1)})`, "u");
+
+/**
+ * A text cut before each letter that `SPACELESS_WORD` says starts a word. An engine can give several
+ * of them as one token. Text of any other script comes back as one piece.
+ */
+export function spacelessPieces(text: string): string[] {
+  return text.split(BEFORE_SPACELESS);
+}
+
+/** Whether a token starts a word. */
+export function startsWord(text: string): boolean {
+  return /^\s/.test(text) || SPACELESS_WORD.test(text);
+}
+
 /** Past the window by this much, a line breaks before any token, word start or not. */
 const WINDOW_GRACE_SECONDS = 1;
 
@@ -77,6 +92,9 @@ export interface StreamLine {
    */
   stopped: boolean;
 }
+
+/** A mark that ends or joins what was said before it. */
+const LATE_MARK = /^[.,;:!?…。、，？！]+$/;
 
 /** Tokens joined into text: one space between words, none at the ends. */
 export function tokenText(tokens: readonly LiveToken[]): string {
@@ -136,15 +154,18 @@ export class StreamChannel {
    */
   push(part: number, filePos: number, samples: Float32Array): StreamLine[] {
     if (this.closed || samples.length === 0) return [];
+    const out = this.recover();
     const last = this.runs.at(-1);
     if (last && last.part === part && last.to === filePos) last.to += samples.length;
     else this.runs.push({ part, from: filePos, to: filePos + samples.length, at: this.pos });
     this.pos += samples.length;
     const tokens = this.stream.push(this.gain.apply(samples));
     if (tokens.length > 0) this.heard = this.pos;
-    const out = this.take(tokens);
+    out.push(...this.take(tokens));
     const quiet = Math.round((this.o.pause + this.o.tierMs / 1000) * ASR_RATE);
-    if (this.line && this.pos - this.heard >= quiet) out.push(...this.end(this.now(), true));
+    // Audio the engine has not decoded yet is not quiet: it may still hold a word.
+    if (this.line && this.pos - Math.round(this.waiting() * ASR_RATE) - this.heard >= quiet)
+      out.push(...this.end(this.now(), true));
     this.runs = this.runs.filter((r, i, all) => i === all.length - 1 || this.keeps(r));
     return out;
   }
@@ -152,9 +173,26 @@ export class StreamChannel {
   /** Decodes everything pushed so far and closes the open line (a part end, a gap, the call's end). */
   flush(): StreamLine[] {
     if (this.closed) return [];
-    const out = this.take(this.stream.flush());
-    out.push(...this.end(this.now(), true));
+    const out = this.recover();
+    out.push(...this.take(this.stream.flush()), ...this.end(this.now(), true));
     return out;
+  }
+
+  /** To await before a `flush`: null when the engine has already answered everything pushed. */
+  drain(): Promise<void> | null {
+    return this.closed ? null : (this.stream.drain?.() ?? null);
+  }
+
+  /**
+   * When the engine was lost, the open line starts again from the words another engine gives for the
+   * audio since the last closed line. A closed line stays as it was written.
+   */
+  private recover(): StreamLine[] {
+    const again = this.stream.recover?.(this.line ? this.lastEnd : this.keepAt());
+    if (!again) return [];
+    this.line = null;
+    this.heard = this.pos;
+    return this.take(again);
   }
 
   /** The open line as it stands, for the provisional view; null when none is open. */
@@ -169,14 +207,24 @@ export class StreamChannel {
   keepFrom(part: number): number | null {
     const r = this.runs.at(-1);
     if (!r || r.part !== part) return null;
-    const back = this.o.tierMs / 1000 + this.o.pause + KEEP_SECONDS;
-    const at = this.line ? this.startOf(this.line) : Math.max(this.lastEnd, this.now() - back);
+    const at = this.line ? this.startOf(this.line) : this.keepAt();
     return r.from + Math.max(0, Math.round(at * ASR_RATE) - r.at);
   }
 
   close(): void {
     this.closed = true;
     this.stream.close();
+  }
+
+  /** Where the next line can start at the earliest, with none open. */
+  private keepAt(): number {
+    const back = this.o.tierMs / 1000 + this.o.pause + KEEP_SECONDS;
+    return Math.max(this.lastEnd, this.now() - back - this.waiting());
+  }
+
+  /** Seconds of audio the engine has not decoded yet: none for one that answers at once. */
+  private waiting(): number {
+    return (this.stream.behind?.() ?? 0) / ASR_RATE;
   }
 
   private now(): number {
@@ -198,7 +246,7 @@ export class StreamChannel {
     const out: StreamLine[] = [];
     for (const tok of tokens) {
       const l = this.line;
-      const word = !l || tok.text.startsWith(" ") || SPACELESS_WORD.test(tok.text);
+      const word = !l || startsWord(tok.text);
       const overdue = l !== null && tok.t - l.first >= this.o.window + WINDOW_GRACE_SECONDS;
       if (
         l &&
@@ -209,6 +257,8 @@ export class StreamChannel {
       }
       if (!this.line) {
         if (tok.text.trim() === "") continue;
+        // The GPU engine can send a line's full stop with the next words, after the line closed.
+        if (this.stream.recover && LATE_MARK.test(tok.text)) continue;
         this.line = { tokens: [], first: tok.t, last: tok.t };
       }
       const open = this.line as OpenLine;
