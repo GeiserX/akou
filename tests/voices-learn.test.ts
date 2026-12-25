@@ -67,6 +67,8 @@ class Rig {
   private readonly thresholds: VoiceThresholds;
   enabled = true;
   closed = false;
+  /** The calls opened since the start. */
+  loaded: string[] = [CALL];
   /** The Host's wall clock; null is the real one. */
   clock: number | null = null;
 
@@ -95,7 +97,7 @@ class Rig {
           : undefined,
       log: () => {},
       now: () => this.clock ?? Date.now(),
-      loaded: () => [CALL],
+      loaded: () => this.loaded,
     });
   }
 
@@ -800,6 +802,19 @@ describe("[VO-12] forgets and renames as tombstones", () => {
     expect(await r.names()).toEqual({});
     // The control: a name nobody gave is neither in the file nor on a speaker.
     expect(await r.host.forget({ name: "Zed" })).toEqual({ gone: false, held: false });
+  });
+
+  test("a forget by call looks in that call, opened since the start or not", async () => {
+    const r = rig();
+    r.loaded = [];
+    r.speakers("c2");
+    r.add({ type: "speaker.name", spk: "c2", name: "Ben", by: "user" });
+    await r.settle();
+    expect(await r.host.forget({ call: CALL })).toEqual({ gone: false, held: true });
+    expect(await r.host.forget({ name: "Ben", call: CALL })).toEqual({ gone: false, held: true });
+    // The controls: another name, and a call akou does not have.
+    expect(await r.host.forget({ name: "Zed", call: CALL })).toEqual({ gone: false, held: false });
+    expect(await r.host.forget({ call: "01OTHER" })).toEqual({ gone: false, held: false });
   });
 
   test("a tombstone that cannot be saved: forget and rename fail and change nothing", async () => {

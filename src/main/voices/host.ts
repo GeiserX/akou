@@ -237,9 +237,9 @@ export class VoiceHost {
    * Forgets voices, after every step queued before it, and leaves a tombstone stamped when it is
    * asked for: a name given before it that it covers never teaches again, and one given after it,
    * even while this waits in the queue, is newer [VO-12]. The tombstone is kept even when the file
-   * held nothing, since a call may still hold the name under MIN_LEARN_SEC, or not loaded. `gone`:
-   * the file held something in that scope (`all` always); `held`: a loaded call has a teaching
-   * name in that scope. Throws `TombstonesError`, with nothing changed, when the tombstone cannot
+   * held nothing, since a call may still hold the name under MIN_LEARN_SEC. `gone`: the file held
+   * something in that scope (`all` always); `held`: a call has a teaching name in that scope
+   * (`held()`). Throws `TombstonesError`, with nothing changed, when the tombstone cannot
    * be saved.
    */
   forget(scope: ForgetScope): Promise<{ gone: boolean; held: boolean }> {
@@ -302,10 +302,9 @@ export class VoiceHost {
     });
   }
 
-  /** Whether a call opened since the start has a teaching name in the scope: `name`, of call `call`, or both. */
+  /** Whether a call has a teaching name in the scope: call `call`, else any opened since the start. */
   private async held(name: string | undefined, call: string | undefined): Promise<boolean> {
-    for (const id of [...(this.o.loaded?.() ?? [])]) {
-      if (call !== undefined && id !== call) continue;
+    for (const id of call !== undefined ? [call] : [...(this.o.loaded?.() ?? [])]) {
       const c = await this.o.call(id);
       if (!c) continue;
       for (const r of c.view.roster()) {
