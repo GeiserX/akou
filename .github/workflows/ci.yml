@@ -169,7 +169,8 @@ jobs:
             tests: ./tests/ui/transcript-audio.test.ts
     name: ui (${{ matrix.leg || matrix.browser }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 20 }}
+    # The tests take minutes; a slow Ubuntu mirror takes up to 20 for the browser's libraries.
+    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 35 }}
     env:
       AKOU_UI_BROWSER: ${{ matrix.browser }}
       TEST_REPEAT: ${{ inputs.repeat || 1 }}
