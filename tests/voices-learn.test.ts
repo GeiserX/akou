@@ -69,6 +69,8 @@ class Rig {
   closed = false;
   /** Held: the Host's next look for the call waits for it, as a read from disk does. */
   lookup: Promise<void> | null = null;
+  /** The Host has begun to look for the call. */
+  looking = false;
   /** The calls opened since the start. */
   loaded: string[] = [CALL];
   /** The Host's wall clock; null is the real one. */
@@ -94,6 +96,7 @@ class Rig {
       enabled: () => this.enabled,
       thresholds: () => this.thresholds,
       call: async (id) => {
+        this.looking = true;
         await this.lookup;
         return id === CALL
           ? { view: this.view, append: (d) => (this.closed ? null : this.add(d)) }
@@ -358,8 +361,9 @@ describe("voices.enabled switched off while the Host works on an event", () => {
     r.lookup = new Promise((ok) => {
       release = ok;
     });
+    r.looking = false;
     add();
-    await Bun.sleep(20);
+    expect(await until(() => r.looking)).toBe(true);
     r.enabled = !off;
     release();
     await r.settle();
