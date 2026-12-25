@@ -179,6 +179,29 @@ describe("[CI-32] the push to the AUR", () => {
     expect(r.said).not.toContain(KEY.AUR_SSH_PRIVATE_KEY);
   });
 
+  test("an epoch or a version it cannot order on the AUR stops the push", () => {
+    expect(bump(args("1.9.0")).code).toBe(0);
+    const seed = join(t.dir, "seed");
+    git("clone", "--quiet", repo, seed);
+    const good = readFileSync(join(seed, ".SRCINFO"), "utf8");
+    for (const [from, to] of [
+      ["\tpkgrel = 1\n", "\tpkgrel = 1\n\tepoch = 1\n"],
+      ["pkgver = 1.9.0", "pkgver = 1.9.0_rc.1"],
+      ["\tpkgver = 1.9.0\n", ""],
+    ] as const) {
+      expect(good).toContain(from);
+      writeFileSync(join(seed, ".SRCINFO"), good.replace(from, to));
+      const who = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"];
+      git("-C", seed, ...who, "commit", "--quiet", "-am", "by hand");
+      git("-C", seed, "push", "--quiet", "origin", "HEAD:master");
+      const before = head();
+      const r = bump(args("1.10.0"));
+      expect(r.code).toBe(1);
+      expect(r.said).toContain("::error::bump-aur: cannot compare with the AUR's epoch");
+      expect(head()).toBe(before);
+    }
+  }, 30_000);
+
   test("--out writes the files with no secret and no network", () => {
     const out = join(t.dir, "out");
     mkdirSync(out);
