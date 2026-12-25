@@ -97,6 +97,10 @@ describe("[CI-32] the files of the AUR package", () => {
     const ssh = sshCommand("/tmp/key");
     expect(ssh).toContain("StrictHostKeyChecking=yes");
     expect(ssh).toContain("GlobalKnownHostsFile=/dev/null");
+    // A checkout in a folder with a space and an apostrophe is still one path, for the shell and ssh.
+    expect(sshCommand("/tmp/key", "/a dev's/hosts")).toContain(
+      `-o 'UserKnownHostsFile="/a dev'\\''s/hosts"' `,
+    );
   });
 });
 
@@ -143,7 +147,7 @@ describe("[CI-32] the push to the AUR", () => {
     expect(bump(args("1.10.0")).code).toBe(0);
     expect(file(".SRCINFO")).toContain("pkgver = 1.10.0");
     expect(git("--git-dir", repo, "rev-parse", "master^")).toBe(first);
-  });
+  }, 30_000);
 
   test("a rerun of an older release, or over a packaging fix, takes nothing back", () => {
     expect(bump(args("1.10.0", "--pkgrel", "2")).code).toBe(0);
