@@ -113,6 +113,26 @@ function rig(o: {
   };
 }
 
+test("the internal switch to engine processes leaves the lane's Workers alone", () => {
+  const before = process.env.AKOU_ENGINE_HOST;
+  process.env.AKOU_ENGINE_HOST = "child";
+  try {
+    const { svc } = rig({ slots: 1 });
+    const inside = svc as unknown as {
+      laneSlots: object[];
+      workerFor(slot: object, spec: object, recognizer: string): { host: string };
+    };
+    const slot = () => ({ worker: null, spec: "", model: null, job: null, idleSince: null });
+    const lane = slot();
+    inside.laneSlots.push(lane);
+    expect(inside.workerFor(lane, {}, "fast").host).toBe("worker");
+    expect(inside.workerFor(slot(), {}, "fast").host).toBe("child");
+  } finally {
+    if (before === undefined) delete process.env.AKOU_ENGINE_HOST;
+    else process.env.AKOU_ENGINE_HOST = before;
+  }
+});
+
 let uploads = 0;
 
 function put(
