@@ -32,8 +32,8 @@ const AUR_FILES = join(import.meta.dir, "aur");
 export const KNOWN_HOSTS = join(AUR_FILES, "known_hosts");
 
 /**
- * The packages that own the libraries the app's programs link. Each is named even where another
- * one brings it in, because Arch asks for every direct dependency.
+ * The packages that own the libraries the app's programs link, and the icon theme its icons go in.
+ * Each is named even where another one brings it in, because Arch asks for every direct dependency.
  */
 export const ARCH_DEPENDS = [
   "cairo",
@@ -41,6 +41,7 @@ export const ARCH_DEPENDS = [
   "glib2",
   "glibc",
   "gtk3",
+  "hicolor-icon-theme",
   "libayatana-appindicator",
   "libgcc",
   "libsoup3",
