@@ -261,6 +261,10 @@ export class CallManager {
       },
       onPacket: this.o.onPacket,
       beforeEnd: this.o.beforeEnd,
+      // Work that ends lets go of the calls past `IDLE_KEPT`, not only the next open.
+      onIdle: (c: CallController) => {
+        if (this.controller(c.id) === c) this.keep(c);
+      },
     };
   }
 
