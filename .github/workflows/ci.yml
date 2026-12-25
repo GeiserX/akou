@@ -84,7 +84,8 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.code == 'true' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 30 }}
+    # The suite takes about 25 minutes on ubuntu-latest, and one slow package mirror adds five.
+    timeout-minutes: ${{ inputs.repeat > 1 && 180 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
