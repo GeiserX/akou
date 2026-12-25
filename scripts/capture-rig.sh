@@ -29,6 +29,7 @@ wait_for() {
     sleep 0.1
   done
   echo "capture-rig: timed out waiting for: $1" >&2
+  tail -n 40 "$logs"/{pipewire,wireplumber,pipewire-pulse,pulseaudio}.log >&2 2>/dev/null || true
   return 1
 }
 
@@ -42,6 +43,9 @@ case "$mode" in
     pipewire >"$logs/pipewire.log" 2>&1 &
     wait_for "pw-cli info 0"
     wireplumber >"$logs/wireplumber.log" 2>&1 &
+    # pipewire-pulse ends when this folder appears between its look for it and its own mkdir, and
+    # the first `pactl info` below makes the folder too. So it is there before either starts.
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR/pulse"
     pipewire-pulse >"$logs/pipewire-pulse.log" 2>&1 &
     wait_for "pactl info"
     node() {
