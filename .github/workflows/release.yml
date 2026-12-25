@@ -81,9 +81,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the dry run of the push before it, which would otherwise hold
+# a macOS runner for a commit nobody will merge. A tag or a dispatch is never cancelled.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BUN_VERSION: 1.4.2
