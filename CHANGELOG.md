@@ -2,6 +2,11 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Linux
+- **akou on the AUR for Arch Linux.** Install `akou-bin` on x64 with your AUR helper. It has the same files as the `.deb`, and every full release updates it. Each version is built and used in an Arch container before it goes to the AUR, not on a real Arch desktop ([getting started](docs/getting-started.md#linux)).
+
 ## 1.9.0 — a Linux app, and less memory during a call
 
 akou now has a Linux app. Download the `.deb` on Ubuntu 24.04 or newer and Debian 13, or the `.rpm` on Fedora, and open it. You get the window, both sides of the call, the live transcript and the final transcript. Dictation stays macOS only. The Linux app has been tested in containers of those systems, not yet on a real desktop.

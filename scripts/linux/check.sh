@@ -157,6 +157,22 @@ install -d -o tester "$out"
 if [ "$name" = akou-bin ]; then
   echo "== namcap, on the PKGBUILD and on the package"
   namcap "$aur/PKGBUILD" "$built" | tee "$out/namcap.txt"
+  # Errors, and dependencies only another package brings. The rest of its warnings are about how
+  # Bun, ElectroBun and sherpa-onnx were compiled. So is the one error let through: a folder of
+  # sherpa-onnx's own build machine is still on the library path of its published module.
+  namcap_problems() {
+    grep -E ' E: |implicitly satisfied' "$1" |
+      grep -vF "Insecure RPATH '/shared/build/install/lib' in file ('usr/lib/akou/Resources/app/bun/node_modules/sherpa-onnx-linux-x64/sherpa-onnx.node')"
+  }
+  if namcap_problems "$out/namcap.txt"; then echo "namcap found the problems above"; exit 1; fi
+  # The control: the same package without one dependency.
+  sed "/'webkit2gtk-4.1'/d" "$aur/PKGBUILD" >"$aur/PKGBUILD.control"
+  mkdir -m 777 /tmp/control
+  as_builder 'PKGDEST=/tmp/control PKGEXT=.pkg.tar makepkg --repackage --nodeps -p PKGBUILD.control' >/tmp/makepkg.log 2>&1 || { tail -40 /tmp/makepkg.log; exit 1; }
+  namcap /tmp/control/*.pkg.tar >/tmp/control/namcap.txt
+  namcap_problems /tmp/control/namcap.txt | grep webkit2gtk-4.1 || { echo "namcap did not miss webkit2gtk-4.1: it cannot fail"; exit 1; }
+  rm -r /tmp/control
+  echo "ok: namcap finds every dependency named, and misses one that is taken out"
 fi
 
 echo "== 2. control: a library the app links is hidden"

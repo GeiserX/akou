@@ -106,7 +106,7 @@ Exit criteria:
 
 In: the capture helper for Linux (PipeWire default source and sink monitor, PulseAudio fallback, logind inhibitor), the app as a `.deb` and an `.rpm`, the CLI-only tarball (`bun build --compile` on Bun 1.4.2 or newer, with an ad-hoc `codesign` and `codesign --verify --strict` step), the systemd user unit, the `local-link` share transport with the visible pill and audit events, Wayland hotkey through the portal where available.
 
-Status on main: the Linux capture helper (over the PulseAudio protocol, which PipeWire and PulseAudio both serve), the CLI-only binary in the release, the `local-link` share link with its pill, and the app as a `.deb` and an `.rpm`, for x64 and arm64, are built. The packages replace the planned AppImage ([DESIGN](DESIGN.md) section 9). They have run only in containers, never on a real desktop. The systemd user unit and the Wayland hotkey through the portal are not built. On Wayland, a desktop shortcut that runs the `akou` command does the hotkey's work.
+Status on main: the Linux capture helper (over the PulseAudio protocol, which PipeWire and PulseAudio both serve), the CLI-only binary in the release, the `local-link` share link with its pill, and the app as a `.deb` and an `.rpm`, for x64 and arm64, are built. The packages replace the planned AppImage ([DESIGN](DESIGN.md) section 9). `akou-bin` on the AUR repacks the x64 `.deb` for Arch Linux. They have run only in containers, never on a real desktop. The systemd user unit and the Wayland hotkey through the portal are not built. On Wayland, a desktop shortcut that runs the `akou` command does the hotkey's work.
 
 Exit criteria:
 
