@@ -70,7 +70,7 @@ build_aur() {
   # up to date first, the keyring before the rest, or an older image refuses newer signatures.
   for try in 1 2 3; do
     if pacman -Sy --noconfirm --needed archlinux-keyring && pacman -Su --noconfirm &&
-      pacman -S --noconfirm --needed fakeroot; then break; fi
+      pacman -S --noconfirm --needed fakeroot diffutils; then break; fi
     [ "$try" -lt 3 ] || return 1
     sleep $((try * 15))
   done >/tmp/pacman.log 2>&1 || { tail -40 /tmp/pacman.log; return 1; }
