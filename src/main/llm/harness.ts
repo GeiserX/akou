@@ -473,8 +473,10 @@ const KILL_GRACE_MS = 2000;
 const PIPE_GRACE_MS = 1000;
 /** How long a harness that taskkill has just ended may take to be seen as ended. */
 const EXIT_SEEN_MS = 250;
-/** The last taskkill sent for a harness, until it has ended. */
-const taskkills = new WeakMap<Started["proc"], Promise<unknown>>();
+/** How long the second taskkill waits for the first, sent `KILL_GRACE_MS` before it, to end. */
+const TASKKILL_MS = 3000;
+/** The last taskkill sent for a harness. */
+const taskkills = new WeakMap<Started["proc"], Started["proc"]>();
 
 /**
  * Signals the harness's process group (POSIX) or its whole tree (Windows). Resolves once the signal
@@ -485,19 +487,21 @@ async function killTree(proc: Started["proc"], signal: NodeJS.Signals): Promise<
     if (process.platform === "win32") {
       // taskkill knows the harness by its id only, and Windows soon gives the id of an ended process
       // to another program. taskkill finds nothing below an ended harness either. So a second one
-      // waits for the first, which may be about to end the harness.
+      // waits for the first, which may be about to end the harness. One that hangs is ended itself.
       const last = taskkills.get(proc);
       if (last) {
-        await last;
+        // clock: a bound on a real process that may never end.
+        await Promise.race([last.exited, Bun.sleep(TASKKILL_MS)]);
+        last.kill("SIGKILL");
         // clock: a bound on seeing the end of a real process.
         await Promise.race([proc.exited, Bun.sleep(EXIT_SEEN_MS)]);
       }
       if (!running(proc)) return;
       const kill = Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
         stdio: ["ignore", "ignore", "ignore"],
-      }).exited;
+      });
       taskkills.set(proc, kill);
-      await kill;
+      await kill.exited;
     } else {
       process.kill(-proc.pid, signal);
     }
