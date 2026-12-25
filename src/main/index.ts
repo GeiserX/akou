@@ -1980,7 +1980,7 @@ export class AkouApp implements ApiApp {
   handoff(id: string, stage: HookStage): Promise<void> {
     return this.serial(id, async () => {
       if (this.quitting) return;
-      const c = this.manager.controller(id);
+      const c = await this.manager.open(id);
       // `enhanced` on a live call ("enhance so far") waits for the call's end, which exports it.
       if (!c || !this.ended(c)) return;
       let exportMd: string | null = null;
@@ -2752,9 +2752,9 @@ export class AkouApp implements ApiApp {
     return this.voices;
   }
 
-  /** A loaded call as the voices Host reads and writes it: each write is made at once. */
-  private voiceCall(id: string): VoiceCall | undefined {
-    const c = this.manager.controller(id);
+  /** A call as the voices Host reads and writes it: each write is made at once. */
+  private async voiceCall(id: string): Promise<VoiceCall | undefined> {
+    const c = await this.manager.open(id).catch(() => null);
     if (!c) return undefined;
     return {
       view: c.view,

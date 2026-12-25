@@ -58,8 +58,8 @@ export interface VoiceHostOptions {
   /** `voices.enabled`, read at each event. */
   enabled: () => boolean;
   thresholds: (model: string) => VoiceThresholds;
-  /** The call, while it is loaded. */
-  call: (id: string) => VoiceCall | undefined;
+  /** The call, read from its log again if it left memory; undefined when akou no longer has it. */
+  call: (id: string) => Promise<VoiceCall | undefined> | VoiceCall | undefined;
   log: (level: "info" | "warn", msg: string) => void;
   /** The embedder the centroids come from; `LIVE_EMBEDDER` unless a test passes another. */
   model?: string;
@@ -74,7 +74,7 @@ export interface VoiceHostOptions {
    * known now: a tombstone older than it leaves. Absent: none ever leaves.
    */
   oldestCall?: () => Promise<number | null>;
-  /** The ids of the calls loaded now; a forget by name looks for the name in them. */
+  /** The ids of the calls opened since the start; a forget by name looks for the name in them. */
   loaded?: () => Iterable<string>;
 }
 
@@ -268,7 +268,7 @@ export class VoiceHost {
         await this.tombstones.remove(t).catch(() => {});
         throw err;
       }
-      const held = "all" in scope || this.held(name, call);
+      const held = "all" in scope || (await this.held(name, call));
       await this.pruneNow();
       return { gone, held };
     });
@@ -302,11 +302,11 @@ export class VoiceHost {
     });
   }
 
-  /** Whether a loaded call has a teaching name in the scope: `name`, of call `call`, or both. */
-  private held(name: string | undefined, call: string | undefined): boolean {
-    const ids = call !== undefined ? [call] : [...(this.o.loaded?.() ?? [])];
-    for (const id of ids) {
-      const c = this.o.call(id);
+  /** Whether a call opened since the start has a teaching name in the scope: `name`, of call `call`, or both. */
+  private async held(name: string | undefined, call: string | undefined): Promise<boolean> {
+    for (const id of [...(this.o.loaded?.() ?? [])]) {
+      if (call !== undefined && id !== call) continue;
+      const c = await this.o.call(id);
       if (!c) continue;
       for (const r of c.view.roster()) {
         if (r.mergedInto || !r.name || r.byVoice || !r.namedBy || !TEACHERS.has(r.namedBy))
@@ -360,12 +360,12 @@ export class VoiceHost {
       await this.o.store.removeExemplar(call, e.from);
       // The group's root takes the name now shown for the group, which may be the merged label's.
       if (!this.o.enabled()) return;
-      const c = this.o.call(call);
+      const c = await this.o.call(call);
       if (c) await this.relearn(c, call, c.view.resolveSpeaker(e.into), e.t, false);
       return;
     }
     if (!this.o.enabled()) return;
-    const c0 = this.o.call(call);
+    const c0 = await this.o.call(call);
     if (!c0) return;
     // Both labels stand alone again: each teaches its own name, and one that teaches nothing now
     // loses the voiceprint it kept while it was the group's root.
@@ -395,8 +395,8 @@ export class VoiceHost {
     const people = all
       .map((p) => ({ name: p.name, exemplars: p.exemplars.filter((x) => x.call !== call) }))
       .filter((p) => p.exemplars.length > 0);
-    // From here to the writes nothing is awaited: each decision reads the fold as it is now.
-    const c = this.o.call(call);
+    // Past this line nothing is awaited up to the writes: each decision reads the fold as it is now.
+    const c = await this.o.call(call);
     if (!c || !this.o.enabled()) return;
     // A withdraw writes `refused`, then the label decides again without that person.
     for (let i = 0; i < 4; i++) {

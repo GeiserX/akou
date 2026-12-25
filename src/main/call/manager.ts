@@ -17,6 +17,10 @@
  *   `<folder>.json` beside it saying when; `init()` purges what has been there 30 days, and
  *   `emptyTrash()` purges all of it at once. A restore moves the folder back, untouched. A live or
  *   busy call never moves.
+ * - **A finished call leaves memory.** A busy call and the `IDLE_KEPT` idle ones used last are held;
+ *   any other only as long as something still uses it (a window or a stream that follows it, a
+ *   request). The next `open()` answers with that same controller while it lives, else reads the
+ *   log again, so a call never has two.
  */
 
 import {
@@ -140,6 +144,15 @@ export const TRASH_DIR = ".trash";
 /** How long a trashed call is kept before `init()` deletes it. */
 export const TRASH_DAYS = 30;
 
+/** How many idle calls stay in memory: the one that just ended, and the one read beside it. */
+export const IDLE_KEPT = 2;
+
+/** A call let go: its controller while something still uses it, and what its log does not say. */
+interface Released {
+  ref: WeakRef<CallController>;
+  chosen: Pick<CallController, "capture" | "muted" | "liveAsked" | "reviewAsked">;
+}
+
 /** What the trash keeps beside a trashed call's folder. */
 export interface Trashed {
   id: string;
@@ -152,7 +165,12 @@ export class CallManager {
   private readonly budgets: CallBudgets;
   /** See `close`. */
   private closing = false;
+  /** The calls held in memory, the one used last at the end (`keep`). */
   private readonly controllers = new Map<string, CallController>();
+  /** The other calls opened this run (`keep`). */
+  private readonly released = new Map<string, Released>();
+  /** A view keeps its controller: a query holds only the view, and must see what is written. */
+  private readonly owners = new WeakMap<CallView, CallController>();
   /** Calls moving out of the trash, between the folder's move and their index entry. */
   private readonly restoring = new Set<string>();
   /** Calls being read from disk for a restart, so two restarts of one call share one controller. */
@@ -245,7 +263,7 @@ export class CallManager {
   }
 
   private onEvent(id: string, workspace: string, e: LogEvent): void {
-    const c = this.controllers.get(id);
+    const c = this.controller(id);
     if (!c) return;
     const prev = this.index.get(id);
     const live = c.view.live || c.live;
@@ -405,16 +423,35 @@ export class CallManager {
   view(ref: CallRef): CallView | null {
     const r = this.resolve(ref);
     if (!r.ok) return null;
-    return this.controllers.get(r.id)?.view ?? null;
+    return this.controller(r.id)?.view ?? null;
   }
 
-  /** Every controller in memory: the live call and the calls opened this run. */
+  /** Every controller in memory: the calls held, and those let go that something still uses. */
   opened(): CallController[] {
-    return [...this.controllers.values()];
+    return this.loaded().flatMap((id) => this.controller(id) ?? []);
   }
 
+  /** A call's controller while it is in memory; `open` reads one that is not. */
   controller(id: string): CallController | undefined {
-    return this.controllers.get(id);
+    return this.controllers.get(id) ?? this.released.get(id)?.ref.deref();
+  }
+
+  /** Holds a call as the one used last, and lets go of the idle ones past `IDLE_KEPT`. */
+  private keep(c: CallController): CallController {
+    this.controllers.delete(c.id);
+    this.controllers.set(c.id, c);
+    this.released.delete(c.id);
+    this.owners.set(c.view, c);
+    const idle = [...this.controllers.values()].filter((x) => !x.busy() && x.status !== "stopping");
+    for (const x of idle.slice(0, -IDLE_KEPT)) {
+      const { capture, muted, liveAsked, reviewAsked } = x;
+      this.controllers.delete(x.id);
+      this.released.set(x.id, {
+        ref: new WeakRef(x),
+        chosen: { capture, muted, liveAsked, reviewAsked },
+      });
+    }
+    return c;
   }
 
   // -------------------------------------------------------------------------
@@ -498,7 +535,7 @@ export class CallManager {
               ...(asked.review === undefined ? {} : { model: asked.review }),
               ...(req.reviewEvery === undefined ? {} : { everySeconds: req.reviewEvery }),
             };
-      this.controllers.set(id, c);
+      this.keep(c);
       this.o.onOpen?.(c);
       // `call.created`, sent now that the call is known, in the same run as `begin` makes it
       // `starting`: the live recognizer starts loading on a microtask after it (#378).
@@ -631,7 +668,7 @@ export class CallManager {
     if (this.folderStage) await this.folderSettled();
     const r = this.resolve(ref);
     if (!r.ok) return r;
-    let c = this.controllers.get(r.id);
+    let c = this.controller(r.id);
     // An interrupt still flushing shows `interrupted`, which is not live, so a start can take over
     // while it flushes; wait for it here, before the look for another live call (LG-3). A start
     // that reached its folder stage meanwhile counts as live once that stage settles.
@@ -664,18 +701,20 @@ export class CallManager {
     }
     // Nothing awaits between this look and the new part, so no quit is accepted in between.
     if (this.closing) return QUITTING;
+    // It may have been let go meanwhile, and `live()` looks only at the calls held.
+    if (this.controller(c.id) === c) this.keep(c);
     return this.track(c.id, c.restart(opts));
   }
 
   /**
-   * The controller of a call, loading a finished call from disk if this run has not touched it, so
-   * a name, a note or a restart on an older call goes through that call's one writer. Concurrent
-   * opens of one call share one load. Null for an unknown id.
+   * The controller of a call, loading a finished call from disk if it is not in memory, so a name,
+   * a note or a restart on an older call goes through that call's one writer. Concurrent opens of
+   * one call share one load. Null for an unknown id.
    */
   async open(id: string): Promise<CallController | null> {
     await this.init();
-    const known = this.controllers.get(id);
-    if (known) return known;
+    const known = this.controller(id);
+    if (known) return this.keep(known);
     const s = this.index.get(id);
     if (!s) return null;
     let p = this.loading.get(id);
@@ -686,9 +725,10 @@ export class CallManager {
         excludeResponsible: this.o.capture?.excludeResponsible,
       };
       p = CallController.load(s.dir, this.deps(s.workspace), capture).then((loaded) => {
-        const existing = this.controllers.get(loaded.id);
-        if (existing) return existing;
-        this.controllers.set(loaded.id, loaded);
+        const existing = this.controller(loaded.id);
+        if (existing) return this.keep(existing);
+        Object.assign(loaded, this.released.get(loaded.id)?.chosen);
+        this.keep(loaded);
         this.o.onOpen?.(loaded);
         return loaded;
       });
@@ -722,7 +762,7 @@ export class CallManager {
     if (this.folderStage) await this.folderSettled();
     const s = this.index.get(id);
     if (!s) return fail(404, "not_found", `no call ${id}`);
-    const c = this.controllers.get(id);
+    const c = this.controller(id);
     if (c?.live || this.live()?.id === id) {
       return fail(409, "live_call", "the call is recording; stop it first", { call: id });
     }
@@ -749,6 +789,7 @@ export class CallManager {
       });
     }
     this.controllers.delete(id);
+    this.released.delete(id);
     if (to) this.index.set(id, { ...s, dir, workspace: to.workspace });
     else {
       this.index.delete(id);
@@ -784,9 +825,9 @@ export class CallManager {
     return oldest;
   }
 
-  /** The ids of the calls loaded now: live ones and those opened since the start. */
+  /** The ids of the live call and the calls opened since the start, in memory or let go. */
   loaded(): string[] {
-    return [...this.controllers.keys()];
+    return [...this.controllers.keys(), ...this.released.keys()];
   }
 
   /** The trashed calls, each with its folder in the trash. */
