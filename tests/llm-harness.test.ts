@@ -760,6 +760,8 @@ describe("starting the harness before the question (#383)", () => {
 // elsewhere than on Windows the harness is told it is on Windows, and the stand-in kills by the id.
 describe("a harness that has ended is never given to taskkill", () => {
   const LOOK_MS = 300;
+  /** The time from the first taskkill to the second (`KILL_GRACE_MS` in harness.ts). */
+  const KILL_GRACE_MS = 2000;
   const ASK = { system: "SYS", prompt: "P", maxTokens: 10 };
   const alive = (pid: number) => {
     try {
@@ -785,7 +787,7 @@ describe("a harness that has ended is never given to taskkill", () => {
    */
   async function onWindows(
     body: (dir: string, make: (env: Record<string, string>) => Rig) => Promise<void>,
-    lookMs = LOOK_MS,
+    first: "looks at once" | "looks after the second is due" | "never ends" = "looks at once",
   ): Promise<string[]> {
     const t = tempDir();
     const found = join(t.dir, "found");
@@ -794,8 +796,15 @@ describe("a harness that has ended is never given to taskkill", () => {
     writeFileSync(
       late,
       `import { appendFileSync } from "node:fs";
-const [found, pid] = process.argv.slice(2);
-await Bun.sleep(${lookMs});
+import { existsSync } from "node:fs";
+const [found, pid, due, how] = process.argv.slice(2);
+if (how === "never ends") {
+  // Longer than the test, and still an end when the test fails.
+  await Bun.sleep(60_000);
+  process.exit(1);
+}
+if (how === "looks after the second is due") while (!existsSync(due)) await Bun.sleep(20);
+await Bun.sleep(${LOOK_MS});
 let up = true;
 try { process.kill(Number(pid), 0); } catch { up = false; }
 // Said before the kill: another one may look right after it.
@@ -806,7 +815,25 @@ else if (up) process.kill(Number(pid), "SIGKILL");
     );
     const platform = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
     const real = Bun.spawn;
-    const kills: Promise<number>[] = [];
+    const kills: ReturnType<typeof Bun.spawn>[] = [];
+    // Written once the timer that sends the second taskkill has run.
+    const due = join(t.dir, "due");
+    const timeout = globalThis.setTimeout;
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+      fn: (...a: unknown[]) => void,
+      ms?: number,
+      ...a: unknown[]
+    ) =>
+      timeout(
+        ms === KILL_GRACE_MS
+          ? (...b: unknown[]) => {
+              fn(...b);
+              writeFileSync(due, "");
+            }
+          : fn,
+        ms,
+        ...a,
+      )) as typeof setTimeout);
     const spy = spyOn(Bun, "spawn").mockImplementation(((cmd: string[], o: object) => {
       if (cmd[0] !== "taskkill") {
         const harness = real(cmd, o);
@@ -814,8 +841,9 @@ else if (up) process.kill(Number(pid), "SIGKILL");
         return harness;
       }
       if (!alive(Number(cmd[2]))) appendFileSync(found, "ended\n");
-      const p = real([process.execPath, late, found, cmd[2] as string], o);
-      kills.push(p.exited);
+      const how = kills.length === 0 ? first : "looks at once";
+      const p = real([process.execPath, late, found, cmd[2] as string, due, how], o);
+      kills.push(p);
       return p;
     }) as typeof Bun.spawn);
     Object.defineProperty(process, "platform", { ...platform, value: "win32" });
@@ -830,13 +858,14 @@ else if (up) process.kill(Number(pid), "SIGKILL");
       });
       // Past the moment of the second kill.
       await Bun.sleep(2300);
-      await Promise.all(kills);
+      await Promise.all(kills.map((k) => k.exited));
       return readFileSync(found, "utf8").split("\n").slice(0, -1);
     } finally {
       for (const s of spares) await s.clear();
       started = () => {};
       Object.defineProperty(process, "platform", platform);
       spy.mockRestore();
+      timers.mockRestore();
       t.cleanup();
     }
   }
@@ -880,7 +909,27 @@ else if (up) process.kill(Number(pid), "SIGKILL");
       await provider.warm("SYS");
       expect(await until(() => existsSync(ready))).toBe(true);
       await spare.clear();
-    }, 2600);
+    }, "looks after the second is due");
+    expect(found).toEqual(["running"]);
+  }, 30_000);
+
+  test("a taskkill that never ends is ended itself, and a second one ends the harness", async () => {
+    const found = await onWindows(async (dir, make) => {
+      // Still at its start-up work, so the end of its stdin does not end it: only a kill does.
+      const up = join(dir, "up");
+      const { spare, provider } = make({ FAKE_PIDFILE: up, FAKE_START_MS: "60000" });
+      const harness = new Promise<ReturnType<typeof Bun.spawn>>((r) => {
+        started = r;
+      });
+      await provider.warm("SYS");
+      expect(await until(() => existsSync(up))).toBe(true);
+      const cleared = spare.clear().then(() => true);
+      try {
+        expect(await Promise.race([cleared, Bun.sleep(15_000).then(() => false)])).toBe(true);
+      } finally {
+        (await harness).kill("SIGKILL");
+      }
+    }, "never ends");
     expect(found).toEqual(["running"]);
   }, 30_000);
 
