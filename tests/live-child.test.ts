@@ -177,7 +177,8 @@ function rig(host: "worker" | "child", o: RigOptions = {}) {
   );
   const a = asr;
   cleanups.push(async () => {
-    await mgr.quit();
+    // clock: a call whose flush is never answered ends with the engine, and its test is red.
+    await Promise.race([mgr.quit(), Bun.sleep(10_000)]);
     await a.close();
   });
   const start = async () => {
@@ -518,7 +519,11 @@ describe("[LIVE-CHILD] an engine that dies in a call", () => {
     type Host = { flushes: Map<number, unknown> };
     await until("the flush", () => (r.asr as unknown as Host).flushes.size > 0);
     process.kill(e.pid, "SIGKILL");
-    await stopped;
+    let over = false;
+    void stopped.then(() => {
+      over = true;
+    });
+    await until("the call's end", () => over);
     expect(r.ran()).toHaveLength(2);
     expectWhole(r);
     const types = r.events.map((x) => x.type);
