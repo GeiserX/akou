@@ -160,7 +160,7 @@ export class CallController {
   private holds = 0;
   private lastPart: number;
   private readonly pending = new Set<Promise<unknown>>();
-  private readonly autoRestarts: number[] = [];
+  readonly autoRestarts: number[] = [];
   private restarting = false;
   private stopping: Promise<Outcome> | null = null;
   /** An interrupt still flushing before its `call.ended`; a restart waits for it. */
