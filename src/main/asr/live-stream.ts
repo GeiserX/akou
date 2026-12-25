@@ -263,6 +263,8 @@ export class StreamChannel {
 
   /** Where the next line can start at the earliest, with none open. */
   private keepAt(): number {
+    // The words a second engine has given so far are held back, and may all be new.
+    if (this.rejoin?.waiting) return this.lastEnd;
     const back = this.o.tierMs / 1000 + this.o.pause + KEEP_SECONDS;
     return Math.max(this.lastEnd, this.now() - back - this.waiting());
   }

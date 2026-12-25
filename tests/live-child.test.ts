@@ -866,6 +866,16 @@ describe("[LIVE-CHILD] an engine that goes on after another's lines", () => {
     expect([...push(), ...c.flush().map((l) => l.text)]).toEqual(["build today"]);
   });
 
+  test("lost again while its words are held back, with a long chunk and a short pause: from the same place", () => {
+    const stream: LiveStream = { push: () => [], flush: () => [], close: () => {} };
+    const c = new StreamChannel(stream, { pause: 0.3, window: 12, tierMs: 1120 });
+    c.resume(0, { from: 2 * RATE, closed: [{ text: " one", t: 1.5, conf: 1 }] });
+    for (let at = 0; at < 5.6 * RATE; at += RATE / 10) {
+      c.push(1, at, silence(0.1));
+      expect(c.unwritten()).toBe(2 * RATE);
+    }
+  });
+
   test("a word may be timed a chunk later than its line has it, when the CPU engine wrote that", () => {
     const closed = words(["move", 1], ["the", 2]);
     const again = words(["move", 1.8], ["the", 2.8], ["build", 3.2]);

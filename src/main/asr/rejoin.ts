@@ -155,9 +155,11 @@ export class Rejoin {
     if (!past) return [];
     this.over = true;
     const edge = this.start + EDGE_SECONDS;
-    const out = afterClosed(this.closed, this.got, edge, this.tierMs, this.anyEngine);
+    const got = this.got;
+    this.got = [];
+    const out = afterClosed(this.closed, got, edge, this.tierMs, this.anyEngine);
     const next = out[0]?.t ?? Number.POSITIVE_INFINITY;
-    const old = this.got.findLast((t) => t.t < next);
+    const old = got.findLast((t) => t.t < next);
     if (old) this.closedTo = Math.min(next, Math.max(this.from, old.t + 1 / ASR_RATE));
     return out;
   }
