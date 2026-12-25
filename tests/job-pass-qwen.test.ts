@@ -6,7 +6,7 @@
  * The server is the fake of `fixtures/fake-llama-server.ts`.
  */
 
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LlamaEngineSpec } from "../src/main/asr/engine.ts";
@@ -255,5 +255,59 @@ describe("a job on Qwen", () => {
     w.close();
     await Bun.sleep(300);
     for (const pid of pids) expect(gone(pid)).toBe(true);
+  });
+
+  // The system gives the id of an ended process to another program, Windows within seconds. The
+  // Worker keeps its llama-server for the next job, so the server can end with no job running.
+  test("a llama-server that ended between two jobs is never signalled, and the one running is", async () => {
+    const s = spec(["--fake-slow-ms", "1500"]);
+    const w = new JobWorker(
+      { kind: "module", path: FAKE_MODELS, model: "fake-parakeet", options: {}, final: s.spec },
+      undefined,
+      undefined,
+      "worker",
+    );
+    cleanups.push(() => w.close());
+    const input = () => ({
+      samples: concat(silence(0.3), speak(["deploy", "today"]), silence(0.5)),
+      diarize: false,
+      decode: null,
+      language: "en",
+      glossary: [],
+    });
+    const until = async (ok: () => boolean, ms = 10_000) => {
+      const end = performance.now() + ms;
+      while (!ok() && performance.now() < end) await Bun.sleep(20);
+    };
+    const kill = process.kill.bind(process);
+    const signalled: number[] = [];
+    const spy = spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (signal === 0) return kill(pid, signal);
+      signalled.push(pid);
+      // The ended one's id may be anybody's by now.
+      return pid === first ? true : kill(pid, signal);
+    });
+    let first = 0;
+    try {
+      await w.run(input());
+      first = w.children()[0] as number;
+      kill(first, "SIGKILL");
+      await until(() => gone(first));
+      // The Worker hears of it, and its host after it.
+      await until(() => w.children().length === 0, 2000);
+      const requests = s.requests().length;
+      const second = w.run(input()).catch((e) => e.message);
+      await until(() => s.requests().length > requests);
+      const running = w.children().filter((pid) => pid !== first);
+      expect(running).toHaveLength(1);
+      expect(gone(running[0] as number)).toBe(false);
+      w.cancel();
+      expect(await second).toBe("cancelled");
+      await until(() => gone(running[0] as number));
+      expect(gone(running[0] as number)).toBe(true);
+      expect(signalled).toEqual(running);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

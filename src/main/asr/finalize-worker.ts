@@ -72,6 +72,15 @@ import {
   type TranslateSpec,
   type WordHyp,
 } from "./engine.ts";
+import {
+  EngineChild,
+  type EngineHost,
+  engineHost,
+  isEngineChild,
+  letMessagesLeave,
+  serveEngineChild,
+  unpackDirs,
+} from "./engine-process.ts";
 import type { FinalStep } from "./final-text.ts";
 import { type BuiltFuser, fusionModelId } from "./fusion.ts";
 import { callDecodeList, modelNameFor, streamHotwords, type VocabSource } from "./live-worker.ts";
@@ -854,6 +863,7 @@ export async function runFinalPass(
             );
             alignMs += r.alignMs ?? 0;
             progress(piece.to);
+            await letMessagesLeave();
             const l = lineOf(p, ch, piece, r, clock, spans);
             if (l) lines.push(l);
           }
@@ -1214,6 +1224,7 @@ export async function runEngines(
         // The word-time aligner's share is not the engine's speed (SV-U6).
         run.decode_s += (performance.now() - t - (h.alignMs ?? 0)) / 1000;
         o.onUnit?.(u, turn, n);
+        await letMessagesLeave();
         // Fusion aligns words; a single engine's result keeps exactly what the engine gave.
         if (n > 1) h = withWords(h);
         const said = heard[u];
@@ -1395,9 +1406,10 @@ async function runInWorker(m: ToFinal, reply: (r: FromFinal) => void): Promise<v
   reply({ type: "done", result, loads });
 }
 
-declare const self: Worker;
-if (!Bun.isMainThread && workerData === FINALIZE_WORKER_NAME) {
-  const post = (m: FromFinal | FromJob) => self.postMessage(m);
+/** Serves a host's messages, in a Worker or in an engine process; `post` answers them. */
+function serve(
+  post: (m: FromFinal | FromJob) => void,
+): (m: ToFinal | ToJob | ToJobRelease) => void {
   const toLog =
     (level: "info" | "warn" | "error") =>
     (...args: unknown[]) =>
@@ -1407,11 +1419,27 @@ if (!Bun.isMainThread && workerData === FINALIZE_WORKER_NAME) {
   console.warn = toLog("warn");
   console.error = toLog("error");
   reportCrashes(post);
-  self.onmessage = (e: MessageEvent<ToFinal | ToJob | ToJobRelease>) => {
-    if (e.data.type === "release") return void releaseJobModels(post);
-    useNativeFlag(e.data.native);
-    void (e.data.type === "job" ? runJobInWorker(e.data, post) : runInWorker(e.data, post));
+  return (m) => {
+    if (m.type === "release") return void releaseJobModels(post);
+    useNativeFlag(m.native);
+    void (m.type === "job" ? runJobInWorker(m, post) : runInWorker(m, post));
   };
+}
+
+declare const self: Worker;
+if (!Bun.isMainThread && workerData === FINALIZE_WORKER_NAME) {
+  const handle = serve((m) => self.postMessage(m));
+  self.onmessage = (e: MessageEvent<ToFinal | ToJob | ToJobRelease>) => handle(e.data);
+} else if (isEngineChild(import.meta.main)) {
+  const post = serveEngineChild((m) => handle(m as ToFinal | ToJob | ToJobRelease));
+  const handle = serve(post);
+}
+
+/** A new Worker on this module, or a process of its own (`engine-process.ts`). */
+function startEngine(host: EngineHost): Worker | EngineChild {
+  const module = siblingModule(import.meta.url, "finalize-worker");
+  if (host === "child") return new EngineChild(module);
+  return new Worker(module, { workerData: FINALIZE_WORKER_NAME } as WorkerOptions);
 }
 
 /** What the host needs of a call: its folder, its writer, and a hold on it past the call's end. */
@@ -1458,6 +1486,8 @@ export interface FinalizeOptions {
   signal?: AbortSignal;
   /** Runs the pass on this thread. Tests only. */
   inThread?: boolean;
+  /** Where the pass runs; the internal switch by default. */
+  host?: EngineHost;
   /** The pass's deadline; defaults to `finalBudgetMs` of the call. */
   budgetMs?: number;
   clock?: Clock;
@@ -1551,7 +1581,7 @@ export async function finalizeCall(
         (llama ? FINAL_LLAMA_START_MS : 0);
     return await new Promise<Out>((resolve) => {
       let settled = false;
-      let w: Worker | null = null;
+      let w: Worker | EngineChild | null = null;
       const native = nativeFlag();
       const abort = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
       /** llama-server processes the Worker runs: a terminated Worker cannot stop them. */
@@ -1565,7 +1595,8 @@ export async function finalizeCall(
         clock.clearTimeout(timer);
         // A pass that answered freed its models first. Any other stops at its next piece, frees
         // them and only then goes (`retireWorker`), or the Worker would keep them for good.
-        if (w && answered) stopWorker(w, native);
+        if (w instanceof EngineChild) w.terminate();
+        else if (w && answered) stopWorker(w, native);
         else if (w) {
           Atomics.store(abort, 0, 1);
           const retired = retireWorker(w, native, {
@@ -1612,13 +1643,15 @@ export async function finalizeCall(
         void runInWorker(msg, onReply);
         return;
       }
-      w = new Worker(siblingModule(import.meta.url, "finalize-worker"), {
-        workerData: FINALIZE_WORKER_NAME,
-      } as WorkerOptions);
+      w = startEngine(o.host ?? engineHost());
       w.onmessage = (e: MessageEvent<FromFinal>) => onReply(e.data);
       // Its thread is gone, and what it held with it (`reportCrashes` keeps that rare).
       w.onerror = (e) => failWith("worker", e.message, true);
-      w.postMessage({ ...msg, native, abort } satisfies ToFinal);
+      if (w instanceof EngineChild) {
+        // Stopped by a kill, so it takes no flags.
+        w.unpacks = unpackDirs(o.models);
+        w.postMessage(msg);
+      } else w.postMessage({ ...msg, native, abort } satisfies ToFinal);
     });
   } finally {
     release();
@@ -2512,9 +2545,12 @@ async function runJobInWorker(m: ToJob, reply: (r: FromJob) => void): Promise<vo
  * never runs the native finalizers, and each cancelled job left one more copy. A Worker that does
  * not answer in time (a decode stuck in a native call) is terminated as it is, and one inside a
  * model load only once the load returns (`native-guard.ts`, #408).
+ *
+ * With `host` `child` the same jobs run in a process of their own (`engine-process.ts`), which is
+ * killed instead: nothing has to be freed first, and nothing waited for.
  */
 export class JobWorker {
-  private w: Worker | null = null;
+  private w: Worker | EngineChild | null = null;
   /** The native-load flag of the newest Worker, kept past its cancel for `loading`. */
   private native: NativeFlag | null = null;
   /** The newest Worker's stop flag: set, its job stops at the next piece (`ToJob.abort`). */
@@ -2529,6 +2565,8 @@ export class JobWorker {
     private readonly onLog?: (level: JobLogLevel, msg: string) => void,
     /** How long `close` waits for an idle Worker to free its models before it terminates it. */
     private readonly releaseMs = 15_000,
+    /** Where the jobs run; the internal switch by default. */
+    private readonly host: EngineHost = engineHost(),
   ) {}
 
   /**
@@ -2541,9 +2579,7 @@ export class JobWorker {
     const onProgress = input.progress;
     if (this.busy) return Promise.reject(new Error("the job Worker is busy"));
     if (!this.w || !this.native) {
-      this.w = new Worker(siblingModule(import.meta.url, "finalize-worker"), {
-        workerData: FINALIZE_WORKER_NAME,
-      } as WorkerOptions);
+      this.w = startEngine(this.host);
       this.native = nativeFlag();
       this.abort = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
     }
@@ -2555,9 +2591,25 @@ export class JobWorker {
         this.busy = null;
         // Between jobs, a Worker that reports an uncaught error is retired all the same.
         w.onmessage = (e: MessageEvent<FromJob>) => {
-          if (e.data.type === CRASHED && this.w === w) this.retire(e.data.error);
+          const r = e.data;
+          if (this.w !== w) return;
+          if (r.type === CRASHED) this.retire(r.error);
+          // A program kept for the next job can end before it. Its id is forgotten then: the system
+          // gives it to another program, on Windows within seconds, and the retire would stop that.
+          if (r.type === "child") {
+            if (r.alive) this.kids.add(r.pid);
+            else this.kids.delete(r.pid);
+          }
         };
         w.onerror = null;
+        // An idle engine process can end too (the system short of memory): the next job starts one.
+        if (w instanceof EngineChild) {
+          w.onerror = () => {
+            if (this.w !== w) return;
+            this.w = null;
+            this.killChildren();
+          };
+        }
       };
       this.busy = {
         reject: (e) => {
@@ -2592,7 +2644,7 @@ export class JobWorker {
         this.w = null;
         this.killChildren();
         done();
-        stopWorker(w, native);
+        if (!(w instanceof EngineChild)) stopWorker(w, native);
         reject(new Error(e.message));
       };
       const msg: ToJob = {
@@ -2608,6 +2660,12 @@ export class JobWorker {
         native,
         abort,
       };
+      if (w instanceof EngineChild) {
+        // Stopped by a kill, so it takes no flags; the audio is copied over and emptied here.
+        w.unpacks = unpackDirs(msg.models);
+        w.postMessage({ ...msg, native: undefined, abort: undefined });
+        return;
+      }
       // Transferred, not cloned: a long job's audio is held once, by the Worker.
       w.postMessage(msg, [input.samples.buffer as ArrayBuffer]);
     });
@@ -2680,6 +2738,11 @@ export class JobWorker {
       }
       kids.clear();
     };
+    if (w instanceof EngineChild) {
+      w.terminate();
+      kill();
+      return;
+    }
     // A job's llama-server goes now, so a decode waiting on it fails at once instead of finishing.
     if (busy) kill();
     const later = busy && abort !== null;

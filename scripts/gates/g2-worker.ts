@@ -24,6 +24,9 @@
  *    asked for no permission. `childControl`, the positive control, is the same run with a silent
  *    clip and an engine nothing ends with the app (no watch, and outside the app's job object on
  *    Windows): both checks must fail it.
+ *    `childJobs` is akou's own file jobs in engine processes (`src/main/asr/engine-process.ts`), in
+ *    the same app: 50 of them cancelled at random moments must leave no engine and under 20 MB in the
+ *    app, the next job must be right, and a hard kill of the app must take a job in the middle of it.
  *    Needs a desktop session: on Linux, run the gate under `xvfb-run`.
  *
  * Prints one JSON object with every run and the verdict; exits 1 unless the gate passes. With
@@ -48,7 +51,7 @@ import { join, resolve } from "node:path";
 import { downloadModels, RECOGNIZER } from "../../src/main/asr/models.ts";
 import { downloadClip, readClip } from "../clip.ts";
 import { type UnpackedApp, unpackApp } from "../smoke-app.ts";
-import type { ChildPlan } from "./g2-child.ts";
+import type { Cancels, ChildPlan } from "./g2-child.ts";
 
 /**
  * About where a wait starts to be noticed. A blocked main thread waits as long as the decode,
@@ -68,7 +71,7 @@ const MAC = process.platform === "darwin";
 interface ChildRun {
   /** The app's process, and whether its code ran in a Worker of it, as akou's does. */
   app?: { pid: number; execPath: string; worker: boolean };
-  engine?: { pid: number; execPath: string; bun: string };
+  engine?: { pid: number; execPath: string; bun?: string };
   text?: string;
   loadMs?: number;
   decodeMs?: number;
@@ -82,7 +85,20 @@ interface ChildRun {
   dock?: { app: string | null; engine: string | null };
   /** macOS: the permission system's log lines during the run, and those that are prompts. */
   permissions?: { lines: number; prompts: string[]; error?: string };
+  /** Only of akou's own jobs. */
+  cancels?: Cancels;
   error?: string;
+}
+
+/** What is wrong with 50 cancelled jobs; empty when nothing is. */
+function cancelProblems(c: Cancels | undefined): string[] {
+  if (!c) return ["the cancelled jobs gave no answer"];
+  const problems: string[] = [];
+  if (c.cancelled !== 50) problems.push(`${c.cancelled} of 50 jobs ended as cancelled`);
+  if (c.left > 0) problems.push(`${c.left} engines outlived their cancel`);
+  if (!(c.grewMb < 20)) problems.push(`the app grew ${c.grewMb} MB over 50 cancels`);
+  if (!heard(c)) problems.push(`the job after the cancels did not hear the clip: ${c.text}`);
+  return problems;
 }
 
 /** What is wrong with a run of the engine in a child process; empty when it passes. */
@@ -95,7 +111,7 @@ function childProblems(r: ChildRun, bun: string): string[] {
     ["engine", r.engine.execPath],
   ] as const) {
     // `native`, since a Windows runner's temporary folder has a short name (`RUNNER~1`) too.
-    if (realpathSync.native(path) !== realpathSync.native(bun)) {
+    if (!existsSync(path) || realpathSync.native(path) !== realpathSync.native(bun)) {
       problems.push(`the ${who} ran on ${path}, not on the packaged app's Bun`);
     }
   }
@@ -139,6 +155,16 @@ function alive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** The program `pid` runs, asked of the system; empty when it cannot say. */
+function programOf(pid: number): string {
+  const [cmd, ...args] = MAC
+    ? ["ps", "-o", "comm=", "-p", String(pid)]
+    : process.platform === "win32"
+      ? ["powershell", "-NoProfile", "-Command", `(Get-Process -Id ${pid}).Path`]
+      : ["readlink", `/proc/${pid}/exe`];
+  return spawnSync(cmd as string, args, { encoding: "utf8" }).stdout?.trim() ?? "";
 }
 
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
@@ -236,7 +262,7 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       closeSync(fd);
     }
     const ended = () => !!(seen("text") ?? seen("error") ?? seen("exit"));
-    const answered = await until(ended, 300_000);
+    const answered = await until(ended, 420_000);
     const said = <T>(event: string) => {
       const e = seen(event);
       if (!e) return undefined;
@@ -246,7 +272,9 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
     out.app = said("host");
     out.engine = said("ready");
     Object.assign(out, said("text"), said("error"));
-    if (!answered) out.error = "the engine gave no answer in 300 s";
+    if (plan.jobs) out.cancels = said("cancels");
+    if (plan.jobs && out.engine) out.engine.execPath = programOf(out.engine.pid);
+    if (!answered) out.error = "the engine gave no answer in 420 s";
     else if (!seen("text")) out.error ??= `the engine ended: ${JSON.stringify(said("exit"))}`;
     if (!out.app || !out.engine) {
       const tail = existsSync(log) ? readFileSync(log, "utf8").trim().slice(-800) : "";
@@ -260,6 +288,8 @@ async function runChild(app: UnpackedApp, plan: ChildPlan, log: string): Promise
       out.dock = { app: launchServicesType(out.app.pid), engine: launchServicesType(pid) };
       out.permissions = permissionLog(started);
     }
+    // akou's long job ended before the kill, so its engine sat idle.
+    if (seen("done")) out.busy = false;
     out.aliveBeforeKill = alive(pid);
     const t = performance.now();
     process.kill(out.app.pid, "SIGKILL");
@@ -284,7 +314,8 @@ if (!dir)
 
 // The download guard is off only here: `env` replaces the process environment, which has CI set.
 const allow = { env: {} };
-await downloadModels(dir, [RECOGNIZER], allow);
+// akou's own jobs cut the clip at its silences.
+await downloadModels(dir, [RECOGNIZER, "silero-vad"], allow);
 const wav = await downloadClip(dir);
 
 const work = mkdtempSync(join(tmpdir(), "akou-g2-"));
@@ -300,7 +331,7 @@ try {
       target: "bun",
       format: "esm",
       // Loaded from the app's own node_modules, beside the probe, as the app's Workers load it.
-      external: ["sherpa-onnx-node"],
+      external: ["sherpa-onnx-node", "transcribe-cpp"],
     });
     if (!built.success || !built.outputs[0])
       throw new Error(`the probe does not build: ${built.logs}`);
@@ -324,14 +355,15 @@ try {
 
   // The app's own main process from here on: this unpacked copy is no longer akou.
   copyFileSync(await bundle("g2-child"), join(app.main, "index.js"));
-  const child = (name: string, broken: boolean) =>
+  const child = (name: string, broken: boolean, jobs = false) =>
     runChild(
       app,
-      { models: resolve(dir), clip, out: join(work, `${name}.jsonl`), broken },
+      { models: resolve(dir), clip, out: join(work, `${name}.jsonl`), broken, jobs },
       join(work, `${name}.log`),
     );
   const inChild = await child("child", false);
   const childControl = await child("child-control", true);
+  const childJobs = await child("child-jobs", false, true);
 
   const inWorkers: string[] = [];
   if (inWorker.error) inWorkers.push(`the Worker run failed: ${inWorker.error}`);
@@ -348,7 +380,12 @@ try {
     );
   }
 
-  const inChildren = childProblems(inChild, app.bun);
+  const inChildren = [
+    ...childProblems(inChild, app.bun),
+    ...[...childProblems(childJobs, app.bun), ...cancelProblems(childJobs.cancels)].map(
+      (p) => `akou's jobs: ${p}`,
+    ),
+  ];
   const caught = childProblems(childControl, app.bun);
   for (const what of ["did not hear the clip", "was still running"]) {
     if (!caught.some((p) => p.includes(what))) {
@@ -373,6 +410,7 @@ try {
     worker: inWorker,
     control: onMain,
     child: inChild,
+    childJobs,
     childControl: { ...childControl, problems: caught },
     verdict: problems.length === 0 ? "pass" : "fail",
     childVerdict: inChildren.length === 0 ? "pass" : "fail",
