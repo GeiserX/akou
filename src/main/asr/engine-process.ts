@@ -1,8 +1,9 @@
 /**
- * The final pass and file jobs in a process of their own, instead of a Worker of the app. A native
- * crash then ends that process and not the app, and ending it always gives its memory back, whatever
- * it was doing. The process runs the same module on the same Bun (`finalize-worker.ts`), and the
- * messages are the Worker's, over Bun's IPC.
+ * The speech engines in processes of their own, instead of Workers of the app: one for the final pass
+ * and file jobs, one for live words and dictation. A native crash then ends that process and not the
+ * app, and ending it always gives its memory back, whatever it was doing. The process runs the same
+ * module on the same Bun (`finalize-worker.ts`, `live-worker.ts`), and the messages are the Worker's,
+ * over Bun's IPC. Two, because a job is cancelled by killing its process.
  *
  * Behind an internal switch, `AKOU_ENGINE_HOST=child`, and off: the default is `worker`. It is not a
  * setting, and the user documentation does not name it.
@@ -25,7 +26,7 @@
  *   (230 MB for an hour); the app then lets go of its copy.
  */
 
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +54,9 @@ export const PIECE_SAMPLES = (4 << 20) / Float32Array.BYTES_PER_ELEMENT;
  * piece also waits for the process to start; the rest is for a machine that is slow and busy.
  */
 const PIECE_MS = 60_000;
+
+/** How long a quit waits for its live engine to be gone: under the quit's own limit for a step. */
+const STOP_MS = 2_000;
 
 const WIN = process.platform === "win32";
 
@@ -92,9 +96,13 @@ export class EngineChild {
   private took: (() => void) | null = null;
   private sending: Promise<void> = Promise.resolve();
 
+  /**
+   * `pieceMs` null is the live engine's: audio of one piece or less goes in its message, and nothing
+   * bounds the wait for a longer one, since a model may be loading, as a Worker's host waits too.
+   */
   constructor(
     module: URL,
-    private readonly pieceMs = PIECE_MS,
+    private readonly pieceMs: number | null = PIECE_MS,
   ) {
     void removeOrphans();
     try {
@@ -159,7 +167,8 @@ export class EngineChild {
 
   private async send(m: Record<string, unknown>): Promise<void> {
     const { samples, ...rest } = m;
-    const audio = samples instanceof Float32Array;
+    const audio =
+      samples instanceof Float32Array && (this.pieceMs !== null || samples.length > PIECE_SAMPLES);
     if (audio) {
       try {
         for (let at = 0; at < samples.length && !this.over; at += PIECE_SAMPLES) {
@@ -172,17 +181,18 @@ export class EngineChild {
         (samples.buffer as ArrayBuffer).transfer(0);
       }
     }
-    if (!this.over) this.write({ k: "message", m: rest, audio });
+    if (!this.over) this.write({ k: "message", m: audio ? rest : m, audio });
   }
 
   /** Writes one piece and waits until the engine has it, or is over. */
   private confirmed(m: ToChild): Promise<void> {
+    const ms = this.pieceMs;
     return new Promise((resolve, reject) => {
-      // clock: bounds the wait for a process that lives and does not answer.
-      const timer = setTimeout(
-        () => reject(new Error(`no answer in ${this.pieceMs / 1000} s`)),
-        this.pieceMs,
-      );
+      const timer =
+        ms === null
+          ? undefined
+          : // clock: bounds the wait for a process that lives and does not answer.
+            setTimeout(() => reject(new Error(`no answer in ${ms / 1000} s`)), ms);
       this.took = () => {
         clearTimeout(timer);
         resolve();
@@ -205,6 +215,20 @@ export class EngineChild {
     this.onmessage = null;
     this.onerror = null;
     this.fail("");
+  }
+
+  /**
+   * `terminate`, and waits until the engine is gone and its temporary folder with it, at most `ms`:
+   * on Windows the folder cannot go before the engine, and a quitting app would leave it.
+   */
+  async stop(ms = STOP_MS): Promise<void> {
+    this.terminate();
+    // clock: bounds the wait for the system to end a process.
+    const end = performance.now() + ms;
+    await Promise.race([this.proc?.exited, Bun.sleep(ms)]);
+    while (this.tmp && existsSync(this.tmp) && performance.now() < end) {
+      await rm(this.tmp, { recursive: true, force: true }).catch(() => Bun.sleep(50));
+    }
   }
 
   /** Kills the engine and everything it started, and says `why` to `onerror`, once. */
@@ -296,11 +320,12 @@ export async function removeOrphans(): Promise<void> {
 /** The folders the builds `spec` names are unpacked into on their first use (`extractBuild`). */
 export function unpackDirs(spec: ModelSpec): string[] {
   const llama = [spec.final, ...(spec.fusion?.engines ?? [])];
-  return llama.flatMap((e) =>
+  const dirs = llama.flatMap((e) =>
     e?.kind === "llama-server"
       ? [e.build?.dir, e.aligner?.build?.dir].filter((d) => d !== undefined)
       : [],
   );
+  return spec.liveGpu?.build ? [...dirs, spec.liveGpu.build.dir] : dirs;
 }
 
 // ---------------------------------------------------------------------------
@@ -338,9 +363,10 @@ export function isEngineChild(main: boolean): boolean {
 let queues = false;
 
 /**
- * Called after each decoded piece. On Windows a message to the app waits for the engine's event loop,
- * and a pass that decodes piece after piece never lets it turn: the progress would all come at the
- * end. So the loop turns once here. Anywhere else messages leave at once, and this does nothing.
+ * Called after each decoded piece, and after each message of the live engine. On Windows a message to
+ * the app waits for the engine's event loop, and a pass that decodes piece after piece never lets it
+ * turn: the progress would all come at the end. So the loop turns once here. Anywhere else messages
+ * leave at once, and this does nothing.
  */
 export function letMessagesLeave(): Promise<void> | undefined {
   return queues ? Bun.sleep(0) : undefined;

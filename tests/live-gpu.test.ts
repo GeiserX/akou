@@ -14,7 +14,6 @@ import { LiveAsr, type LiveOut, LivePipeline } from "../src/main/asr/live-worker
 import { freePort } from "../src/main/asr/llama-server.ts";
 import type { LiveGpuHooks, LiveGpuSpec } from "../src/main/asr/nemo-speech.ts";
 import {
-  afterClosed,
   appended,
   gpuRuns,
   guarded,
@@ -28,6 +27,7 @@ import {
   NEMOTRON_GGUF,
   NEMOTRON_GGUF_FILE,
 } from "../src/main/asr/nemo-speech-catalog.ts";
+import { afterClosed } from "../src/main/asr/rejoin.ts";
 import { LiveWords, liveDecode } from "../src/main/dictation/live.ts";
 import { concat, FakeModels, type FakeOptions, RATE, silence, speak } from "./fixtures/asr-fake.ts";
 import { tempDir } from "./helpers.ts";

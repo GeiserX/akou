@@ -23,6 +23,7 @@
 
 import { ASR_RATE, type LiveStream, type LiveToken } from "./engine.ts";
 import { MAX_GAIN, TARGET_PEAK } from "./pad.ts";
+import { Rejoin, type Resume } from "./rejoin.ts";
 
 /** Gain release, seconds: how fast the gain climbs back after a loud passage. */
 export const GAIN_RELEASE_SECONDS = 5;
@@ -91,6 +92,8 @@ export interface StreamLine {
    * flush), not at a gap between two words or at the window. The in-call upgrade's utterance ends.
    */
   stopped: boolean;
+  /** Its tokens, timed in seconds of the part's file, when `StreamChannelOptions.tokens` asks. */
+  tokens?: LiveToken[];
 }
 
 /** A mark that ends or joins what was said before it. */
@@ -128,6 +131,8 @@ export interface StreamChannelOptions {
   window: number;
   /** The engine's chunk, milliseconds. */
   tierMs: number;
+  /** Each line carries its tokens: another engine's process may have to go on after it. */
+  tokens?: boolean;
 }
 
 /** One channel's stream, its gain, and the line being written. */
@@ -142,11 +147,29 @@ export class StreamChannel {
   /** Where the last closed line ended, seconds on the stream's timeline. */
   private lastEnd = 0;
   private closed = false;
+  /** Goes on from a lost engine's process: which words are new. */
+  private rejoin: Rejoin | null = null;
 
   constructor(
     private readonly stream: LiveStream,
     private readonly o: StreamChannelOptions,
   ) {}
+
+  /**
+   * Goes on from a lost engine's process. The next audio starts at `start` of its part, and lines
+   * start again from `r.from`, without the words of `r.closed`.
+   */
+  resume(start: number, r: Resume): void {
+    const at = (this.pos - start) / ASR_RATE;
+    this.lastEnd = r.from / ASR_RATE + at;
+    this.rejoin = new Rejoin(
+      r.closed.map((t) => ({ ...t, t: t.t + at })),
+      this.lastEnd,
+      this.now(),
+      this.o.tierMs,
+      true,
+    );
+  }
 
   /**
    * Audio of `part` at `filePos`. The caller flushes first when the audio does not continue the
@@ -161,7 +184,7 @@ export class StreamChannel {
     this.pos += samples.length;
     const tokens = this.stream.push(this.gain.apply(samples));
     if (tokens.length > 0) this.heard = this.pos;
-    out.push(...this.take(tokens));
+    out.push(...this.take(this.fresh(tokens)));
     const quiet = Math.round((this.o.pause + this.o.tierMs / 1000) * ASR_RATE);
     // Audio the engine has not decoded yet is not quiet: it may still hold a word.
     if (this.line && this.pos - Math.round(this.waiting() * ASR_RATE) - this.heard >= quiet)
@@ -174,7 +197,7 @@ export class StreamChannel {
   flush(): StreamLine[] {
     if (this.closed) return [];
     const out = this.recover();
-    out.push(...this.take(this.stream.flush()), ...this.end(this.now(), true));
+    out.push(...this.take(this.fresh(this.stream.flush(), true)), ...this.end(this.now(), true));
     return out;
   }
 
@@ -192,7 +215,18 @@ export class StreamChannel {
     if (!again) return [];
     this.line = null;
     this.heard = this.pos;
-    return this.take(again);
+    this.rejoin?.again();
+    return this.take(this.fresh(again));
+  }
+
+  /** The tokens that were not written by a lost engine's process. */
+  private fresh(tokens: LiveToken[], flushed = false): LiveToken[] {
+    const r = this.rejoin;
+    if (!r?.waiting) return tokens;
+    // The GPU engine answers later than its audio: only what it has decoded counts.
+    const out = r.take(tokens, this.now() - this.waiting(), flushed);
+    this.lastEnd = Math.max(this.lastEnd, r.closedTo);
+    return out;
   }
 
   /** The open line as it stands, for the provisional view; null when none is open. */
@@ -211,6 +245,17 @@ export class StreamChannel {
     return r.from + Math.max(0, Math.round(at * ASR_RATE) - r.at);
   }
 
+  /**
+   * Where the words not in a closed line yet start, on the file of the newest audio's part: a new
+   * engine decodes from there. Ahead of an open line's first word, so that it starts in silence.
+   */
+  unwritten(): number {
+    const l = this.line;
+    const at = l ? Math.max(this.lastEnd, l.first - KEEP_SECONDS) : this.keepAt();
+    const r = this.runs.at(-1);
+    return r ? r.from + Math.max(0, Math.round(at * ASR_RATE) - r.at) : 0;
+  }
+
   close(): void {
     this.closed = true;
     this.stream.close();
@@ -218,6 +263,8 @@ export class StreamChannel {
 
   /** Where the next line can start at the earliest, with none open. */
   private keepAt(): number {
+    // The words a second engine has given so far are held back, and may all be new.
+    if (this.rejoin?.waiting) return this.lastEnd;
     const back = this.o.tierMs / 1000 + this.o.pause + KEEP_SECONDS;
     return Math.max(this.lastEnd, this.now() - back - this.waiting());
   }
@@ -278,7 +325,17 @@ export class StreamChannel {
     this.lastEnd = to;
     const text = tokenText(l.tokens);
     const span = this.toFile(from, l.first, to);
-    return text && span ? [{ ...span, text, stopped }] : [];
+    if (!text || !span) return [];
+    if (!this.o.tokens) return [{ ...span, text, stopped }];
+    const r = this.runOf(l.first) as Run;
+    const at = (r.from - r.at) / ASR_RATE;
+    return [{ ...span, text, stopped, tokens: l.tokens.map((t) => ({ ...t, t: t.t + at })) }];
+  }
+
+  /** The run that holds `anchor`, seconds on the stream's timeline. */
+  private runOf(anchor: number): Run | undefined {
+    const a = Math.round(anchor * ASR_RATE);
+    return this.runs.findLast((r) => a >= r.at);
   }
 
   /**
@@ -290,15 +347,7 @@ export class StreamChannel {
     anchor: number,
     to = from,
   ): { part: number; from: number; to: number } | null {
-    const a = Math.round(anchor * ASR_RATE);
-    let run: Run | undefined;
-    for (let i = this.runs.length - 1; i >= 0; i--) {
-      const r = this.runs[i] as Run;
-      if (a >= r.at) {
-        run = r;
-        break;
-      }
-    }
+    const run = this.runOf(anchor);
     if (!run) return null;
     const len = run.to - run.from;
     const clamp = (x: number) => Math.min(len, Math.max(0, Math.round(x * ASR_RATE) - run.at));

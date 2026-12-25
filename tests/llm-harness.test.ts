@@ -787,7 +787,11 @@ describe("a harness that has ended is never given to taskkill", () => {
    */
   async function onWindows(
     body: (dir: string, make: (env: Record<string, string>) => Rig) => Promise<void>,
-    first: "looks at once" | "looks after the second is due" | "never ends" = "looks at once",
+    first:
+      | "looks at once"
+      | "looks after the second is due"
+      | "never ends"
+      | "never ends, nor does the second" = "looks at once",
   ): Promise<string[]> {
     const t = tempDir();
     const found = join(t.dir, "found");
@@ -798,7 +802,7 @@ describe("a harness that has ended is never given to taskkill", () => {
       `import { appendFileSync } from "node:fs";
 import { existsSync } from "node:fs";
 const [found, pid, due, how] = process.argv.slice(2);
-if (how === "never ends") {
+if (how.startsWith("never ends")) {
   // Longer than the test, and still an end when the test fails.
   await Bun.sleep(60_000);
   process.exit(1);
@@ -841,7 +845,8 @@ else if (up) process.kill(Number(pid), "SIGKILL");
         return harness;
       }
       if (!alive(Number(cmd[2]))) appendFileSync(found, "ended\n");
-      const how = kills.length === 0 ? first : "looks at once";
+      const all = first === "never ends, nor does the second";
+      const how = kills.length === 0 || all ? first : "looks at once";
       const p = real([process.execPath, late, found, cmd[2] as string, due, how], o);
       kills.push(p);
       return p;
@@ -932,6 +937,32 @@ else if (up) process.kill(Number(pid), "SIGKILL");
     }, "never ends");
     expect(found).toEqual(["running"]);
   }, 30_000);
+
+  // A harness that has its stdin closed too early exits, and what it started is then out of reach.
+  for (const [how, looks] of [
+    ["never ends", ["running"]],
+    ["never ends, nor does the second", []],
+  ] as const) {
+    test(`a harness that exits when its stdin closes, and a taskkill that ${how}`, async () => {
+      const found = await onWindows(async (dir, make) => {
+        const ready = join(dir, "ready");
+        const { spare, provider } = make({ FAKE_READYFILE: ready });
+        const harness = new Promise<ReturnType<typeof Bun.spawn>>((r) => {
+          started = r;
+        });
+        await provider.warm("SYS");
+        expect(await until(() => existsSync(ready))).toBe(true);
+        const cleared = spare.clear().then(() => true);
+        try {
+          // Its stdin closes in the end, whatever the taskkills do.
+          expect(await Promise.race([cleared, Bun.sleep(15_000).then(() => false)])).toBe(true);
+        } finally {
+          (await harness).kill("SIGKILL");
+        }
+      }, how);
+      expect(found).toEqual([...looks]);
+    }, 30_000);
+  }
 
   test("one that answered and ended, its output still held open, when the question is cancelled", async () => {
     const found = await onWindows(async (dir, make) => {

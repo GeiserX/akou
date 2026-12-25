@@ -24,7 +24,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **Files left by a stopped speech engine are removed on Windows** also when Windows holds them a little longer.
 
 ### Behind the scenes
-- **The speech engine can run in a process of its own,** for file jobs and final transcripts, so that a crash costs one job and not the app. It is an internal switch and off ([DESIGN](docs/DESIGN.md)).
+- **The speech engine can run in a process of its own,** so that a crash costs one job and not the app. If it crashes during a call, the recording goes on, and a new engine picks up the live words from the last seconds of audio. The live text can miss a phrase then, and the final transcript has it. It is an internal switch and off ([DESIGN](docs/DESIGN.md)).
 
 ## 1.9.0 — a Linux app, and less memory during a call
 
