@@ -150,7 +150,7 @@ export const IDLE_KEPT = 2;
 /** A call let go: its controller while something still uses it, and what its log does not say. */
 interface Released {
   ref: WeakRef<CallController>;
-  chosen: Pick<CallController, "capture" | "muted" | "liveAsked" | "reviewAsked">;
+  chosen: Pick<CallController, "capture" | "muted" | "liveAsked" | "reviewAsked" | "autoRestarts">;
 }
 
 /** What the trash keeps beside a trashed call's folder. */
@@ -173,6 +173,8 @@ export class CallManager {
   private readonly owners = new WeakMap<CallView, CallController>();
   /** Calls moving out of the trash, between the folder's move and their index entry. */
   private readonly restoring = new Set<string>();
+  /** Calls whose folder is moving now, each with the move's end: an `open` waits for it (CM-2). */
+  private readonly moving = new Map<string, Promise<void>>();
   /** Calls being read from disk for a restart, so two restarts of one call share one controller. */
   private readonly loading = new Map<string, Promise<CallController>>();
   private readonly index = new Map<string, CallSummary>();
@@ -444,11 +446,11 @@ export class CallManager {
     this.owners.set(c.view, c);
     const idle = [...this.controllers.values()].filter((x) => !x.busy() && x.status !== "stopping");
     for (const x of idle.slice(0, -IDLE_KEPT)) {
-      const { capture, muted, liveAsked, reviewAsked } = x;
+      const { capture, muted, liveAsked, reviewAsked, autoRestarts } = x;
       this.controllers.delete(x.id);
       this.released.set(x.id, {
         ref: new WeakRef(x),
-        chosen: { capture, muted, liveAsked, reviewAsked },
+        chosen: { capture, muted, liveAsked, reviewAsked, autoRestarts },
       });
     }
     return c;
@@ -668,51 +670,48 @@ export class CallManager {
     if (this.folderStage) await this.folderSettled();
     const r = this.resolve(ref);
     if (!r.ok) return r;
-    let c = this.controller(r.id);
-    // An interrupt still flushing shows `interrupted`, which is not live, so a start can take over
-    // while it flushes; wait for it here, before the look for another live call (LG-3). A start
-    // that reached its folder stage meanwhile counts as live once that stage settles.
-    if (c) {
-      await c.settled();
-      if (this.folderStage) await this.folderSettled();
-    }
-    if (!c?.live) {
+    const { id } = r;
+    const taken = () => {
       const other = this.live();
-      if (other && other.id !== r.id) {
-        return fail(409, "already_recording", "another call is recording", {
-          call: other.id,
-          already_recording: liveBrief(other),
-        });
-      }
-    }
-    if (!c) {
+      if (!other || other.id === id) return null;
+      return fail(409, "already_recording", "another call is recording", {
+        call: other.id,
+        already_recording: liveBrief(other),
+      });
+    };
+    for (;;) {
+      const refused = taken();
+      if (refused) return refused;
       // Two restarts at once (the window and an agent) share one load and one controller; the
       // second then finds the call starting and is refused, never a second helper.
-      const loaded = await this.open(r.id);
-      if (!loaded) return fail(404, "not_found", `no call ${r.id}`, { call: r.id });
-      c = loaded;
-      const other = this.live();
-      if (other && other !== c) {
-        return fail(409, "already_recording", "another call is recording", {
-          call: other.id,
-          already_recording: liveBrief(other),
-        });
-      }
+      const c = await this.open(id);
+      if (!c) return fail(404, "not_found", `no call ${id}`, { call: id });
+      // An interrupt still flushing shows `interrupted`, which is not live, so a start can take
+      // over while it flushes; wait for it here, before the look for another live call (LG-3). A
+      // start that reached its folder stage meanwhile counts as live once that stage settles.
+      await c.settled();
+      if (this.folderStage) await this.folderSettled();
+      // A move or the trash dropped this controller meanwhile, or is about to: a part started on it
+      // would record where `live()` never looks (CM-2). Read the call again, from where it is now.
+      if (this.moving.has(id) || this.controller(id) !== c) continue;
+      // Nothing awaits between this look and the new part, so no quit is accepted in between.
+      const late = taken();
+      if (late) return late;
+      if (this.closing) return QUITTING;
+      // It may have been let go meanwhile, and `live()` looks only at the calls held.
+      this.keep(c);
+      return this.track(id, c.restart(opts));
     }
-    // Nothing awaits between this look and the new part, so no quit is accepted in between.
-    if (this.closing) return QUITTING;
-    // It may have been let go meanwhile, and `live()` looks only at the calls held.
-    if (this.controller(c.id) === c) this.keep(c);
-    return this.track(c.id, c.restart(opts));
   }
 
   /**
    * The controller of a call, loading a finished call from disk if it is not in memory, so a name,
    * a note or a restart on an older call goes through that call's one writer. Concurrent opens of
-   * one call share one load. Null for an unknown id.
+   * one call share one load, and an open during a move waits for its end. Null for an unknown id.
    */
   async open(id: string): Promise<CallController | null> {
     await this.init();
+    while (this.moving.has(id)) await this.moving.get(id);
     const known = this.controller(id);
     if (known) return this.keep(known);
     const s = this.index.get(id);
@@ -766,7 +765,7 @@ export class CallManager {
     if (c?.live || this.live()?.id === id) {
       return fail(409, "live_call", "the call is recording; stop it first", { call: id });
     }
-    if (c?.busy() || this.loading.has(id)) {
+    if (c?.busy() || this.loading.has(id) || this.moving.has(id)) {
       return fail(409, "busy", "the call is still being written; try again in a moment", {
         call: id,
       });
@@ -779,20 +778,25 @@ export class CallManager {
       return fail(409, "folder_taken", `${dir} already exists`, { call: id });
     }
     mkdirSync(parent, { recursive: true });
+    let moved = () => {};
+    this.moving.set(id, new Promise((r) => (moved = r)));
     try {
       // On Windows a folder does not move while a reader (the start's final catch-up, a GET) has
       // a file in it open; that lasts a moment, so the rename is retried as a file replace is.
       await renameReplacing(s.dir, dir);
+      this.controllers.delete(id);
+      this.released.delete(id);
+      if (to) this.index.set(id, { ...s, dir, workspace: to.workspace });
+      else this.index.delete(id);
     } catch (err) {
       return fail(409, "busy", `the call's folder cannot move now: ${(err as Error).message}`, {
         call: id,
       });
+    } finally {
+      this.moving.delete(id);
+      moved();
     }
-    this.controllers.delete(id);
-    this.released.delete(id);
-    if (to) this.index.set(id, { ...s, dir, workspace: to.workspace });
-    else {
-      this.index.delete(id);
+    if (!to) {
       const t: Trashed = { id, workspace: s.workspace, trashedAt: now };
       writeFileSync(`${dir}.json`, `${JSON.stringify(t)}\n`);
     }

@@ -182,6 +182,28 @@ describe("[CM-1] the manager lets go of finished calls", () => {
   );
 
   test(
+    "the automatic restarts of the last ten minutes still count after the call left memory",
+    async () => {
+      const s = setup();
+      const id = await finished(s, { title: "Crashes" });
+      expect(await s.mgr.restart(id)).toMatchObject({ ok: true });
+      const crash = async () => {
+        s.engine.last.exit(70);
+        await s.mgr.controller(id)?.idle();
+        await s.clock.advance(1_000);
+      };
+      for (let i = 0; i < 6; i++) await crash();
+      expect(s.mgr.controller(id)?.status).toBe("interrupted");
+      const others = [await finished(s, { title: "B" }), await finished(s, { title: "C" })];
+      await collect(s.mgr, id, others);
+      expect(await s.mgr.restart(id)).toMatchObject({ ok: true });
+      await crash();
+      expect(s.mgr.controller(id)?.status).toBe("interrupted");
+    },
+    LONG,
+  );
+
+  test(
     "a call let go but still used comes back held when it is resumed",
     async () => {
       const s = setup();
@@ -215,6 +237,85 @@ describe("[CM-1] the manager lets go of finished calls", () => {
   );
 });
 
+describe("[CM-2] a restart never records on a controller the manager dropped", () => {
+  /** The resumed call is the one the manager knows: found live, one controller, stopped by its id. */
+  async function heldAndLive(s: ReturnType<typeof setup>, id: string, workspace: string) {
+    const live = s.mgr.live();
+    expect(live?.id).toBe(id);
+    expect((await s.mgr.open(id)) === live).toBe(true);
+    expect(live?.dir).toContain(join(workspace, ""));
+    expect(await s.mgr.start({ title: "Second" })).toMatchObject({ code: "already_recording" });
+    expect(await s.mgr.stop(id)).toMatchObject({ ok: true });
+  }
+
+  test(
+    "a restart asked for while the call moves records in the folder it moved to",
+    async () => {
+      const s = setup();
+      const id = await finished(s, { title: "Moves" });
+      const [moved, r] = await Promise.all([s.mgr.move(id, "other"), s.mgr.restart(id)]);
+      expect(moved).toMatchObject({ ok: true });
+      expect(r).toMatchObject({ ok: true, part: 2 });
+      await heldAndLive(s, id, "other");
+    },
+    LONG,
+  );
+
+  test(
+    "a restart asked for while the call goes to the trash finds no call, and nothing records",
+    async () => {
+      const s = setup();
+      const id = await finished(s, { title: "Trashed" });
+      const [gone, r] = await Promise.all([s.mgr.trash(id), s.mgr.restart(id)]);
+      expect(gone).toMatchObject({ ok: true });
+      expect(r).toMatchObject({ ok: false, status: 404 });
+      expect(s.engine.sessions).toHaveLength(0);
+      expect(s.mgr.live()).toBeNull();
+    },
+    LONG,
+  );
+
+  test(
+    "a trash and a restore while a restart waits: it goes on with the call as it is now",
+    async () => {
+      const s = setup();
+      const id = await finished(s, { title: "Back" });
+      const c = (await s.mgr.open(id)) as CallController;
+      let release = () => {};
+      let waits = false;
+      const held = new Promise<void>((r) => (release = r));
+      c.settled = () => {
+        waits = true;
+        return held;
+      };
+      const restart = s.mgr.restart(id);
+      await until(() => waits, 5_000, "the restart to wait");
+      expect(await s.mgr.trash(id)).toMatchObject({ ok: true });
+      expect(await s.mgr.restore(id)).toMatchObject({ ok: true });
+      release();
+      expect(await restart).toMatchObject({ ok: true, part: 2 });
+      expect(c.live).toBe(false);
+      await heldAndLive(s, id, "work");
+    },
+    LONG,
+  );
+
+  test(
+    "a call opened while it moves is read from the folder it moved to",
+    async () => {
+      const s = setup();
+      const id = await finished(s, { title: "Read" });
+      const others = [await finished(s, { title: "B" }), await finished(s, { title: "C" })];
+      await collect(s.mgr, id, others);
+      const [moved, c] = await Promise.all([s.mgr.move(id, "other"), s.mgr.open(id)]);
+      expect(moved).toMatchObject({ ok: true });
+      expect(c?.dir).toContain(join("other", ""));
+      expect(s.mgr.controller(id) === c).toBe(true);
+    },
+    LONG,
+  );
+});
+
 describe("[CM-1] the app over calls that left memory", () => {
   /** An app whose final pass runs on what the fake helper plays. */
   async function rigged(settings: Record<string, unknown> = {}): Promise<AppRig> {
@@ -230,6 +331,18 @@ describe("[CM-1] the app over calls that left memory", () => {
     });
     cleanups.push(t.cleanup, () => rig.close());
     return rig;
+  }
+
+  /** The app's work on calls that runs after its answer: the final passes and the hand-offs. */
+  const background = (rig: AppRig) =>
+    rig.app as unknown as Record<"finals" | "handoffs", Map<string, Promise<unknown>>>;
+
+  /** Waits until none of that work is left, the voices' included. */
+  async function worked(rig: AppRig): Promise<void> {
+    const { finals, handoffs } = background(rig);
+    while (finals.size + handoffs.size > 0)
+      await Promise.allSettled([...finals.values(), ...handoffs.values()]);
+    await rig.app.voices?.idle();
   }
 
   /** Records a call to the end of its final pass and its hand-off. */
@@ -263,7 +376,38 @@ describe("[CM-1] the app over calls that left memory", () => {
         const id = await recorded(rig, `Call ${i}`);
         refs.push(new WeakRef(rig.app.manager.controller(id) as CallController));
       }
+      await worked(rig);
       expect(await alive(refs)).toBeLessThanOrEqual(KEPT + 1);
+    },
+    LONG,
+  );
+
+  test(
+    "a final pass asked for while the last one settles runs on a call that is held",
+    async () => {
+      const rig = await rigged();
+      const id = await recorded(rig, "Again");
+      const others = [await recorded(rig, "B"), await recorded(rig, "C")];
+      await worked(rig);
+      await rig.app.call(id);
+      // The last pass is in the log and its Worker still stops: `finalize` waits for it.
+      const { finals } = background(rig);
+      let stopped = () => {};
+      let waits = false;
+      const settling = new Promise<void>((r) => (stopped = r)).then(() => void finals.delete(id));
+      finals.set(id, settling);
+      finals.get = (k) => {
+        waits = true;
+        return Map.prototype.get.call(finals, k);
+      };
+      const redo = rig.app.finalize(id, { force: true });
+      await until(() => waits, 10_000, "the wait for the last pass");
+      await letGo(rig.app.manager, id, others);
+      stopped();
+      expect(await redo).toMatchObject({ ok: true });
+      expect(finals.has(id)).toBe(true);
+      expect(inside(rig.app.manager).controllers.has(id)).toBe(true);
+      await finalDone(rig, id, 2);
     },
     LONG,
   );
