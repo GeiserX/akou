@@ -1,0 +1,39 @@
+name: aur-scratch
+# Temporary: tries the published .deb of 1.9.0 on Arch. Removed before the pull request is reviewed.
+on:
+  push:
+    branches: [aur-package]
+permissions:
+  contents: read
+jobs:
+  arch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: |
+          bun scripts/linux/models.ts "$RUNNER_TEMP/models" &
+          mkdir packages && cd packages
+          curl -sSfLO https://github.com/GeiserX/akou/releases/download/v1.9.0/akou-1.9.0-linux-x64.deb
+          curl -sSfLO https://github.com/GeiserX/akou/releases/download/v1.9.0/SHA256SUMS
+          sha256sum -c --ignore-missing SHA256SUMS
+          wait
+          chmod -R a+rwX "$RUNNER_TEMP/models"
+      - run: |
+          mkdir -p results
+          docker run --rm --init --shm-size=1g -e AKOU_MODELS_DIR=/models \
+            -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/models:/models" -v "$PWD/results:/results" \
+            mirror.gcr.io/library/archlinux:base bash -c "/repo/scripts/linux/check.sh /repo/packages/akou-*.deb /results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: arch
+          path: results/
+          include-hidden-files: true
