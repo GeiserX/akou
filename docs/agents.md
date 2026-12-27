@@ -1,3 +1,8 @@
+---
+title: "Let Claude Code or Codex follow a live call"
+description: "Install the skill or the Claude Code plugin so your terminal agent can start a call, follow it, answer from it and name speakers, by CLI, API or MCP."
+---
+
 # Agents and the command line
 
 akou is built so your own terminal agent can do anything you can do in the window: start a call, follow it as it runs, answer questions from it, name the speakers and fix a word. Claude Code and Codex learn this from the akou skill; any agent that speaks MCP gets the same tools; a script uses the `akou` command or the local API.

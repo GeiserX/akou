@@ -1,3 +1,8 @@
+---
+title: "Self-hosted transcription server with Docker and an API"
+description: "Run a transcription server in Docker: upload audio, get text with word times back. Covers models, API keys, a reverse proxy, Home Assistant and Bazarr."
+---
+
 # Server mode
 
 akou also runs as a self-hosted transcription server: one Docker image on linux/amd64 and linux/arm64, running the same core as the desktop app. A program uploads an audio file, gets a job id back at once, and reads one result with text, language, words, segments and the engine that made it, by long-poll, by an event feed, or by a signed webhook. The server also speaks the OpenAI transcription endpoint, `POST /v1/audio/transcriptions`, so a program written for OpenAI's speech-to-text can point at it instead. It also speaks the Wyoming protocol, for Home Assistant Assist, and Bazarr's `/asr`, each one setting away ([Home Assistant](#home-assistant), [Bazarr](#bazarr)). There is no akou cloud and no relay: the server is your own box, reached by your own programs.

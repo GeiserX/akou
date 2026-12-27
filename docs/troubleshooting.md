@@ -1,3 +1,8 @@
+---
+title: "Fix silent recordings, missing models and permissions"
+description: "What you see, why it happens and what to do: macOS refuses to open the app, one side of a call is silent, or the dictation key does nothing."
+---
+
 # Troubleshooting
 
 Each section is one thing that goes wrong: what you see, why, and what to do. If yours is not here, see [Reporting a bug](#reporting-a-bug).

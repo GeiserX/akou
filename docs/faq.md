@@ -1,3 +1,8 @@
+---
+title: "FAQ: Granola, privacy, Linux and Windows, Zoom and Teams"
+description: "Short answers: how akou differs from Granola, whether anything leaves your Mac, which systems it runs on, and whether it records Zoom, Meet or Teams."
+---
+
 # FAQ
 
 The questions people ask first. Each answer points at the page with the detail.

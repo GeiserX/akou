@@ -1,3 +1,8 @@
+---
+title: "Settings reference: every config.json key and default"
+description: "Every setting with its default and what it does, the environment variables, and how to show, change or reset a value from the command line."
+---
+
 # Configuration
 
 akou keeps its settings in one file, `~/.config/akou/config.json`: a JSON object with the dotted keys below, for example `{"asr.segmentPause": 0.8, "api.port": 8476}`. You rarely need to open it. The Settings page in the window changes the common ones and saves on its own, and the command line reads and writes any of them:

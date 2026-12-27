@@ -1,3 +1,8 @@
+---
+title: "Local dictation on a Mac: hold a key and speak"
+description: "Type by voice in any Mac app with speech models that run on your computer. Choose the key, speed or accuracy, your own words, and rules per app."
+---
+
 # Dictation
 
 Hold a key, speak, let go, and akou types what you said where your cursor is, in whatever app has the keyboard. It runs on the same speech models as calls, on your Mac. Dictation is supported in the macOS app only today; it has not been tested in the Linux app.

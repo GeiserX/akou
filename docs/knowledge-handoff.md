@@ -1,3 +1,8 @@
+---
+title: "Send call transcripts to Obsidian, Git or a webhook"
+description: "Get every finished call out as Markdown in an export folder, through your own commands, as a signed webhook, or with the API and the MCP tools."
+---
+
 # Hand-off to your knowledge system
 
 akou records, transcribes and answers questions about a call. It does not keep a library of your calls, search across them, or build a picture of your people and topics. That belongs in the system you already use: an Obsidian or Logseq vault, a Git repository of notes, a wiki, a search index. akou's job is to hand each finished call over quickly, in open formats, and to keep the copy current when you fix it.
