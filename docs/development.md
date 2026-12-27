@@ -1,3 +1,8 @@
+---
+title: "Build from source with Bun and Rust, test and release"
+description: "The stack, the commands that build and test the app, how a release is made, and where to find the design notes and the contribution rules."
+---
+
 # Development
 
 akou is one package: a Bun and TypeScript app with a Rust capture helper. The conventions for anyone working in the repository, person or agent, are in [AGENTS.md](https://github.com/GeiserX/akou/blob/main/AGENTS.md). This page is the short version.

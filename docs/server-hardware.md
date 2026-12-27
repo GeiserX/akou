@@ -1,3 +1,8 @@
+---
+title: "GPU transcription in Docker: NVIDIA, Intel and AMD"
+description: "Pick the image for your GPU, see where the accurate best preset runs fast, and set up a server that has thousands of audio files to transcribe."
+---
+
 # GPUs and presets
 
 Which image to run for your GPU, where the accurate `best` preset runs fast, and the settings for a server with thousands of files to transcribe. Start with [Server mode](server.md) for the image, the models and the keys.

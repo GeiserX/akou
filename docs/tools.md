@@ -1,3 +1,8 @@
+---
+title: "Discounts on GPU rental, Raycast and VPS hosting"
+description: "Tools that go with akou: NVIDIA GPUs by the hour for a backlog of recordings, Raycast for your Mac, and a Linux VPS for server mode."
+---
+
 # Useful tools & discounts
 
 Tools and discounts that pair well with akou, from renting a GPU for a backlog of long recordings to running akou from the keyboard on your Mac.

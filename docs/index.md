@@ -1,4 +1,6 @@
 ---
+title: "Open-source Granola alternative: local call transcription"
+description: "Record calls on macOS or Linux without a bot, transcribe them on your own computer, and let Claude Code or Codex answer questions while the call runs."
 hide:
   - navigation
 ---

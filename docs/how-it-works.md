@@ -1,3 +1,8 @@
+---
+title: "How a call is recorded and transcribed on your computer"
+description: "Follow a call from the microphone to your notes: two-channel capture, the live and final passes, the event log, the local API and what can reach it."
+---
+
 # How it works
 
 akou is one app with a few small helpers around it. This page follows a call from the microphone to your notes, and says what runs where and what can reach it. The full design is [docs/DESIGN.md](https://github.com/GeiserX/akou/blob/main/docs/DESIGN.md) on GitHub.

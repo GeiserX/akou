@@ -1,3 +1,8 @@
+---
+title: "Install on macOS or Linux and record your first call"
+description: "Download the macOS or Linux app, get the speech models, allow the microphone and system audio, and record a first call. Also how to uninstall."
+---
+
 # Getting started
 
 akou runs on Macs with Apple silicon and macOS 14.4 or later, and on [Linux](#linux) on 64-bit Intel, AMD and ARM computers. Every release on the [releases page](https://github.com/GeiserX/akou/releases) has these files:

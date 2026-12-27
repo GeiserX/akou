@@ -1,3 +1,8 @@
+---
+title: "Record a call, read the live transcript and take notes"
+description: "How the window works: record a call, follow the live transcript, name speakers, take timed notes, ask questions, play it back, or transcribe a file."
+---
+
 # Usage
 
 akou is one window with three columns: your calls on the left, the transcript in the middle, and Ask and your notes on the right. Everything here also exists on the command line and the local API, so what you do in the window and what your agent does land in the same call. See [Agents and the command line](agents.md).

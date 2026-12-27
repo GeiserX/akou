@@ -1,3 +1,8 @@
+---
+title: "Use Claude Code, Codex, Ollama or an API key for answers"
+description: "Choose what answers questions and writes call notes: your own Claude Code or Codex, a local model through Ollama, the Anthropic API, or nothing at all."
+---
+
 # Providers
 
 A provider is what akou asks when it needs a model: to answer a question in the ask box, to write enhanced notes, to keep the rolling memo during a call, and to run the vocabulary pass after one. akou has no cloud and needs no key of its own. You pick one provider in Settings (`provider.kind`).
