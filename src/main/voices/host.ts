@@ -5,7 +5,8 @@
  * - **Learn** (`learn.ts`) on each `speaker.name` and `speaker.centroid`: a label a person named
  *   keeps its latest centroid in `voices.yaml` under that name [VO-5]. A label merged into another
  *   loses its exemplar, and the group's root teaches the name the group now shows. An unmerge
- *   teaches both labels again, and one left with no name that teaches loses its exemplar.
+ *   teaches both labels again, and one left with no name that teaches loses its exemplar. A name
+ *   taken off (`speaker.unname`) takes the label's exemplar with it.
  * - **Match** (`match.ts`) on each `speaker.centroid` only: each centroid write of a label is one
  *   decision for that label, in the order the writes land, exactly as the voices evaluation
  *   (`scripts/eval/voices.ts`) drives the same function. People shown on other labels of the call
@@ -200,6 +201,7 @@ export class VoiceHost {
     if (
       e.type !== "speaker.centroid" &&
       e.type !== "speaker.name" &&
+      e.type !== "speaker.unname" &&
       e.type !== "speaker.merge" &&
       e.type !== "speaker.unmerge"
     )
@@ -361,6 +363,11 @@ export class VoiceHost {
       if (!this.o.enabled()) return;
       const c = await this.o.call(call);
       if (c) await this.relearn(c, call, c.view.resolveSpeaker(e.into), e.t, false);
+      return;
+    }
+    // A cleared name was wrong: the voiceprint kept under it goes, whatever the switch says [VO-13].
+    if (e.type === "speaker.unname") {
+      await this.o.store.removeExemplar(call, e.spk);
       return;
     }
     if (!this.o.enabled()) return;

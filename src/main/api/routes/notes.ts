@@ -86,6 +86,32 @@ export function notesRoutes(r: Router<ApiApp>): void {
 
   r.add(
     "POST",
+    "/calls/:id/speakers/unname",
+    doc({
+      id: "speakers.unname",
+      doc: "Take the typed name off a speaker (after a merge, off the whole group): it shows its own label again, akou does not offer that name for it again in this call, and the voice learned from it here is forgotten.",
+      body: { spk: "string" },
+      ok: 200,
+      errors: writes({ 400: ["bad_speaker"], 409: ["not_named"] }),
+    }),
+    async (c) => {
+      const b = await c.body<{ spk: string }>();
+      checkSpeaker(b.spk);
+      const id = callId(c);
+      const e = await c.app.write(id, (call) => {
+        // The group's root holds the voiceprint, so the event names it.
+        const spk = call.view.resolveSpeaker(b.spk);
+        const me = call.view.roster().find((s) => s.spk === spk);
+        if (!me?.name || me.byVoice)
+          throw new HttpError(409, "not_named", `${b.spk} has no typed name to clear`);
+        return { type: "speaker.unname", spk, by: c.by };
+      });
+      return json(200, { ok: true, call: id, spk: b.spk, seq: e.seq });
+    },
+  );
+
+  r.add(
+    "POST",
     "/calls/:id/speakers/merge",
     doc({
       id: "speakers.merge",

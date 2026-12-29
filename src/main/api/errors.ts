@@ -104,6 +104,7 @@ export const ERROR_CODES = {
   not_kept: "The job did not ask `keep_audio`, so its upload was deleted when it ended.",
   not_live: "The call is not recording.",
   not_merged: "The speaker is not merged into anyone.",
+  not_named: "The speaker has no typed name to clear.",
   not_paused: "The call is not paused.",
   not_ready: "akou is still starting.",
   not_recording: "The call is not recording.",

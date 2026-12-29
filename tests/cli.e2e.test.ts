@@ -351,6 +351,10 @@ describe("following and questioning", () => {
       const merge = await run(["name", "--merge", "c3", "c2"]);
       expect(merge.code).toBe(0);
       expect((await run(["name", "--unmerge", "c3"])).code).toBe(0);
+      const cleared = await run(["name", "--clear", "c2"]);
+      expect([cleared.code, cleared.out]).toEqual([0, "c2 has no name now"]);
+      expect((await run(["name", "--clear", "c2"])).code).not.toBe(0);
+      expect((await run(["name", "--clear", "c2", "Ben"])).code).toBe(EXIT.usage);
     },
     LONG,
   );

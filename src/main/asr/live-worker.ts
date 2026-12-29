@@ -2609,6 +2609,7 @@ export class LiveAsr {
       }
       case "vocab.add":
       case "speaker.name":
+      case "speaker.unname":
         if (isCurrent) this.sendDecodeList(c);
         break;
       case "speaker.unmerge":

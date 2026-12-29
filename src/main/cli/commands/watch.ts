@@ -57,6 +57,7 @@ const BACKLOG = 20;
 const LINE_EVENTS = new Set([
   "seg",
   "speaker.name",
+  "speaker.unname",
   "speaker.voice",
   "speaker.merge",
   "speaker.unmerge",

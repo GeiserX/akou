@@ -56,7 +56,7 @@ Every command takes `--json` and then prints one JSON answer, errors included. `
 | `akou tail -f` | The committed lines with their times; `-f` follows the call until it ends |
 | `akou ask "Q"` | Answer a question with the provider you chose, or show the excerpts when it cannot |
 | `akou search "Q"` | Exact word hits in a call, with times |
-| `akou name SPK NAME` | Name a speaker; `--merge` and `--unmerge` join or split two |
+| `akou name SPK NAME` | Name a speaker; `--clear` takes the name off, `--merge` and `--unmerge` join or split two |
 | `akou note "TEXT"` | Add a line to the call's notepad, stamped with the time |
 | `akou calls` | List calls by date, title and length; `akou calls rename` renames one |
 | `akou show CALL --format md` | One call's transcript |

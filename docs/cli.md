@@ -457,10 +457,11 @@ example: akou watch -c last
 ## name
 
 ```text
-akou name: Name a speaker, or merge and unmerge speakers
+akou name: Name a speaker, clear a name, or merge and unmerge speakers
 
-usage: akou name SPK NAME… | akou name --merge A B | akou name --unmerge SPK   [-c CALL] [--json]
+usage: akou name SPK NAME… | akou name --clear SPK | akou name --merge A B | akou name --unmerge SPK   [-c CALL] [--json]
 
+      --clear      take the name off this speaker, and forget the voice it taught
       --merge      merge speaker A into speaker B
       --unmerge    undo a merge of this speaker
   -c, --call CALL  live, last or a call id (default: live)
@@ -961,6 +962,7 @@ example: akou serve
 | Ask presets | `presets`, `ask` | `GET /presets` | none: the presets are MCP prompts, not tools: prompts/list and prompts/get (PG-M7) | `src/ui/ask.ts` |
 | Search one call | `search` | `GET /calls/:id/search` | `akou_search` | none: find in the call is designed in docs/ux/WINDOW.md and not built |
 | Name, merge and unmerge speakers | `name` | `POST /calls/:id/speakers`, `POST /calls/:id/speakers/merge`, `POST /calls/:id/speakers/unmerge` | `akou_name_speaker`, `akou_merge_speakers`, `akou_unmerge_speaker` | `src/ui/app.ts` |
+| Clear a speaker's name | `name` | `POST /calls/:id/speakers/unname` | none: clearing a name also forgets the voice it taught, so like teaching one it stays with the user at the CLI and the window; an agent corrects a name with akou_name_speaker | `src/ui/app.ts` |
 | Voices: list the people akou recognises by voice | `voices` | `GET /voices` | `akou_voices_list` | `src/ui/voices-page.ts` |
 | Voices: rename a person | `voices` | `POST /voices/rename` | none: a rename changes who akou names by voice in every later call, so like teaching a voice it stays with the user at the CLI and the window; an agent may infer a name wrongly | `src/ui/voices-page.ts` |
 | Voices: forget a person, what one call taught, or everyone | `voices` | `POST /voices/forget` | `akou_voice_forget` | `src/ui/voices-page.ts` |

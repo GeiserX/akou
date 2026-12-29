@@ -351,6 +351,43 @@ describe("following and asking about a live call", () => {
     expect((await rig.api("GET", "/calls/live/search")).status).toBe(400);
   });
 
+  test("[SPK-1] the lines of no known voice take no name and no merge; a voice takes both", async () => {
+    const post = async (path: string, body: unknown) => {
+      const r = await rig.api("POST", `/calls/live/speakers${path}`, body);
+      return [r.status, r.body.error];
+    };
+    const bad = [400, "bad_speaker"];
+    expect(await post("", { spk: "c?", name: "Ben" })).toEqual(bad);
+    expect(await post("/merge", { from: "c?", into: "c6" })).toEqual(bad);
+    expect(await post("/merge", { from: "c6", into: "c?" })).toEqual(bad);
+    expect(await post("/unname", { spk: "c?" })).toEqual(bad);
+    // Positive control: the same requests on a voice.
+    expect(await post("", { spk: "c6", name: "Cleo" })).toEqual([200, undefined]);
+    expect(await post("/merge", { from: "c5", into: "c6" })).toEqual([200, undefined]);
+    expect(await post("/unmerge", { spk: "c5" })).toEqual([200, undefined]);
+    expect(await post("/unname", { spk: "c6" })).toEqual([200, undefined]);
+  });
+
+  test("a typed name is cleared once, by its speaker or one merged into it; then there is none", async () => {
+    const label = async (spk: string) =>
+      (await rig.api("GET", "/calls/live")).body.roster.find((s: { spk: string }) => s.spk === spk)
+        ?.label;
+    await rig.api("POST", "/calls/live/speakers", { spk: "c8", name: "Cleo" });
+    await rig.api("POST", "/calls/live/speakers/merge", { from: "c9", into: "c8" });
+    expect(await label("c9")).toBe("Cleo");
+    const r = await rig.api("POST", "/calls/live/speakers/unname", { spk: "c9" });
+    expect(r.status).toBe(200);
+    // The event names the group's root, whose voiceprint is the one to forget.
+    const { events } = (await rig.api("GET", "/calls/live/events")).body;
+    expect(events.findLast((e: LogEvent) => e.type === "speaker.unname")).toMatchObject({
+      spk: "c8",
+    });
+    expect(await label("c9")).toBe("Speaker 8");
+    const again = await rig.api("POST", "/calls/live/speakers/unname", { spk: "c8" });
+    expect([again.status, again.body.error]).toEqual([409, "not_named"]);
+    await rig.api("POST", "/calls/live/speakers/unmerge", { spk: "c9" });
+  });
+
   test("notes: agent-authored, editable by revision; speakers merge and unmerge", async () => {
     const n = await rig.api("POST", "/calls/live/notes", { text: "build -> new box?" });
     expect(n.status).toBe(201);

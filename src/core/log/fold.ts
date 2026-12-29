@@ -49,6 +49,7 @@ import {
   type ShareStarted,
   type SpeakerMap,
   type SpeakerSuggest,
+  type SpeakerUnname,
   type SpeakerVoice,
   type VocabUsed,
   type WebhookDone,
@@ -627,6 +628,10 @@ export class CallView {
         this.names.set(e.spk, { name: e.name, by: e.by, seq: e.seq, t: e.t });
         this.invalidateNames();
         break;
+      case "speaker.unname":
+        this.unname(e);
+        this.invalidateNames();
+        break;
       case "speaker.voice": {
         const byName = this.voices.get(e.spk) ?? new Map<string, SpeakerVoice>();
         byName.set(e.name, e);
@@ -1071,6 +1076,23 @@ export class CallView {
     if (best) return best;
     const voice = this.liveVoice(root, "named");
     return voice && { name: voice.name, by: voice.by, seq: voice.seq, t: voice.t, byVoice: true };
+  }
+
+  /**
+   * Takes every typed name off the speaker's merge group, so no member's name takes the cleared
+   * one's place. Each counts as refused for the group: a match by voice made before does not come
+   * back, and akou does not offer that name for it again in this call [VO-13].
+   */
+  private unname(e: SpeakerUnname): void {
+    const root = this.resolveSpeaker(e.spk);
+    for (const [spk, { name }] of [...this.names]) {
+      if (this.resolveSpeaker(spk) !== root) continue;
+      this.names.delete(spk);
+      const byName = this.voices.get(spk) ?? new Map<string, SpeakerVoice>();
+      const { seq, t, by } = e;
+      byName.set(name, { type: "speaker.voice", spk, name, status: "refused", seq, t, by });
+      this.voices.set(spk, byName);
+    }
   }
 
   /**
