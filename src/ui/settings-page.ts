@@ -106,7 +106,7 @@ export const WEBHOOKS = "#webhooks";
 export type Layout = readonly { title: string; items: readonly string[] }[];
 
 const MAIN: Layout = [
-  { title: "General", items: ["user.name", "app.openAtLogin", SETUP] },
+  { title: "General", items: ["user.name", "app.theme", "app.openAtLogin", SETUP] },
   { title: "Workspaces and recordings", items: ["recordings.root", WORKSPACES, "export.dir"] },
   {
     title: "Calls",
@@ -785,6 +785,8 @@ export class SettingsPage {
   private keyRow(key: string): HTMLElement | null {
     const spec = this.schema[key];
     if (!spec) return null;
+    // It is the akou window's own: the page in a browser follows that browser.
+    if (key === "app.theme" && this.t.kind !== "window") return null;
     const w = wordsFor(key);
     const value = this.settings[key];
     const id = `set-${key.replace(/[^a-z0-9]/gi, "-")}`;

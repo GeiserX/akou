@@ -19,7 +19,7 @@
   --mark: #b3261e;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: rgba(14, 14, 16, 0.95);
     --fg: #f5f5f7;
     --muted: rgba(255, 255, 255, 0.55);
@@ -35,6 +35,27 @@
     --warn: #ffb35c;
     --mark: #ff8a80;
   }
+}
+/* The Appearance setting (src/main/window/theme.ts): the same values. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: rgba(14, 14, 16, 0.95);
+  --fg: #f5f5f7;
+  --muted: rgba(255, 255, 255, 0.55);
+  --strong: rgba(255, 255, 255, 0.82);
+  --ring: rgba(255, 255, 255, 0.11);
+  --field: rgba(255, 255, 255, 0.05);
+  --field-ring: rgba(255, 255, 255, 0.22);
+  --btn: rgba(255, 255, 255, 0.11);
+  --btn-hover: rgba(255, 255, 255, 0.2);
+  --key: rgba(255, 255, 255, 0.14);
+  --pri-bg: #f5f5f7;
+  --pri-fg: #0b0b0c;
+  --warn: #ffb35c;
+  --mark: #ff8a80;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 [hidden] {
   /* biome-ignore lint/complexity/noImportantStyles: the attribute must beat every display rule, whatever its specificity */

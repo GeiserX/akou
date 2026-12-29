@@ -26,6 +26,14 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
     label: "Open akou at login",
     help: "It waits in the menu bar, so the shortcuts always work.",
   },
+  "app.theme": {
+    label: "Appearance",
+    choices: [
+      ["system", "System"],
+      ["light", "Light"],
+      ["dark", "Dark"],
+    ],
+  },
   "recordings.root": { label: "Recordings folder" },
   "export.dir": { label: "Copy finished calls to" },
   "capture.call": {

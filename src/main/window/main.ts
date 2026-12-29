@@ -25,6 +25,7 @@ import { electrobunUi } from "./native.ts";
 import { appForShell, Shell } from "./shell.ts";
 import { reportStartFailure } from "./start-failure.ts";
 import { fileState } from "./state.ts";
+import { watchPortal } from "./theme.ts";
 
 installTrust();
 const ui = electrobunUi();
@@ -42,6 +43,7 @@ async function ensureShell(app: AkouApp): Promise<Shell> {
         // The launcher, not the bundled Bun `process.execPath` names (G1).
         program: loginProgram(process.execPath),
       }),
+    ...(process.platform === "linux" ? { watchScheme: watchPortal } : {}),
     onLog: (level, msg) => app.logLine(level, `window: ${msg}`),
     state: fileState(loadConfig(process.env).paths.configDir),
     installCli: () => installCli(BUNDLED_CLI, nodeOps),

@@ -744,7 +744,7 @@ describe("[DK-M7] the macOS main window draws no title bar", () => {
       "utf8",
     );
     const windows = src
-      .split("new BrowserWindow({")
+      .split("themed({")
       .slice(1)
       .map((w) => w.split("});")[0] ?? "");
     expect(windows).toHaveLength(4);

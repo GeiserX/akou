@@ -12,12 +12,23 @@
   --warn: #8a4b00;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #1f1f1f;
     --fg: #f2f2f2;
     --line: #555;
     --warn: #ffb35c;
   }
+}
+/* The Appearance setting (src/main/window/theme.ts): the same values. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1f1f1f;
+  --fg: #f2f2f2;
+  --line: #555;
+  --warn: #ffb35c;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 html,
 body {

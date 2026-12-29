@@ -19,7 +19,7 @@
   --pri-fg: #f5f5f7;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --under-bg: rgba(10, 10, 11, 0.94);
     --under-fg: #fff;
     --under-dim: rgba(255, 255, 255, 0.58);
@@ -29,6 +29,21 @@
     --pri-bg: #f5f5f7;
     --pri-fg: #0b0b0c;
   }
+}
+/* The Appearance setting (src/main/window/theme.ts): the same values. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --under-bg: rgba(10, 10, 11, 0.94);
+  --under-fg: #fff;
+  --under-dim: rgba(255, 255, 255, 0.58);
+  --under-ring: rgba(255, 255, 255, 0.1);
+  --key-bg: rgba(255, 255, 255, 0.14);
+  --btn-bg: rgba(255, 255, 255, 0.11);
+  --pri-bg: #f5f5f7;
+  --pri-fg: #0b0b0c;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 [hidden] {
   /* biome-ignore lint/complexity/noImportantStyles: the attribute must beat every display rule, whatever its specificity */

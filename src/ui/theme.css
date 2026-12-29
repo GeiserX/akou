@@ -1,5 +1,7 @@
-/* akou's window and share viewer. Dark and light follow the system (prefers-color-scheme), with a
-   22 px base that + and - move between 14 and 44 px. Speaker hues come from --h on each row. */
+/* akou's window and share viewer. Dark and light follow the system (prefers-color-scheme), or the
+   Appearance setting, which marks the root (`data-theme`, src/main/window/theme.ts). Every colour
+   that changes is a token here: a rule in a media query of its own would not follow the setting.
+   A 22 px base that + and - move between 14 and 44 px. Speaker hues come from --h on each row. */
 
 :root {
   color-scheme: dark light;
@@ -23,10 +25,20 @@
   --you: #b7bdc6;
   --raised: #1b1e22;
   --line2: #2a2e34;
+  /* A speaker's colour, after its hue. */
+  --spk: 85% 70%;
+  --disc: #6b1d19;
+  --menu-shadow: rgb(0 0 0 / 0.45);
+  --card: 6%;
+  --card-line: 18%;
+  --offer: var(--dim);
+  /* The chosen segment, and a switch that is off. */
+  --chosen: #3a3f46;
+  --off: #3a3f46;
   --size: 22px;
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --bg: #fbfbfa;
     --panel: #f1f1ef;
     --fg: #15171a;
@@ -40,7 +52,45 @@
     --you: #4f555d;
     --raised: #ffffff;
     --line2: #d6d6d2;
+    --spk: 70% 36%;
+    --disc: #f3b4ae;
+    --menu-shadow: rgb(0 0 0 / 0.12);
+    --card: 5%;
+    --card-line: 22%;
+    /* --dim is 4.4:1 on the panel and 4.3:1 on the played line's fill. One shade darker passes
+       4.5:1 on every surface an offer or a popover note sits on. */
+    --offer: #5c6169;
+    --chosen: #d6d6d2;
+    --off: #a3a7ae;
   }
+}
+/* The same values, for the setting. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fbfbfa;
+  --panel: #f1f1ef;
+  --fg: #15171a;
+  --dim: #6b7079;
+  --faint: #a3a7ae;
+  --line: #e4e4e1;
+  --accent: #1f5fd6;
+  --on-accent: #fff;
+  --agent: #7b3fb0;
+  --info: #0f8a82;
+  --you: #4f555d;
+  --raised: #ffffff;
+  --line2: #d6d6d2;
+  --spk: 70% 36%;
+  --disc: #f3b4ae;
+  --menu-shadow: rgb(0 0 0 / 0.12);
+  --card: 5%;
+  --card-line: 22%;
+  --offer: #5c6169;
+  --chosen: #d6d6d2;
+  --off: #a3a7ae;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -933,7 +983,7 @@ button.rec .disc {
   display: flex;
   padding: 2px;
   border-radius: 50%;
-  border: 2px solid #6b1d19;
+  border: 2px solid var(--disc);
 }
 button.rec .disc i {
   flex: 1;
@@ -1110,19 +1160,11 @@ button.icon.on {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: hsl(var(--h) 85% 70%);
+  background: hsl(var(--h) var(--spk));
 }
 #people .len {
   color: var(--faint);
   font-size: 11px;
-}
-@media (prefers-color-scheme: light) {
-  button.rec .disc {
-    border-color: #f3b4ae;
-  }
-  #people i {
-    background: hsl(var(--h) 70% 36%);
-  }
 }
 #people li[data-spk="you"] i {
   background: var(--you);
@@ -2002,12 +2044,7 @@ main {
   --c: var(--faint);
 }
 .row[data-h] {
-  --c: hsl(var(--h) 85% 70%);
-}
-@media (prefers-color-scheme: light) {
-  .row[data-h] {
-    --c: hsl(var(--h) 70% 36%);
-  }
+  --c: hsl(var(--h) var(--spk));
 }
 /* You are a neutral grey in both appearances (--you): the accent's blue is for the primary action. */
 .row[data-h][data-spk="you"] {
@@ -2255,7 +2292,7 @@ main {
   border: 1px solid var(--line2);
   border-radius: 8px;
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 #ask-presets .preset {
   text-align: left;
@@ -2289,8 +2326,8 @@ main {
   margin-top: 8px;
   padding: 12px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--agent) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--agent) 18%, transparent);
+  background: color-mix(in srgb, var(--agent) var(--card), transparent);
+  border: 1px solid color-mix(in srgb, var(--agent) var(--card-line), transparent);
 }
 .a-card .lbl {
   display: flex;
@@ -2649,15 +2686,6 @@ button.cite:hover {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 0 4px;
-}
-@media (prefers-color-scheme: light) {
-  #ask-presets {
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-  }
-  .a-card {
-    background: color-mix(in srgb, var(--agent) 5%, transparent);
-    border-color: color-mix(in srgb, var(--agent) 22%, transparent);
-  }
 }
 .hint {
   font-size: 12px;
@@ -3092,14 +3120,10 @@ dialog {
 p.pop-note {
   color: var(--dim);
 }
-/* In light, --dim is 4.4:1 on the panel and 4.3:1 on the played line's fill. One shade darker
-   passes 4.5:1 on every surface an offer or a popover note sits on. */
-@media (prefers-color-scheme: light) {
-  .who .offer,
-  .pop-voice .pop-note,
-  p.pop-note {
-    color: #5c6169;
-  }
+.who .offer,
+.pop-voice .pop-note,
+p.pop-note {
+  color: var(--offer);
 }
 
 /* The line being played (W5.6): a neutral fill, never the accent. */
@@ -3487,7 +3511,7 @@ input.pg-switch {
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: #3a3f46;
+  background: var(--off);
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -3542,7 +3566,7 @@ input.pg-switch:disabled {
   pointer-events: none;
 }
 .pg-seg label:has(input:checked) {
-  background: #3a3f46;
+  background: var(--chosen);
   color: var(--fg);
 }
 .pg-seg label:has(input:focus-visible) {

@@ -69,6 +69,7 @@ The tables below are generated from the settings registry in [src/main/config/sc
 | `app.floatingIndicator` | `true` | While a call records and the akou window is closed or minimized, a small always-on-top bar with the time, the levels, Mute, Ask and Stop. It shows no transcript text, so it can stay up during a screen share. |
 | `app.showOnAgentStart` | `true` | When an agent, the command line or the API starts a call, show the akou window in front, on the desktop you are on, without taking the keyboard from the app you are typing in. |
 | `app.openAtLogin` | `false` | Start akou, with no window, when you log in, so the hotkey and the tray are always there. |
+| `app.theme` | `"system"` | Whether the akou window is light or dark: `system` follows the desktop, `light` and `dark` stay that way. |
 
 ### share
 

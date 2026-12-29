@@ -83,8 +83,16 @@ export const RPM_REQUIRES = [
   "libwebkit2gtk-4.1.so.0()(64bit)",
   "libayatana-appindicator3.so.1()(64bit)",
 ] as const;
-/** A sound server to record from, XWayland for the window on Wayland, and links in the browser. */
-export const DEB_RECOMMENDS = ["pipewire-pulse | pulseaudio", "xwayland", "xdg-utils"] as const;
+/**
+ * A sound server to record from, XWayland for the window on Wayland, links in the browser, and
+ * `gdbus`, which reads the desktop's light or dark (Fedora and Arch ship it in glib2 itself).
+ */
+export const DEB_RECOMMENDS = [
+  "pipewire-pulse | pulseaudio",
+  "xwayland",
+  "xdg-utils",
+  "libglib2.0-bin",
+] as const;
 export const RPM_RECOMMENDS = [
   "pulseaudio-daemon",
   "xorg-x11-server-Xwayland",
