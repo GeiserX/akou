@@ -48,17 +48,21 @@ import {
   HueBook,
   hasRecording,
   healthDot,
+  type KnownPerson,
+  knownPeople,
   languages,
   recordKey,
   speakerTotals,
   stateLabel,
   suggestReopen,
   talkTime,
+  UNKNOWN_SPEAKER,
   voiceWords,
 } from "./model.ts";
 import { ModelsCard } from "./models-card.ts";
 import { ModelsPage } from "./models-page.ts";
 import { recordBlocked } from "./models-text.ts";
+import { type NameField, nameField } from "./name-field.ts";
 import { message, NotepadPane } from "./notepad.ts";
 import { Pages } from "./pages.ts";
 import { Player } from "./player.ts";
@@ -512,6 +516,7 @@ class App {
         if (speakers) {
           this.askPane.speakersChanged();
           this.refreshVoicePop();
+          this.namePop?.refresh();
         }
         if (asked) this.askPane.restore();
         // The talk times follow the lines and the names, not the one-second tick.
@@ -788,15 +793,26 @@ class App {
       : [];
     const people = byId("people");
     people.hidden = totals.length === 0;
-    replace(
-      people,
-      ...totals.map((t) => {
-        const dot = h("i", { attrs: { "aria-hidden": "true" } });
-        dot.style.setProperty("--h", String(this.hues.hue(t.spk)));
-        const who = h("span", { class: "who" });
+    // Each chip keeps its element while its speaker is on the call: a line arriving between a press
+    // and its release never swallows the click [DK-W1], and the focus stays where it is.
+    const focused = document.activeElement;
+    const had = people.contains(focused) ? (focused as HTMLElement).dataset.spk : undefined;
+    const old = new Map(
+      [...people.querySelectorAll<HTMLElement>("li")].map((li) => [li.dataset.spk, li]),
+    );
+    const chips = totals.map((t) => {
+      const li = old.get(t.spk) ?? this.personChip(t.spk);
+      old.delete(t.spk);
+      const hue = String(this.hues.hue(t.spk));
+      const drawn = JSON.stringify([t.label, t.voice, hue]);
+      if (li.dataset.drawn !== drawn) {
+        li.dataset.drawn = drawn;
+        li.classList.toggle("voice", t.voice?.status === "named");
+        (li.querySelector("i") as HTMLElement).style.setProperty("--h", hue);
+        const who = li.querySelector(".who") as HTMLElement;
         fillWho(who, t.label, t.voice);
-        // A name found by voice reads as one, unconfirmed; an offer says who it sounds like. A
-        // span may not carry an aria-label, so the words are text a screen reader reads, not drawn.
+        // A name found by voice reads as one, unconfirmed; an offer says who it sounds like. The
+        // words are text a screen reader reads, not drawn.
         if (t.voice) {
           who.querySelector(".offer")?.setAttribute("aria-hidden", "true");
           who.append(
@@ -809,15 +825,39 @@ class App {
             ),
           );
         }
-        return h(
-          "li",
-          { attrs: { "data-spk": t.spk }, class: t.voice?.status === "named" ? "voice" : "" },
-          dot,
-          who,
-          h("span", { class: "len" }, talkTime(t.seconds)),
-        );
-      }),
+      }
+      label(li.querySelector(".len") as HTMLElement, talkTime(t.seconds));
+      return li;
+    });
+    for (const li of old.values()) li.remove();
+    chips.forEach((li, i) => {
+      if (people.children[i] !== li) people.insertBefore(li, people.children[i] ?? null);
+    });
+    // A chip that moved lost the focus, and one merged away hands it to the speaker it went to.
+    if (had && v && !people.contains(document.activeElement)) this.chipOf(had)?.focus();
+  }
+
+  /** An empty chip under the title: a button that opens its speaker's popover. */
+  private personChip(spk: string): HTMLElement {
+    const chip = h(
+      "button",
+      {
+        type: "button",
+        title: spk === UNKNOWN_SPEAKER ? "Why these lines have no name" : "Name, merge or split",
+        attrs: { "data-spk": spk, "aria-haspopup": "dialog" },
+        on: { click: () => this.speakerMenu(spk, chip) },
+      },
+      h("i", { attrs: { "aria-hidden": "true" } }),
+      h("span", { class: "who" }),
+      h("span", { class: "len" }),
     );
+    return h("li", { attrs: { "data-spk": spk } }, chip);
+  }
+
+  /** The chip a speaker shows under the title now, after merges. */
+  private chipOf(spk: string): HTMLElement | null {
+    const root = this.view()?.resolveSpeaker(spk) ?? spk;
+    return byId("people").querySelector(`button[data-spk="${CSS.escape(root)}"]`);
   }
 
   private pills(v: CallView | null): void {
@@ -1640,7 +1680,7 @@ class App {
       if (
         !pop.hidden &&
         !pop.contains(e.target as Node) &&
-        !(e.target as HTMLElement).closest(".who, .fix")
+        !(e.target as HTMLElement).closest(".who, .fix, #people button")
       ) {
         this.closePopover();
       }
@@ -1657,6 +1697,7 @@ class App {
   ): void {
     const pop = byId("popover");
     this.voicePop = null;
+    this.namePop = null;
     delete pop.dataset.remember;
     replace(pop, h("h3", {}, label), ...children);
     pop.setAttribute("aria-label", label);
@@ -1665,7 +1706,9 @@ class App {
     if (!(anchor instanceof HTMLElement)) anchor = anchor.el;
     this.placePopover();
     this.popoverFrom = anchor;
-    (pop.querySelector("input, textarea, select, button") as HTMLElement | null)?.focus();
+    // A popover with no control takes the focus itself, so the keyboard and a reader are in it.
+    const first = pop.querySelector<HTMLElement>("input, textarea, select, button") ?? pop;
+    first.focus();
   }
 
   private popoverAt: DOMRect | null = null;
@@ -1685,9 +1728,13 @@ class App {
 
   private closePopover(): void {
     this.voicePop = null;
+    this.namePop = null;
     byId("popover").hidden = true;
-    this.popoverFrom?.focus();
+    const from = this.popoverFrom;
     this.popoverFrom = null;
+    // The chip that opened it went with a merge: the focus goes to the speaker it is now.
+    if (from?.isConnected) from.focus();
+    else if (from?.dataset.spk) this.chipOf(from.dataset.spk)?.focus();
   }
 
   private speakerMenu(spk: string, anchor: HTMLElement): void {
@@ -1696,6 +1743,13 @@ class App {
     if (!v || !call) return;
     const roster = v.roster();
     const label = v.speakerLabel(spk);
+    // The lines akou gave to no voice: they may be several people's, so one name would be wrong.
+    if (spk === UNKNOWN_SPEAKER) {
+      const why =
+        "akou could not tell who said these lines. They may be from several people, so they cannot be given one name.";
+      this.openPopover(anchor, label, h("p", { class: "pop-text" }, why));
+      return;
+    }
     const after = async (p: Promise<{ status: number; body: unknown }>, done?: string) => {
       const r = await p.catch(() => null);
       if (!r) toast("That did not work: akou did not answer.");
@@ -1705,29 +1759,46 @@ class App {
         if (done) toast(done, "info");
       }
     };
-    const name = h("input", {
-      value: roster.find((s) => s.spk === spk)?.name ?? "",
-      placeholder: "Name",
-      attrs: { "aria-label": `Name for ${label}` },
-    });
-    const rename = h(
-      "form",
-      {
-        class: "pop-row",
-        on: {
-          submit: (e) => {
-            e.preventDefault();
-            if (name.value.trim() === "") return;
-            void after(
-              this.t.request("POST", `/calls/${call}/speakers`, { spk, name: name.value.trim() }),
-            );
-          },
-        },
+    const me = roster.find((s) => s.spk === spk);
+    let voices: string[] = [];
+    const give = (name: string) =>
+      void after(this.t.request("POST", `/calls/${call}/speakers`, { spk, name }));
+    const field = nameField({
+      label: `Name for ${label}`,
+      value: me?.name ?? "",
+      people: () => {
+        const now = this.callId === call ? this.view() : null;
+        return now ? knownPeople(now, spk, voices) : [];
       },
-      name,
-      h("button", { type: "submit", class: "go" }, "Save name"),
+      typed: give,
+      // Someone who already speaks in this call is one person, not two with one name.
+      picked: (p: KnownPerson) => {
+        if (!p.spk) return give(p.name);
+        void after(
+          this.t.request("POST", `/calls/${call}/speakers/merge`, { from: spk, into: p.spk }),
+          `Merged into ${p.name}. Split them again from that speaker's menu.`,
+        );
+      },
+      resized: () => this.placePopover(),
+    });
+    const clear =
+      me?.name && !me.byVoice
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "name-clear",
+              on: {
+                click: () =>
+                  void after(this.t.request("POST", `/calls/${call}/speakers/unname`, { spk })),
+              },
+            },
+            "Clear name",
+          )
+        : null;
+    const others = roster.filter(
+      (s) => !s.mergedInto && s.spk !== spk && s.spk !== "you" && s.spk !== UNKNOWN_SPEAKER,
     );
-    const others = roster.filter((s) => !s.mergedInto && s.spk !== spk && s.spk !== "you");
     const into = h(
       "select",
       { attrs: { "aria-label": `Merge ${label} into` } },
@@ -1777,13 +1848,23 @@ class App {
     this.openPopover(
       anchor,
       title,
-      rename,
+      field.form,
       ...(voice.el ? [voice.el] : []),
       ...(merge ? [merge] : []),
       ...unmerge,
+      ...(clear ? [clear] : []),
     );
+    this.namePop = field;
+    // The saved voices come after the popover is open, into the list under what is being typed.
+    void this.t
+      .request<{ voices?: { name: string }[] }>("GET", "/voices")
+      .then((r) => {
+        if (r.status >= 400 || this.namePop !== field) return;
+        voices = (r.body.voices ?? []).map((x) => x.name);
+        field.refresh();
+      })
+      .catch(() => {});
     this.voicePop = { call, spk, key: voice.key, el: voice.el, after };
-    const me = roster.find((s) => s.spk === spk);
     // A name an MCP agent gave teaches akou nothing (it may be a guess): the user can say it is
     // right, which names the speaker again as the user. Offered only while akou learns voices.
     const pop = byId("popover");
@@ -1792,6 +1873,9 @@ class App {
       void this.rememberRow(call, spk, me.name, title, after);
     } else pop.dataset.remember = "no";
   }
+
+  /** The speaker popover's name field while it is open, so its list follows the call. */
+  private namePop: NameField | null = null;
 
   /** The speaker popover's voice row while it is open, so a voice that changes redraws it. */
   private voicePop: {

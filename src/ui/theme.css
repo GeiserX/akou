@@ -1090,7 +1090,7 @@ button.icon.on {
   flex-wrap: wrap;
   gap: 8px;
 }
-#people li {
+#people button {
   height: 24px;
   display: inline-flex;
   align-items: center;
@@ -1101,6 +1101,10 @@ button.icon.on {
   border: 1px solid var(--line);
   color: var(--fg);
   font-size: 12px;
+  font-weight: 400;
+}
+#people button:hover {
+  border-color: var(--faint);
 }
 #people i {
   width: 8px;
@@ -2861,6 +2865,53 @@ body:has(#player-bar:not([hidden])) #jump {
   gap: 6px;
   flex-wrap: wrap;
 }
+/* The people the name field offers, in the flow under it: the popover grows, nothing floats. */
+#name-options {
+  flex: 1 0 100%;
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+#name-options li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#name-options li:hover,
+#name-options li[aria-selected="true"] {
+  background: var(--line2);
+}
+#name-options .known {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#name-options .pop-note {
+  flex: none;
+  font-size: 11px;
+  color: var(--dim);
+}
+.name-form input {
+  flex: 1;
+  min-width: 0;
+}
+.name-clear {
+  justify-self: start;
+}
+#popover:focus-visible {
+  outline: none;
+}
+.pop-text {
+  margin: 0;
+  line-height: 1.5;
+}
 .pop-col {
   display: grid;
   gap: 6px;
@@ -3007,7 +3058,7 @@ dialog {
   font-weight: 400;
   text-transform: none;
 }
-#people li.voice {
+#people li.voice button {
   border-style: dashed;
 }
 /* The share viewer's chips do nothing, but they say who spoke: drawn at full strength, never
