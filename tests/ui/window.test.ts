@@ -487,11 +487,11 @@ describe("the notes pane is just Notes (W1.1, TS-15)", () => {
             }, on);
           await force(true);
           expect(await hiddenOffenders(page)).toEqual(["#popover shows"]);
-          expect(await watchedOffenders(page, { clear: true })).toEqual(
-            expect.arrayContaining(["#popover shows"]),
-          );
-          // Put right, so this test's own close has nothing to report.
+          expect(await watchedOffenders(page)).toEqual(expect.arrayContaining(["#popover shows"]));
+          // Put right, so this test's own close has nothing to report. The watch is cleared after
+          // that, not before: any redraw of the page in between would report the popover again.
           await force(false);
+          await watchedOffenders(page, { clear: true });
           expect(await hiddenOffenders(page)).toEqual([]);
           expect(await watchedOffenders(page)).toEqual([]);
           // A hidden page inside the hidden `#pages` host cannot show, whatever its own display
