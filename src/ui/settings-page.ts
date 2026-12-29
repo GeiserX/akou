@@ -50,6 +50,7 @@ import {
 } from "./rows.ts";
 import { type ConfigReply, changedSettings, type SchemaEntry, shownValue } from "./settings.ts";
 import { inWords, type SettingWords, wordsFor } from "./settings-labels.ts";
+import { themeGallery } from "./theme-gallery.ts";
 import { openToolsDialog } from "./tools-dialog.ts";
 import { VoicesList } from "./voices-page.ts";
 
@@ -811,6 +812,7 @@ export class SettingsPage {
       // Where one app cannot be recorded, the help says why instead of offering it.
       if (this.apps && "unavailable" in this.apps) help = `${capital(this.apps.unavailable)}.`;
     } else if (key === "capture.mic") controls = [this.micControl(id, String(value ?? ""))];
+    else if (key === "app.theme") controls = [themeGallery(id, w, String(value ?? ""))];
     else if (key === "asr.languages") controls = [this.languagesControl(id, value)];
     else if (key === "app.hotkey" && this.status.app?.hotkeyBlocked === "wayland") {
       // No shortcut akou could hold: the desktop's own, which runs the command line, is the way.

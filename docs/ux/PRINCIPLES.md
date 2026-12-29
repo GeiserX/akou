@@ -38,7 +38,7 @@ Each principle has a check. If we cannot write the check, the principle is too v
 
 13. **Honest text.** Every message names a command, flag, setting or pane that exists, in the door the user is in. The window never tells you to run a CLI command to do something the window could do. *Check:* a test scans user-facing strings for command and flag names and resolves each against the CLI registry.
 
-14. **Accessible.** Text meets WCAG AA contrast in both themes, motion respects Reduce Motion, and controls work with a screen reader and without a mouse. *Check:* an automated contrast and axe pass in the UI suite, in dark and light. axe-core comes in as a dev dependency; it never ships in the app.
+14. **Accessible.** Text meets WCAG AA contrast in every theme, motion respects Reduce Motion, and controls work with a screen reader and without a mouse. *Check:* an automated contrast and axe pass in the UI suite, in dark and light. axe-core comes in as a dev dependency; it never ships in the app.
 
 15. **Simple systems.** Prefer what already exists: presets and templates are Markdown files, marks are notepad events, automation is a hook. We add machinery only when a check shows the simple thing fails. No feature ships for show.
 

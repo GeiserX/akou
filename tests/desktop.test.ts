@@ -1449,7 +1449,8 @@ describe("[DK-M9] a call an agent starts brings the window forward where the use
       join(import.meta.dir, "..", "src", "main", "window", "native.ts"),
       "utf8",
     );
-    const body = src.match(/raise: \(\) => \{([\s\S]*?)\n {8}\},/)?.[1] ?? "";
+    const body =
+      src.match(/raise: \(\) =>\s+first\.run\(\(\) => \{([\s\S]*?)\n {10}\}\),/)?.[1] ?? "";
     const steps = [...body.matchAll(/step === "(\w+)"\) (\w+(?:\.\w+)?)\(([^)]*)\)/g)].map(
       (m) => `${m[1]} -> ${m[2]}(${m[3]})`,
     );
@@ -1465,7 +1466,7 @@ describe("[DK-M9] a call an agent starts brings the window forward where the use
     expect(src).toContain("user32.symbols.ShowWindow(hwnd, SW_SHOWNOACTIVATE)");
     expect(src).toContain("const SW_SHOWNOACTIVATE = 4;");
     // The window it raises was opened hidden and without activation.
-    expect(src).toContain("...(hidden ? { hidden: true, activate: false } : {})");
+    expect(src).toMatch(/hidden: true,\s[^}]*\.\.\.\(hidden \? \{ activate: false \} : \{\}\)/);
   });
 
   test(

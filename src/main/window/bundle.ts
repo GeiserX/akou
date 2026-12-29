@@ -13,6 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { themesCss } from "../../ui/themes.ts";
 
 export const UI_DIR = join(import.meta.dir, "..", "..", "ui");
 /**
@@ -21,6 +22,19 @@ export const UI_DIR = join(import.meta.dir, "..", "..", "ui");
  */
 export const PREBUILT_UI_DIR = join(import.meta.dir, "ui");
 const PAGES = ["index.html", "index.js", "theme.css", "share.html", "share.js"] as const;
+
+/** A page's stylesheet as it is served: the themes' colours, then the file. */
+export const stylesheet = (file: string): string =>
+  themesCss() + readFileSync(join(UI_DIR, file), "utf8");
+
+/** The desktop windows' stylesheets, each beside its page (`electrobun.config.ts`). */
+export const VIEW_CSS = ["theme.css", "indicator.css", "pill.css", "draft.css"] as const;
+
+/** Writes them into a folder, for the desktop build. */
+export function writeViewCss(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  for (const f of VIEW_CSS) writeFileSync(join(dir, f), stylesheet(f));
+}
 
 export interface UiFile {
   type: string;
@@ -90,7 +104,7 @@ export function buildUi(): Promise<UiBundle> {
     const files = new Map<string, UiFile>([
       ["/index.html", { type: TYPES.html as string, body: read("index.html") }],
       ["/index.js", { type: TYPES.js as string, body: index }],
-      ["/theme.css", { type: TYPES.css as string, body: read("theme.css") }],
+      ["/theme.css", { type: TYPES.css as string, body: stylesheet("theme.css") }],
       ["/share.html", { type: TYPES.html as string, body: read("share.html") }],
       ["/share.js", { type: TYPES.js as string, body: share }],
     ]);

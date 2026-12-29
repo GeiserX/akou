@@ -5,7 +5,6 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { formatWall } from "../src/core/log/clock.ts";
 import { fold, type Line } from "../src/core/log/fold.ts";
 import { AnthropicProvider } from "../src/main/llm/anthropic.ts";
@@ -57,6 +56,7 @@ import {
 import type { ModelRow } from "../src/ui/models-rows.ts";
 import { modelsCardText, recordBlocked, welcomeRows } from "../src/ui/models-text.ts";
 import type { AppStatus } from "../src/ui/protocol.ts";
+import { THEMES } from "../src/ui/themes.ts";
 import { LogBuilder, T0, TZ } from "./helpers.ts";
 
 function live(extra: (b: LogBuilder) => void = () => {}) {
@@ -96,12 +96,7 @@ describe("speaker hues (hark-viewer parity)", () => {
   });
 
   test("no speaker hue sits within 30 degrees of the accent, in dark or light", () => {
-    const css = readFileSync(new URL("../src/ui/theme.css", import.meta.url), "utf8");
-    // The light one is there twice: for the system's scheme and for the Appearance setting.
-    const accents = [
-      ...new Set([...css.matchAll(/--accent:\s*#([0-9a-f]{6})/gi)].map((m) => hexHue(m[1] ?? ""))),
-    ];
-    expect(accents.length).toBe(2);
+    const accents = [THEMES.light, THEMES.dark].map((t) => hexHue(t.colours.accent.slice(1)));
     const far = (hues: readonly number[]) =>
       hues.every((h) =>
         accents.every((a) => Math.min(Math.abs(h - a), 360 - Math.abs(h - a)) >= 30),

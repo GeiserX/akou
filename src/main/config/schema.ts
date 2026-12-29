@@ -24,6 +24,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACTIVATIONS } from "../../core/dictation/activation.ts";
+import { THEME_IDS } from "../../ui/themes.ts";
 import { parseCidr } from "../api/net.ts";
 import { ACCELERATOR_SETTINGS } from "../asr/accelerator.ts";
 import { CLOUD_NOT_DEFAULT, checkCloudUrl } from "../asr/cloud.ts";
@@ -199,9 +200,9 @@ export const SETTINGS = {
   },
   "app.theme": {
     type: "string",
-    values: ["system", "light", "dark"],
+    values: ["system", ...THEME_IDS],
     default: "system",
-    doc: "Whether the akou window is light or dark: `system` follows the desktop, `light` and `dark` stay that way.",
+    doc: `The colours of the akou windows. \`system\` follows the desktop between akou's own light and dark. The others stay as they are: ${THEME_IDS.map((t) => `\`${t}\``).join(", ")}.`,
   },
   "share.bind": {
     type: "string",

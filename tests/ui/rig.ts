@@ -36,6 +36,7 @@ import type {
   ProviderErrorKind,
 } from "../../src/main/llm/provider.ts";
 import { Bridge } from "../../src/main/window/bridge.ts";
+import { stylesheet } from "../../src/main/window/bundle.ts";
 import type { DictionaryEntry } from "../../src/ui/dictation-dictionary.ts";
 import type { DictationRow } from "../../src/ui/dictation-history.ts";
 import type { CaptureInput } from "../../src/ui/dictation-mic.ts";
@@ -903,7 +904,7 @@ export async function viewPage(
   const ui = join(import.meta.dir, "..", "..", "src", "ui");
   const files: Record<string, { body: string; type: string }> = {
     "index.html": { body: readFileSync(join(ui, f.html), "utf8"), type: "text/html" },
-    [f.css]: { body: readFileSync(join(ui, f.css), "utf8"), type: "text/css" },
+    [f.css]: { body: stylesheet(f.css), type: "text/css" },
     "index.js": { body: await buildEntry(f.entry), type: "text/javascript" },
   };
   const b = await launch();

@@ -1,6 +1,6 @@
 /**
- * Light and dark for every akou window (docs/ux/WINDOW.md W15.7): the `app.theme` setting, and on
- * Linux what the desktop says.
+ * The theme of every akou window (docs/ux/WINDOW.md W15.7): the `app.theme` setting, whose colours
+ * are in `src/ui/themes.ts`, and on Linux what the desktop says.
  *
  * On macOS and Windows the web view follows the system by itself. On Linux it follows GTK 3's own
  * settings, which a desktop's dark switch does not reach (docs/TRAPS.md DK-A1), so akou asks the
@@ -8,6 +8,7 @@
  */
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import type { ThemeId } from "../../ui/themes.ts";
 
 export type Scheme = "light" | "dark";
 
@@ -65,7 +66,7 @@ export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
  * The script that marks a page's root `data-theme`, which the stylesheets read, or unmarks it. It
  * also runs before the page is parsed, when there is no root yet: it then waits for it.
  */
-export function themeScript(scheme: Scheme | null): string {
-  const set = scheme ? `r.dataset.theme="${scheme}"` : "delete r.dataset.theme";
+export function themeScript(theme: ThemeId | null): string {
+  const set = theme ? `r.dataset.theme="${theme}"` : "delete r.dataset.theme";
   return `(()=>{const f=()=>{const r=document.documentElement;if(r)${set};return!!r};if(!f())new MutationObserver((_,o)=>{if(f())o.disconnect()}).observe(document,{childList:true})})();`;
 }

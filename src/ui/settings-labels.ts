@@ -9,6 +9,8 @@
  * when the words quote a key.
  */
 
+import { THEME_IDS, THEMES } from "./themes.ts";
+
 export interface SettingWords {
   label: string;
   help?: string;
@@ -28,11 +30,8 @@ export const WORDS: Readonly<Record<string, SettingWords>> = {
   },
   "app.theme": {
     label: "Appearance",
-    choices: [
-      ["system", "System"],
-      ["light", "Light"],
-      ["dark", "Dark"],
-    ],
+    help: "System follows your desktop's light or dark.",
+    choices: [["system", "System"], ...THEME_IDS.map((id) => [id, THEMES[id].name] as const)],
   },
   "recordings.root": { label: "Recordings folder" },
   "export.dir": { label: "Copy finished calls to" },

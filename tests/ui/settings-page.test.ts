@@ -16,6 +16,7 @@ import { keychainStore } from "../../src/main/config/secrets.ts";
 import { TOGGLE_COMMAND } from "../../src/main/window/hotkey.ts";
 import { onDictationPage } from "../../src/ui/dictation-page.ts";
 import { MODELS_KEYS } from "../../src/ui/models-rows.ts";
+import { THEME_IDS, THEMES } from "../../src/ui/themes.ts";
 import { tempDir } from "../helpers.ts";
 import { seedCall, standardCall, UI_TIMEOUT, type UiRig, uiRig, until, windowPage } from "./rig.ts";
 
@@ -647,7 +648,7 @@ describe("the Settings page", () => {
 
 describe("[DK-A1] the Appearance setting", () => {
   test(
-    "the window shows System, Light and Dark on every system, and the page in a browser does not",
+    "the window shows System and every theme on every system, and the page in a browser does not",
     async () => {
       await withRig({}, async (rig) => {
         for (const platform of ["darwin", "linux", "win32"]) {
@@ -656,8 +657,8 @@ describe("[DK-A1] the Appearance setting", () => {
           const row = w.page.getByRole("radiogroup", { name: "Appearance" });
           expect([
             platform,
-            await row.locator("label:has(input[type=radio])").allInnerTexts(),
-          ]).toEqual([platform, ["System", "Light", "Dark"]]);
+            await row.locator("label:has(input[type=radio]) > span").allInnerTexts(),
+          ]).toEqual([platform, ["System", ...THEME_IDS.map((id) => THEMES[id].name)]]);
           await w.close();
         }
         const page = await rig.open();

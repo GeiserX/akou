@@ -36,6 +36,7 @@ import { join } from "node:path";
 import type { DraftOpen, DraftRpc } from "../../ui/dictation-protocol.ts";
 import type { Chip, ChipAnswer } from "../../ui/pill-protocol.ts";
 import { type AppStatus, QUIT_QUESTION } from "../../ui/protocol.ts";
+import { isTheme, type ThemeId } from "../../ui/themes.ts";
 import type { Refusal } from "../call/state.ts";
 import type { DraftWindow } from "../dictation/draft.ts";
 import type { AkouApp, Announcement, WindowShell } from "../index.ts";
@@ -305,8 +306,8 @@ export interface NativeUi {
   onReopen(fn: () => void): void;
   /** Every display's work area (the screen less the menu bar and Dock), the primary first. */
   workAreas(): Rect[];
-  /** Every window, open now or later, light or dark; null follows the system (W15.7). */
-  setTheme(scheme: Scheme | null): void;
+  /** The theme of every window, open now or later; null follows the system (W15.7). */
+  setTheme(theme: ThemeId | null): void;
 }
 
 /** The user agreed to stop whatever records, because no status could name the call. */
@@ -955,7 +956,7 @@ export class Shell implements WindowShell {
   private hotkey: string | null = null;
   /** What the desktop says it is, and what the windows were last told; undefined before the first. */
   private desktopScheme: Scheme | null = null;
-  private scheme: Scheme | null | undefined;
+  private theme: ThemeId | null | undefined;
   private unwatchScheme: (() => void) | undefined;
   private quitting = false;
   /** The app has quit, so the process may end: until then every quit request is held. */
@@ -1390,10 +1391,10 @@ export class Shell implements WindowShell {
   /** Applies `app.theme`, or the desktop's own scheme under System, when either changed (W15.7). */
   private syncTheme(): void {
     const set = this.app.config().settings["app.theme"];
-    const scheme = set === "light" || set === "dark" ? set : this.desktopScheme;
-    if (scheme === this.scheme) return;
-    this.scheme = scheme;
-    this.ui.setTheme(scheme);
+    const theme = isTheme(set) ? set : this.desktopScheme;
+    if (theme === this.theme) return;
+    this.theme = theme;
+    this.ui.setTheme(theme);
   }
 
   /**

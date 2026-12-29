@@ -18,6 +18,8 @@ import type { DraftRpc } from "../../ui/dictation-protocol.ts";
 import type { IndicatorRpc } from "../../ui/indicator-protocol.ts";
 import type { PillRpc } from "../../ui/pill-protocol.ts";
 import type { AkouRpc } from "../../ui/protocol.ts";
+import type { ThemeId } from "../../ui/themes.ts";
+import { dressWindow, whenPainted } from "./chrome.ts";
 import {
   FLOATING_MASK,
   type NativeTray,
@@ -26,10 +28,13 @@ import {
   raiseSteps,
   type TrayMenuItem,
 } from "./shell.ts";
-import { type Scheme, themeScript } from "./theme.ts";
+import { themeScript } from "./theme.ts";
 
 /** A streamed answer or a long follow can outlive the SDK's default request timeout. */
 const MAX_REQUEST_MS = 600_000;
+
+/** A page that is not painted after this long gets its window anyway. */
+const FIRST_PAINT_MS = 3000;
 
 /** `GetWindowLongPtrW`'s index of the extended style, and the style that refuses activation. */
 const GWL_EXSTYLE = -20;
@@ -73,21 +78,40 @@ function restoreNoActivate(hwnd: Pointer | null): void {
 }
 
 export function electrobunUi(): NativeUi {
-  let theme: Scheme | null = null;
+  let theme: ThemeId | null = null;
   const windows = new Set<BrowserWindow>();
+  /** The windows with a ground of their own; the others are transparent around what they paint. */
+  const backed = new Set<BrowserWindow>();
+  /** The part the page does not paint: worth a log line when it fails, never a window. */
+  const dress = (win: BrowserWindow) => {
+    try {
+      dressWindow(win.ptr, theme, { backed: backed.has(win) });
+    } catch (err) {
+      console.error(`akou: the window's frame has no theme: ${(err as Error).message}`);
+    }
+  };
   /** A window that has the theme before its first paint, and hears of each change (W15.7). */
   const themed = (o: ConstructorParameters<typeof BrowserWindow>[0]): BrowserWindow => {
     const win = new BrowserWindow({ ...o, ...(theme ? { preload: themeScript(theme) } : {}) });
     windows.add(win);
+    if (!o?.transparent) backed.add(win);
+    // Under System a new window is the system's already.
+    if (theme) dress(win);
     // A change while the page still loads reaches no page, so the loaded one is told again.
     win.webview?.on("dom-ready", () => win.webview?.executeJavascript(themeScript(theme)));
-    win.on("close", () => windows.delete(win));
+    win.on("close", () => {
+      windows.delete(win);
+      backed.delete(win);
+    });
     return win;
   };
   return {
-    setTheme(scheme) {
-      theme = scheme;
-      for (const win of windows) win.webview?.executeJavascript(themeScript(scheme));
+    setTheme(next) {
+      theme = next;
+      for (const win of windows) {
+        win.webview?.executeJavascript(themeScript(next));
+        dress(win);
+      }
     },
 
     openWindow({ hidden, title, url, rpc, frame, titleBarStyle }) {
@@ -101,24 +125,31 @@ export function electrobunUi(): NativeUi {
         rpc: defined,
         frame: frame ?? { width: 1280, height: 820 },
         titleBarStyle,
-        // Hidden until `raise` shows it (DK-M9): created shown, it would take the focus.
-        ...(hidden ? { hidden: true, activate: false } : {}),
+        // Shown once its page is painted, by `show` or `raise`: until then it is a white window.
+        hidden: true,
+        // For `raise` (DK-M9): created active, it would take the focus.
+        ...(hidden ? { activate: false } : {}),
       });
+      const first = whenPainted(FIRST_PAINT_MS);
+      win.webview?.on("dom-ready", first.painted);
+      win.on("close", first.drop);
       const window: NativeWindow = {
-        show: () => {
-          win.show();
-          win.focus();
-        },
+        show: () =>
+          first.run(() => {
+            win.show();
+            win.focus();
+          }),
         // DK-M9: each OS's steps are `raiseSteps` in shell.ts, which says why.
-        raise: () => {
-          for (const step of raiseSteps(process.platform, win.isMinimized())) {
-            if (step === "restore") win.unminimize();
-            else if (step === "restoreNoActivate") restoreNoActivate(win.ptr);
-            else if (step === "joinAllSpaces") win.setVisibleOnAllWorkspaces(true);
-            else if (step === "showInactive") win.showInactive();
-            else if (step === "leaveAllSpaces") win.setVisibleOnAllWorkspaces(false);
-          }
-        },
+        raise: () =>
+          first.run(() => {
+            for (const step of raiseSteps(process.platform, win.isMinimized())) {
+              if (step === "restore") win.unminimize();
+              else if (step === "restoreNoActivate") restoreNoActivate(win.ptr);
+              else if (step === "joinAllSpaces") win.setVisibleOnAllWorkspaces(true);
+              else if (step === "showInactive") win.showInactive();
+              else if (step === "leaveAllSpaces") win.setVisibleOnAllWorkspaces(false);
+            }
+          }),
         isMinimized: () => win.isMinimized(),
         close: () => win.close(),
         size: () => {

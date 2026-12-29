@@ -22,7 +22,7 @@ import type { AppStatus } from "./protocol.ts";
 /**
  * Everyone but you gets the next hue in order of first appearance, and none of them sits on the
  * accent's hue (WINDOW section 8). You keep a hue of your own for the log's sake, but the window
- * draws you in a neutral grey (`--you` in theme.css), so the accent stays for the one primary action.
+ * draws you in a neutral colour (`you` in themes.ts), so the accent stays for the one primary action.
  */
 export const YOU_HUE = 214;
 export const HUES = [36, 145, 285, 5, 178, 58, 325, 100] as const;
@@ -43,6 +43,12 @@ export class HueBook {
     this.hues.set(spk, h);
     return h;
   }
+}
+
+/** A hue's colour in the theme (`spk1` to `spk8` in themes.ts), as a stylesheet's value. */
+export function speakerColour(hue: number): string {
+  const at = (HUES as readonly number[]).indexOf(hue);
+  return at < 0 ? "var(--you)" : `var(--spk${at + 1})`;
 }
 
 /**

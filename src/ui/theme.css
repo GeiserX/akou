@@ -1,96 +1,13 @@
-/* akou's window and share viewer. Dark and light follow the system (prefers-color-scheme), or the
-   Appearance setting, which marks the root (`data-theme`, src/main/window/theme.ts). Every colour
-   that changes is a token here: a rule in a media query of its own would not follow the setting.
-   A 22 px base that + and - move between 14 and 44 px. Speaker hues come from --h on each row. */
+/* akou's window and share viewer. Every colour is a token of the theme (src/ui/themes.ts), which the
+   build puts before this file: no colour is written here, and no rule is for one theme alone.
+   A 22 px base that + and - move between 14 and 44 px. Each row carries its speaker's colour. */
 
 :root {
-  color-scheme: dark light;
-  --bg: #0d0e10;
-  --panel: #15171a;
-  --fg: #f2f3f5;
-  --dim: #8b9099;
-  --faint: #565b64;
-  --line: #1f2226;
-  --rec: #ff453a;
-  --ok: #32d74b;
-  --warn: #ffb340;
-  --accent: #6aa8ff;
-  /* Text on the accent fill: dark on the light dark-theme blue, white on the deep light-theme one
-     (both at least 4.5:1). */
-  --on-accent: #06101f;
-  --agent: #c792ea;
-  /* Information, never the accent: the glyph before a dim sentence. */
-  --info: #5ad1c8;
-  /* You, in the transcript and the speaker chips: a neutral grey, never a hue near the accent. */
-  --you: #b7bdc6;
-  --raised: #1b1e22;
-  --line2: #2a2e34;
-  /* A speaker's colour, after its hue. */
-  --spk: 85% 70%;
-  --disc: #6b1d19;
-  --menu-shadow: rgb(0 0 0 / 0.45);
-  --card: 6%;
-  --card-line: 18%;
   --offer: var(--dim);
-  /* The chosen segment, and a switch that is off. */
-  --chosen: #3a3f46;
-  --off: #3a3f46;
+  --card: 6%;
+  --card-line: 20%;
+  --hover: color-mix(in srgb, var(--fg) 3%, transparent);
   --size: 22px;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --bg: #fbfbfa;
-    --panel: #f1f1ef;
-    --fg: #15171a;
-    --dim: #6b7079;
-    --faint: #a3a7ae;
-    --line: #e4e4e1;
-    --accent: #1f5fd6;
-    --on-accent: #fff;
-    --agent: #7b3fb0;
-    --info: #0f8a82;
-    --you: #4f555d;
-    --raised: #ffffff;
-    --line2: #d6d6d2;
-    --spk: 70% 36%;
-    --disc: #f3b4ae;
-    --menu-shadow: rgb(0 0 0 / 0.12);
-    --card: 5%;
-    --card-line: 22%;
-    /* --dim is 4.4:1 on the panel and 4.3:1 on the played line's fill. One shade darker passes
-       4.5:1 on every surface an offer or a popover note sits on. */
-    --offer: #5c6169;
-    --chosen: #d6d6d2;
-    --off: #a3a7ae;
-  }
-}
-/* The same values, for the setting. */
-:root[data-theme="light"] {
-  color-scheme: light;
-  --bg: #fbfbfa;
-  --panel: #f1f1ef;
-  --fg: #15171a;
-  --dim: #6b7079;
-  --faint: #a3a7ae;
-  --line: #e4e4e1;
-  --accent: #1f5fd6;
-  --on-accent: #fff;
-  --agent: #7b3fb0;
-  --info: #0f8a82;
-  --you: #4f555d;
-  --raised: #ffffff;
-  --line2: #d6d6d2;
-  --spk: 70% 36%;
-  --disc: #f3b4ae;
-  --menu-shadow: rgb(0 0 0 / 0.12);
-  --card: 5%;
-  --card-line: 22%;
-  --offer: #5c6169;
-  --chosen: #d6d6d2;
-  --off: #a3a7ae;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 * {
@@ -214,17 +131,17 @@ button.pill {
   color: var(--dim);
 }
 .pill.shared {
-  background: var(--rec);
-  border-color: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  border-color: var(--rec-fill);
+  color: var(--on-rec);
   font-weight: 700;
 }
 .pill.shared button {
   padding: 2px 8px;
   font-size: 11px;
-  color: #fff;
+  color: var(--on-rec);
   background: transparent;
-  border-color: #fff;
+  border-color: var(--on-rec);
 }
 #controls {
   margin-left: auto;
@@ -253,6 +170,10 @@ input,
 textarea {
   font-weight: 400;
 }
+:where(input, textarea)::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
 button {
   cursor: pointer;
   white-space: nowrap;
@@ -267,12 +188,12 @@ button:disabled {
 button.on {
   background: var(--warn);
   border-color: var(--warn);
-  color: #1a1300;
+  color: var(--on-warn);
 }
 button.stop {
-  background: var(--rec);
-  border-color: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  border-color: var(--rec-fill);
+  color: var(--on-rec);
 }
 /* One accent per screen (the design's rules): a primary action is a neutral fill in the text colour,
    and the accent fill is the welcome's alone: its Download, or the setup's Continue. */
@@ -425,7 +346,7 @@ body.welcoming #composer #controls {
   border: 1px solid var(--line2);
   border-radius: 8px;
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 #workspace-menu[hidden] {
   display: none;
@@ -662,7 +583,7 @@ body.welcoming #composer #controls {
   border: 1px solid var(--line2);
   border-radius: 10px;
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 #live-menu[hidden],
 #call-menu[hidden] {
@@ -1001,7 +922,7 @@ button.rec.on .disc i::after {
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: #fff;
+  background: var(--stop);
 }
 button.rec kbd {
   font:
@@ -1160,7 +1081,7 @@ button.icon.on {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: hsl(var(--h) var(--spk));
+  background: var(--spk);
 }
 #people .len {
   color: var(--faint);
@@ -1229,12 +1150,12 @@ button.icon.on {
 #banner.lag,
 #banner.permission {
   background: var(--warn);
-  color: #1a1300;
+  color: var(--on-warn);
   font-weight: 600;
 }
 #banner.dead {
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-weight: 700;
   font-size: 16px;
   padding: 14px 24px;
@@ -1265,17 +1186,17 @@ button.icon.on {
   flex-direction: column;
 }
 #final.failed {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #final.done {
   color: var(--ok);
 }
 #login-error {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #fatal {
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-weight: 700;
 }
 
@@ -1588,7 +1509,7 @@ body.inset #ask-row {
   font-variant-numeric: tabular-nums;
 }
 #welcome .actions .step-note.failed {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #models-progress {
   appearance: none;
@@ -1645,7 +1566,7 @@ body.inset #ask-row {
 
 #welcome .setup-issue {
   margin: 12px 0 0;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 #welcome .setup-bar {
@@ -1938,7 +1859,7 @@ body.inset #ask-row {
   vertical-align: 1px;
 }
 #calls li.failed .when {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #calls .none {
   margin: 4px 8px 0;
@@ -1972,11 +1893,11 @@ body.inset #ask-row {
 }
 #readiness[data-state="ready"] .dot {
   background: var(--ok);
-  box-shadow: 0 0 0 3px rgba(50, 215, 75, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
 }
 #readiness[data-state="missing"] .dot {
   background: var(--warn);
-  box-shadow: 0 0 0 3px rgba(255, 179, 64, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent);
 }
 #readiness-text {
   font-weight: 500;
@@ -2044,7 +1965,7 @@ main {
   --c: var(--faint);
 }
 .row[data-h] {
-  --c: hsl(var(--h) var(--spk));
+  --c: var(--spk);
 }
 /* You are a neutral grey in both appearances (--you): the accent's blue is for the primary action. */
 .row[data-h][data-spk="you"] {
@@ -2367,7 +2288,7 @@ main {
 .a-card .more-answer {
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+  border-top: 1px solid var(--line);
 }
 .a-card .more-answer .ask-status {
   display: block;
@@ -2815,8 +2736,8 @@ button.cite:hover {
   left: 50%;
   top: 66px;
   transform: translateX(-50%);
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-size: 13px;
   padding: 9px 16px;
   border-radius: 8px;
@@ -2844,8 +2765,8 @@ button.cite:hover {
   display: none;
 }
 #toast-held > div {
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-size: 13px;
   padding: 9px 16px;
   border-radius: 8px;
@@ -2867,7 +2788,7 @@ button.cite:hover {
   bottom: 26px;
   transform: translateX(-50%);
   border-radius: 999px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 24px var(--menu-shadow);
   display: none;
 }
 .scrolled #jump {
@@ -2889,7 +2810,7 @@ body:has(#player-bar:not([hidden])) #jump {
   border-radius: 10px;
   padding: 10px;
   font-size: 13px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 30px var(--menu-shadow);
   display: grid;
   gap: 8px;
 }
@@ -3143,7 +3064,7 @@ p.pop-note {
   border-radius: 8px;
   padding: 4px;
   font-size: 13px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 30px var(--menu-shadow);
 }
 #line-menu [role="menuitem"],
 #calls-menu [role="menuitem"] {
@@ -3161,7 +3082,7 @@ p.pop-note {
   background: var(--line2);
 }
 #calls-menu [role="menuitem"].danger {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #calls-menu [role="menuitem"][aria-disabled="true"] {
   color: var(--faint);
@@ -3467,7 +3388,7 @@ p.pop-note {
 .pg-row .issue {
   display: block;
   margin-top: 2px;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 .pg-ctl {
@@ -3495,7 +3416,7 @@ button.pg-link {
 }
 button.pg-link:hover,
 .pg-row.pg-flash {
-  background: rgba(242, 243, 245, 0.03);
+  background: var(--hover);
 }
 .pg-row.pg-flash {
   box-shadow: inset 2px 0 0 var(--dim);
@@ -3523,16 +3444,16 @@ input.pg-switch::after {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #e9ebee;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: var(--knob);
+  box-shadow: 0 1px 2px var(--menu-shadow);
   transition: left 0.15s;
 }
 input.pg-switch:checked {
-  background: #2fb34a;
+  background: var(--on);
 }
 input.pg-switch:checked::after {
   left: 16px;
-  background: #fff;
+  background: var(--knob-on);
 }
 input.pg-switch:disabled {
   opacity: 0.45;
@@ -3580,16 +3501,147 @@ input.pg-switch:disabled {
 .pg-seg label:has(input:disabled:checked) {
   color: var(--dim);
 }
+/* The themes: a radio group of small pictures of the window, each painted by its own theme
+   (theme-gallery.ts). The chosen one has a ring and a check, so it is not told by colour alone. */
+.pg-row[data-key="app.theme"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+.pg-row[data-key="app.theme"] .pg-ctl {
+  max-width: none;
+}
+.pg-themes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 14px 12px;
+}
+.pg-themes label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pg-themes label:hover,
+.pg-themes label:has(input:checked) {
+  color: var(--fg);
+}
+.pg-themes input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.pg-themes label:has(input:checked) > span::before {
+  content: "✓ " / "";
+}
+:where(.tp, .tp i) {
+  display: block;
+  font-style: normal;
+}
+.tp {
+  display: flex;
+  height: 78px;
+  overflow: hidden;
+  border-radius: 8px;
+  outline: 1px solid var(--faint);
+}
+.pg-themes label:has(input:checked) .tp {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.pg-themes label:has(input:focus-visible) .tp {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.tp-win {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  background: var(--bg);
+}
+.tp-win:not(:only-child) .tp-side {
+  display: none;
+}
+.tp-side {
+  width: 30px;
+  padding: 10px 6px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.tp-side i {
+  height: 3px;
+  margin-bottom: 5px;
+  border-radius: 2px;
+  background: var(--faint);
+}
+.tp-side i:first-child {
+  background: var(--fg);
+}
+.tp-main {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 8px;
+}
+.tp-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.tp-rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rec);
+}
+.tp-go {
+  width: 18px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.tp-line {
+  margin-bottom: 5px;
+  padding-left: 5px;
+  border-left: 2px solid var(--spk1);
+}
+.tp-line b {
+  display: block;
+  color: var(--spk1);
+  font-size: 9px;
+  line-height: 11px;
+}
+.tp-two {
+  border-color: var(--spk2);
+}
+.tp-two b {
+  color: var(--spk2);
+}
+.tp-line i {
+  height: 3px;
+  margin-top: 1px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+.tp-line i:last-child {
+  width: 60%;
+  margin-top: 2px;
+  background: var(--dim);
+}
 select.pg-select,
 .pg-row .language-chips + select,
 .pg-row .dictation-languages select {
   height: 28px;
   padding: 0 26px 0 10px;
   border-radius: 6px;
-  background:
-    var(--panel)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m5 6 3-3 3 3M5 10l3 3 3-3' fill='none' stroke='%238b9099' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    no-repeat right 8px center / 12px 12px;
+  background: var(--panel) var(--caret) no-repeat right 8px center / 12px 12px;
   border: 1px solid var(--line2);
   appearance: none;
   font-size: 12px;
@@ -3660,7 +3712,7 @@ textarea.pg-input.pg-lines {
     "SF Pro Text",
     system-ui,
     sans-serif;
-  color: #c3c7cd;
+  color: var(--fg);
   white-space: nowrap;
 }
 .pg-row .recorder {
@@ -3682,7 +3734,7 @@ textarea.pg-input.pg-lines {
   white-space: normal;
 }
 .pg-row .recorder-note.issue {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 .pg-row .recorder-note:empty {
   display: none;
@@ -3791,9 +3843,9 @@ select.pg-chip.add,
   width: 420px;
   padding: 4px;
   border-radius: 8px;
-  background: #212429;
-  border: 1px solid #33373e;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  background: var(--raised);
+  border: 1px solid var(--line2);
+  box-shadow: 0 12px 32px var(--menu-shadow);
 }
 .pg-menu > div {
   display: flex;
@@ -3864,7 +3916,7 @@ input.pg-radio {
   margin: 2px 0 0;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid #4a4f57;
+  border: 1.5px solid var(--faint);
   background: none;
   cursor: inherit;
 }
@@ -3915,7 +3967,7 @@ input.pg-radio:focus-visible {
 }
 /* The press that forgets or joins, once the first one asked (the Voices list). */
 #settings-voices .pg-btn.armed {
-  color: var(--rec);
+  color: var(--rec-text);
   border-color: var(--rec);
 }
 #settings-voices .voice-rename .pg-input {
@@ -3942,7 +3994,7 @@ input.pg-radio:focus-visible {
   opacity: 0.5;
 }
 .pg-row:has(.pg-remove):hover {
-  background: rgba(242, 243, 245, 0.03);
+  background: var(--hover);
 }
 .pg-progress {
   display: flex;
@@ -3994,7 +4046,7 @@ input.pg-radio:focus-visible {
 .pg-state.ok .ico {
   width: 12px;
   height: 12px;
-  color: #2fb34a;
+  color: var(--ok);
 }
 .pg-keys {
   display: inline-flex;
@@ -4040,7 +4092,7 @@ meter.pg-lvl::-webkit-meter-bar {
 meter.pg-lvl::-webkit-meter-optimum-value,
 meter.pg-lvl::-webkit-meter-suboptimum-value,
 meter.pg-lvl::-webkit-meter-even-less-good-value {
-  background: #2fb34a;
+  background: var(--ok);
 }
 #page-dictation .pg-row[hidden],
 #page-dictation .apps-body[hidden] {
@@ -4099,7 +4151,7 @@ meter.pg-lvl::-webkit-meter-even-less-good-value {
 }
 .apps-body {
   border-top: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.12);
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
 }
 .apps-body .pg-row {
   padding-left: 46px;
@@ -4113,7 +4165,7 @@ meter.pg-lvl::-webkit-meter-even-less-good-value {
 .pg-apps > .issue {
   display: block;
   padding: 0 14px 10px;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 .pg-setup {
@@ -4219,7 +4271,7 @@ ul.pg-list {
 #dictionary-issue {
   display: block;
   margin: 6px 4px 0;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 .pg-ro .pg-name,
@@ -4277,7 +4329,7 @@ ul.pg-list {
 }
 .hist-row:hover,
 .hist-row.menu-open {
-  background: rgba(242, 243, 245, 0.03);
+  background: var(--hover);
 }
 /* Out of the row's way until it is under the pointer or the keyboard, so the text runs the
    row's width; then over the row's right end, on the row's own colour, so no row changes height
@@ -4291,7 +4343,7 @@ ul.pg-list {
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--panel), #f2f3f5 3%) 28px
+    color-mix(in srgb, var(--panel), var(--fg) 3%) 28px
   );
   opacity: 0;
 }
@@ -4340,11 +4392,11 @@ ul.pg-list {
 /* The press that deletes, once the first one asked. */
 .pg-textlink.armed,
 .hist-menu > button.armed {
-  color: var(--rec);
+  color: var(--rec-text);
   font-weight: 500;
 }
 .hist-menu hr {
   border: 0;
-  border-top: 1px solid #33373e;
+  border-top: 1px solid var(--line2);
   margin: 4px 2px;
 }

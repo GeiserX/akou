@@ -1,18 +1,16 @@
 /**
- * Light and dark (docs/ux/WINDOW.md W15.7, docs/TRAPS.md DK-A1): the setting, what the Linux
- * desktop says, and the stylesheets that follow both.
+ * Which theme the windows wear (docs/ux/WINDOW.md W15.7, docs/TRAPS.md DK-A1): the setting and what
+ * the Linux desktop says. The themes themselves are tests/themes.test.ts's.
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { SETTINGS } from "../src/main/config/schema.ts";
+import { resolvePaths } from "../src/main/config/paths.ts";
+import { buildSettings, SETTINGS } from "../src/main/config/schema.ts";
 import type { Bridge } from "../src/main/window/bridge.ts";
 import { Shell, type ShellApp } from "../src/main/window/shell.ts";
 import { portalScheme, themeScript } from "../src/main/window/theme.ts";
+import { THEME_IDS, type ThemeId } from "../src/ui/themes.ts";
 import { fakeUi } from "./shell-helpers.ts";
-
-const UI = join(import.meta.dir, "..", "src", "ui");
 
 describe("[DK-A1] A dark desktop and a light window", () => {
   test("the portal's answer and its change signal are read; anything else is not about the scheme", () => {
@@ -67,55 +65,58 @@ describe("[DK-A1] A dark desktop and a light window", () => {
     expect(f.themes.at(-1)).toBe("light");
     say("dark");
     expect(f.themes.at(-1)).toBe("light");
+    settings["app.theme"] = "nord";
+    await refresh();
+    expect(f.themes.at(-1)).toBe("nord");
     settings["app.theme"] = "system";
+    await refresh();
+    expect(f.themes.at(-1)).toBe("dark");
+    // A name no theme has never reaches a window: the desktop's scheme does.
+    settings["app.theme"] = "nrod";
     await refresh();
     expect(f.themes.at(-1)).toBe("dark");
   });
 });
 
 describe("the setting", () => {
-  test("System, Light and Dark, following the system until changed", () => {
-    expect(SETTINGS["app.theme"]).toMatchObject({
-      values: ["system", "light", "dark"],
-      default: "system",
-    });
+  test("System first, akou's own light and dark, then the others; System until changed", () => {
+    const spec = SETTINGS["app.theme"];
+    expect(spec.default).toBe("system");
+    expect(spec.values.slice(0, 3)).toEqual(["system", "light", "dark"]);
+    expect(spec.values.slice(1)).toEqual(THEME_IDS);
+    expect(THEME_IDS.length).toBeGreaterThanOrEqual(12);
+    for (const id of THEME_IDS) expect(spec.doc).toContain(`\`${id}\``);
+  });
+
+  test("a theme this akou does not have is System, with a message that names the ones it has", () => {
+    const load = (theme: unknown) =>
+      buildSettings(
+        resolvePaths({ AKOU_HOME: "/tmp/akou-theme" }, "linux"),
+        { "app.theme": theme },
+        {},
+      );
+    const known = load("nord");
+    expect(known.issues).toEqual([]);
+    expect(known.settings["app.theme"]).toBe("nord");
+    for (const bad of ["nrod", "Nord", "", 3, null]) {
+      const r = load(bad);
+      expect(r.settings["app.theme"]).toBe("system");
+      expect(r.issues.map((i) => i.key)).toEqual(["app.theme"]);
+    }
+    expect(load("nrod").issues[0]?.message).toBe(
+      `app.theme: must be one of system, ${THEME_IDS.join(", ")}; using the default`,
+    );
   });
 
   test("the script marks the page, and System unmarks it", () => {
     const root = { dataset: {} as Record<string, string> };
-    const run = (scheme: "light" | "dark" | null) =>
+    const run = (scheme: ThemeId | null) =>
       new Function("document", themeScript(scheme))({ documentElement: root });
     run("dark");
     expect(root.dataset.theme).toBe("dark");
+    run("rose-pine");
+    expect(root.dataset.theme).toBe("rose-pine");
     run(null);
     expect(root.dataset.theme).toBeUndefined();
   });
-});
-
-describe("every stylesheet: the override says what the system's scheme says", () => {
-  const body = (css: string, open: string) => {
-    const at = css.indexOf(open);
-    if (at < 0) return null;
-    const from = at + open.length;
-    return css
-      .slice(from, css.indexOf("}", from))
-      .replace(/\/\*.*?\*\//gs, "")
-      .split(";")
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("color-scheme"));
-  };
-  for (const [file, scheme, other] of [
-    ["theme.css", "light", "dark"],
-    ["indicator.css", "dark", "light"],
-    ["pill.css", "dark", "light"],
-    ["draft.css", "dark", "light"],
-  ] as const)
-    test(file, () => {
-      const css = readFileSync(join(UI, file), "utf8");
-      const system = body(css, `:root:not([data-theme="${other}"]) {`);
-      expect(system?.length).toBeGreaterThan(3);
-      expect(body(css, `:root[data-theme="${scheme}"] {`)).toEqual(system);
-      // One block for the system's scheme: a rule in another would not follow the setting.
-      expect(css.split("@media (prefers-color-scheme").length - 1).toBe(1);
-    });
 });
