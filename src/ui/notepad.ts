@@ -174,7 +174,9 @@ export class NotepadPane {
     const draft = this.timed(this.draft, Date.now(), this.d.view());
     const call = this.d.call();
     this.input.value = "";
-    this.fit();
+    // At once, not at the next frame: a note typed and sent within one frame leaves the list its old
+    // height but off its end, which no observer reports and the scroll event reads as the user's.
+    this.refit();
     this.draft = null;
     if (!call || !draft || text === "") return this.saving;
     // The user's own note brings the list back to the end, where it shows.
@@ -195,7 +197,7 @@ export class NotepadPane {
       // again at the keystroke or Enter that comes after, as any idle draft is.
       if (this.d.call() === call && this.input.value.trim() === "") {
         this.input.value = text;
-        this.fit();
+        this.refit();
         // clock: the moment the note came back to the box.
         this.draft = { ...draft, last: Date.now() };
       }

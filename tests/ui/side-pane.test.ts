@@ -290,6 +290,36 @@ describe("the notes follow a new size", () => {
     },
     UI_TIMEOUT,
   );
+
+  test(
+    "[W6.26] a note typed and sent within one frame does not lose the newest note",
+    async () => {
+      await withPane(async (page) => {
+        await page.setViewportSize({ width: 1440, height: 560 });
+        // At the largest text the empty box shows its hint in two rows, as it does at the default
+        // with a wider system font: the first letter makes it one row, and Enter two again.
+        await press(page, "#side-larger", 7);
+        const gap = () =>
+          page.$eval("#pane-notes", (p) => p.scrollHeight - p.scrollTop - p.clientHeight);
+        await until(async () => (await gap()) <= 4, 3000, "the end");
+        const rows = await page.evaluate(() => {
+          const box = document.querySelector("#note-input") as HTMLTextAreaElement;
+          const empty = box.clientHeight;
+          box.value = "my note";
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+          const typed = box.clientHeight;
+          box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          return { empty, typed, sent: box.clientHeight };
+        });
+        // Positive control: the box did change its rows and back.
+        expect([rows.typed < rows.empty, rows.sent]).toEqual([true, rows.empty]);
+        await until(async () => (await page.locator("#notes .note").count()) === 5, 5000, "sent");
+        await page.waitForTimeout(200);
+        expect(await gap()).toBeLessThanOrEqual(4);
+      });
+    },
+    UI_TIMEOUT,
+  );
 });
 
 describe("[W6.30] the side pane's width", () => {
@@ -335,6 +365,27 @@ describe("[W6.30] the side pane's width", () => {
         expect(await width(page)).toBe(516);
         await page.keyboard.press("Enter");
         expect(await width(page)).toBe(340);
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "in a small window the pane gives way before the transcript, down to its narrowest",
+    async () => {
+      await withPane(async (page) => {
+        for (const [window, pane, transcript] of [
+          [900, 288, 452],
+          [820, 276, 384],
+          [800, 256, 384],
+          [480, 256, 64],
+        ] as const) {
+          await page.setViewportSize({ width: window, height: 860 });
+          await until(async () => (await width(page)) === pane, 3000, `${pane} px at ${window}`);
+          expect(await width(page, "#scroller"), `transcript at ${window}`).toBe(transcript);
+        }
+        await page.setViewportSize({ width: 1440, height: 860 });
+        await until(async () => (await width(page)) === 340, 3000, "the default again");
       });
     },
     UI_TIMEOUT,

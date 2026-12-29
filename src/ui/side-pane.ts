@@ -16,6 +16,8 @@ const WIDTH_KEY = "akou.side.width";
  */
 const MIN_REM = 16;
 const TRANSCRIPT_REM = 44;
+/** In a window too small for that, the default pane gives way down to its narrowest for this much. */
+const SMALL_REM = 24;
 /** One press of an arrow key on the edge, in px. */
 const STEP = 16;
 
@@ -25,13 +27,15 @@ function saved(key: string, min: number, max: number): number | null {
   return n >= min && n <= max ? n : null;
 }
 
-/** The widths the pane may take in a window: the default stays reachable in the smallest one. */
+/** The widths the pane may take in a window. The default gives way too, but never under `MIN_REM`. */
 export function sideLimits(o: { window: number; sidebar: number; rem: number; default: number }): {
   min: number;
   max: number;
 } {
-  const room = Math.floor(o.window - o.sidebar - TRANSCRIPT_REM * o.rem);
-  return { min: MIN_REM * o.rem, max: Math.max(o.default, room) };
+  const min = MIN_REM * o.rem;
+  const room = (transcript: number) => Math.floor(o.window - o.sidebar - transcript * o.rem);
+  const small = Math.max(min, Math.min(o.default, room(SMALL_REM)));
+  return { min, max: Math.max(small, room(TRANSCRIPT_REM)) };
 }
 
 export class SidePane {
@@ -74,7 +78,8 @@ export class SidePane {
     const narrow = matchMedia("(max-width: 1247px)").matches;
     const dflt = (narrow ? 18 : 21.25) * rem;
     const sidebar = (narrow ? 10 : 13.75) * rem;
-    return { ...sideLimits({ window: innerWidth, sidebar, rem, default: dflt }), default: dflt };
+    const l = sideLimits({ window: innerWidth, sidebar, rem, default: dflt });
+    return { ...l, default: Math.min(dflt, l.max) };
   }
 
   private setWidth(px: number | null): void {
@@ -94,8 +99,7 @@ export class SidePane {
   private draw(): void {
     const l = this.limits();
     const root = document.documentElement.style;
-    if (this.width === null) root.removeProperty("--side-width");
-    else root.setProperty("--side-width", `${this.shown()}px`);
+    root.setProperty("--side-width", `${this.shown()}px`);
     this.edge.setAttribute("aria-valuemin", String(l.min));
     this.edge.setAttribute("aria-valuemax", String(l.max));
     this.edge.setAttribute("aria-valuenow", String(this.shown()));
