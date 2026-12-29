@@ -1,0 +1,226 @@
+/**
+ * The side pane's text size and width (WINDOW W6.29, W6.30): one size scales everything in it, its
+ * edge drags within limits, both are kept, and the transcript keeps its own font and its room.
+ */
+
+import { describe, expect, test } from "bun:test";
+import type { Page } from "playwright-core";
+import { tempDir } from "../helpers.ts";
+import { seedCall, standardCall, T0, UI_TIMEOUT, uiRig, until } from "./rig.ts";
+
+const LONG = "a note that is long enough to take more than one row in the side pane of the window";
+
+async function withPane(fn: (page: Page, id: string) => Promise<void>): Promise<void> {
+  const t = tempDir("akou-ui-");
+  const id = seedCall(t.dir, (b) => {
+    standardCall(b);
+    const note = (n: number, text: string, by: string) =>
+      b.add({
+        type: "note",
+        id: `n000${n}`,
+        rev: 1,
+        text,
+        w: T0 + n * 1000,
+        afterSeq: 3,
+        by,
+      } as never);
+    note(1, `[] ${LONG}`, "user");
+    note(2, LONG, "agent:claude-code");
+    b.add({ type: "ask", id: "q0001", q: "What did Ben say?", by: "user" });
+    b.add({
+      type: "answer",
+      ask: "q0001",
+      text: "Ben wants to move the build [#l000002].",
+      cites: ["l000002"],
+      model: "fake",
+      pack: { mode: "whole", tokens: 100 },
+    });
+  }).id;
+  const rig = await uiRig({ home: t.dir });
+  try {
+    const page = await rig.open(id);
+    page.setDefaultTimeout(5000);
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.waitForSelector("#notes .note >> nth=1");
+    await page.waitForSelector("#ask-out .a-card");
+    await fn(page, id);
+  } finally {
+    await rig.close();
+    t.cleanup();
+  }
+}
+
+/** Every kind of text in the pane. */
+const TEXTS = [
+  "#ask-input",
+  "#ask-out .question",
+  "#ask-out .answer",
+  "#ask-out .lbl",
+  "#ask-out button.cite",
+  "#notes-title",
+  "#notes-count",
+  "#notes .note-text",
+  "#notes .gutter",
+  "#notes .tag",
+  "#notes .author",
+  "#note-input",
+  "#note-hints",
+  "#note-hints code",
+  "#ask-row .ask-route",
+];
+const sizes = (page: Page) =>
+  page.evaluate(
+    (all) =>
+      all.map((s) => {
+        const el = document.querySelector(s);
+        if (!el) throw new Error(`no ${s}`);
+        return Number.parseFloat(getComputedStyle(el).fontSize);
+      }),
+    TEXTS,
+  );
+const rowFont = (page: Page) => page.$eval("#lines .row", (el) => getComputedStyle(el).fontSize);
+const width = async (page: Page, sel = "#side") =>
+  Math.round((await page.locator(sel).boundingBox())?.width ?? 0);
+const press = async (page: Page, sel: string, n: number) => {
+  for (let i = 0; i < n; i++) await page.dispatchEvent(sel, "click");
+};
+async function drag(page: Page, dx: number): Promise<void> {
+  const b = await page.locator("#side-edge").boundingBox();
+  if (!b) throw new Error("no edge");
+  const [x, y] = [b.x + b.width / 2, b.y + 300];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, y);
+  await page.mouse.move(x + dx, y);
+  await page.mouse.up();
+}
+
+describe("[W6.29] the side pane's text size", () => {
+  test(
+    "15 px at first; the buttons scale every text in the pane together, within limits, and it is kept",
+    async () => {
+      await withPane(async (page) => {
+        const base = await sizes(page);
+        expect(base[TEXTS.indexOf("#notes .note-text")]).toBe(15);
+        const transcript = await rowFont(page);
+        await page.click("#side-larger");
+        for (const [i, px] of (await sizes(page)).entries())
+          expect(px / (base[i] as number), TEXTS[i]).toBeCloseTo(16 / 15, 2);
+        await press(page, "#side-larger", 20);
+        for (const [i, px] of (await sizes(page)).entries())
+          expect(px / (base[i] as number), TEXTS[i]).toBeCloseTo(22 / 15, 2);
+        expect(await page.locator("#side-larger").getAttribute("aria-disabled")).toBe("true");
+        // Nothing runs out of the pane at the largest.
+        expect(
+          await page.$eval("#side", (el) => {
+            const edge = el.getBoundingClientRect().right;
+            return [...el.querySelectorAll("*")]
+              .filter((x) => !x.closest(".vh") && x.getBoundingClientRect().right > edge + 1)
+              .map((x) => x.id || x.className.toString());
+          }),
+        ).toEqual([]);
+        await press(page, "#side-smaller", 20);
+        expect((await sizes(page))[TEXTS.indexOf("#notes .note-text")]).toBe(12);
+        expect(await page.locator("#side-smaller").getAttribute("aria-disabled")).toBe("true");
+        await press(page, "#side-larger", 6);
+        await page.reload();
+        await page.waitForSelector("#notes .note >> nth=1");
+        expect((await sizes(page))[TEXTS.indexOf("#notes .note-text")]).toBe(18);
+        // A size from outside the limits is not taken.
+        await page.evaluate(() => localStorage.setItem("akou.side.size", "90"));
+        await page.reload();
+        await page.waitForSelector("#notes .note >> nth=1");
+        expect((await sizes(page))[TEXTS.indexOf("#notes .note-text")]).toBe(15);
+        expect(await rowFont(page)).toBe(transcript);
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "+ and - stay the transcript's keys, and the note box fits its text again at a new size",
+    async () => {
+      await withPane(async (page) => {
+        const before = Number.parseFloat(await rowFont(page));
+        await page.focus("#side-larger");
+        await page.keyboard.press("+");
+        expect(Number.parseFloat(await rowFont(page))).toBe(before + 2);
+        expect((await sizes(page))[TEXTS.indexOf("#notes .note-text")]).toBe(15);
+        await page.fill("#note-input", `${LONG}, and then some more words`);
+        const box = () =>
+          page.$eval("#note-input", (el) => ({ h: el.clientHeight, all: el.scrollHeight }));
+        const small = await box();
+        await press(page, "#side-larger", 7);
+        const large = await box();
+        expect(large.h).toBeGreaterThan(small.h);
+        expect(large.all).toBeLessThanOrEqual(large.h + 1);
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
+describe("[W6.30] the side pane's width", () => {
+  test(
+    "its edge drags, stops at both limits, is kept, and a double click brings the default back",
+    async () => {
+      await withPane(async (page) => {
+        expect(await width(page)).toBe(340);
+        await drag(page, -100);
+        expect(await width(page)).toBe(440);
+        await page.reload();
+        await page.waitForSelector("#notes .note >> nth=1");
+        expect(await width(page)).toBe(440);
+        await drag(page, -900);
+        // The transcript keeps the 704 px its composer row needs.
+        expect(await width(page, "#scroller")).toBe(704);
+        await drag(page, 1200);
+        expect(await width(page)).toBe(256);
+        expect(await page.locator("#side-edge").getAttribute("aria-valuenow")).toBe("256");
+        await page.locator("#side-edge").dblclick({ position: { x: 4, y: 300 } });
+        expect(await width(page)).toBe(340);
+        await page.reload();
+        await page.waitForSelector("#notes .note >> nth=1");
+        expect(await width(page)).toBe(340);
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "the arrows move the edge, Home and End go to the limits, Enter to the default",
+    async () => {
+      await withPane(async (page) => {
+        await page.focus("#side-edge");
+        await page.keyboard.press("ArrowLeft");
+        expect(await width(page)).toBe(356);
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ArrowRight");
+        expect(await width(page)).toBe(324);
+        await page.keyboard.press("Home");
+        expect(await width(page)).toBe(256);
+        await page.keyboard.press("End");
+        expect(await width(page)).toBe(516);
+        await page.keyboard.press("Enter");
+        expect(await width(page)).toBe(340);
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a smaller window narrows a wide pane only while it is small, and never below its default",
+    async () => {
+      await withPane(async (page) => {
+        await page.focus("#side-edge");
+        await page.keyboard.press("End");
+        expect(await width(page)).toBe(516);
+        await page.setViewportSize({ width: 900, height: 860 });
+        await until(async () => (await width(page)) === 288, 3000, "the narrow default");
+        await page.setViewportSize({ width: 1440, height: 860 });
+        await until(async () => (await width(page)) === 516, 3000, "the width chosen");
+      });
+    },
+    UI_TIMEOUT,
+  );
+});

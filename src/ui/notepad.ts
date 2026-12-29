@@ -79,6 +79,8 @@ export class NotepadPane {
   private saving: Promise<void> = Promise.resolve();
   /** The note being edited in place. Its row stays put on a redraw, which would drop the edit. */
   private editing: string | null = null;
+  /** Sizes the field of the note being edited; stale once it closed, when it measures nothing. */
+  private fitEdit: (() => void) | null = null;
 
   constructor(private readonly d: NotepadDeps) {
     this.input.addEventListener("input", () => this.onInput());
@@ -97,6 +99,12 @@ export class NotepadPane {
     const follow = new ResizeObserver(() => this.follow());
     follow.observe(this.pane);
     follow.observe(this.list);
+  }
+
+  /** The pane's text or width changed: the note box, and a note being edited, take their rows again. */
+  refit(): void {
+    this.fit();
+    this.fitEdit?.();
   }
 
   private atEnd(): boolean {
@@ -288,7 +296,8 @@ export class NotepadPane {
     });
     input.value = whole;
     span.replaceWith(input);
-    autosize(input, 12, true)();
+    this.fitEdit = autosize(input, 12, true);
+    this.fitEdit();
     input.focus();
     this.editing = id;
     // An edit is saved on Enter (Shift+Enter is a line break), when focus leaves it and after a

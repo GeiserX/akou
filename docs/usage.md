@@ -66,6 +66,8 @@ The note input sits at the foot of the right column. Type a line and press Enter
 
 A note added by your agent (`akou note`, `akou_add_note`) lands in the same list, with a tag saying where it came from.
 
+The two **A** buttons beside **Notes** make the text of the whole right column smaller or larger, the answers and the note input too. Drag the column's left edge to make it wider or narrower, or focus the edge and use the arrow keys; a double click brings the default width back. akou remembers both. `+` and `-` change the transcript's text only.
+
 ## Ask
 
 The box at the top of the right column answers questions about the open call, live or saved. Its menu holds ready questions: **Catch me up**, **Was my name mentioned?**, **Decisions so far**, **Action items**, and **What did Maya say?** for each named speaker. The answer shows as a card, with the times and speakers of the lines it cites (`[15:41 Maya]`), and the excerpts it was given under it.

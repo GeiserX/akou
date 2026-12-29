@@ -2,6 +2,12 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Notes
+- **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow.
+- **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
+
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux
 
 akou no longer keeps every finished call in memory until you quit it. On Arch Linux you can now install it from the AUR. The package has been tested in containers, not yet on a real Arch desktop.
