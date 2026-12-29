@@ -58,7 +58,17 @@ export interface HandoffPayload {
     text: string;
     heard?: string;
   }[];
-  notes: { id: string; text: string; w: number; clock: string; by: string }[];
+  notes: {
+    id: string;
+    text: string;
+    w: number;
+    clock: string;
+    by: string;
+    /** `fix`: akou wrote it from a fix of a transcript line. */
+    from?: "fix";
+    /** Actions only: whether it is ticked. */
+    done?: boolean;
+  }[];
   remember: { id: string; text: string; by: string }[];
   enhancedMd: string | null;
 }
