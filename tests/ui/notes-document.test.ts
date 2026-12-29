@@ -163,6 +163,79 @@ describe("[W6.31] the notes read as one document", () => {
   );
 
   test(
+    "the tools of a note cover no text, its own or a neighbour's, at every size and in a narrow window",
+    async () => {
+      const notes: Seed[] = [
+        ["one line that is long enough to reach the end"],
+        ["- another line that reaches the end of it"],
+        ["# Launch"],
+        ["[] a line right under the heading of the part", "agent:claude-code"],
+        ["words that take more than one line ".repeat(4), "agent:an-agent-with-quite-a-long-name"],
+        ["? one more line, long enough for the end"],
+        ["Fixed: versal -> Vercel, and a few more words", "user", "fix"],
+        ["# A heading that is long enough to take two lines here"],
+        ["the last line, also as long as the column"],
+      ];
+      await withNotes(notes, async (page) => {
+        for (const width of [1440, 900]) {
+          await page.setViewportSize({ width, height: 900 });
+          for (const [button, times, px] of [
+            ["#side-smaller", 12, "12px"],
+            ["#side-larger", 3, "15px"],
+            ["#side-larger", 12, "22px"],
+          ] as const) {
+            for (let i = 0; i < times; i++) await page.dispatchEvent(button, "click");
+            expect(
+              await page.$eval("#notes .note-text >> nth=0", (el) => getComputedStyle(el).fontSize),
+            ).toBe(px);
+            for (let n = 1; n <= notes.length; n++) {
+              await page.hover(`${row(n)} .note-body`);
+              const found = await page.$eval(row(n), (li) => {
+                const bar = li.querySelector(".note-tools") as HTMLElement;
+                const b = bar.getBoundingClientRect();
+                const covered: string[] = [];
+                // Each drawn line of each text in the list, outside the tools themselves.
+                const walk = document.createTreeWalker(
+                  document.querySelector("#notes") as HTMLElement,
+                  NodeFilter.SHOW_TEXT,
+                );
+                for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+                  if (t.parentElement?.closest(".note-tools, .vh")) continue;
+                  const range = document.createRange();
+                  range.selectNodeContents(t);
+                  for (const r of range.getClientRects())
+                    if (
+                      r.right > b.left &&
+                      r.left < b.right &&
+                      r.bottom > b.top + 0.5 &&
+                      r.top < b.bottom - 0.5
+                    )
+                      covered.push(
+                        `${t.textContent?.slice(0, 20)} by ${r.bottom - b.top}/${b.bottom - r.top}`,
+                      );
+                }
+                // What is drawn of the tools stays inside the measured bar.
+                const out = [...bar.children].filter((x) => {
+                  const c = x.getBoundingClientRect();
+                  return c.top < b.top - 1 || c.bottom > b.bottom + 1 || c.right > b.right + 1;
+                });
+                return { shown: getComputedStyle(bar).opacity, covered, out: out.length };
+              });
+              expect([width, px, n, found]).toEqual([
+                width,
+                px,
+                n,
+                { shown: "1", covered: [], out: 0 },
+              ]);
+            }
+          }
+        }
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "a call with no headings, one with no notes, and long words all fit the column, at 12 and 22 px and at 900 px",
     async () => {
       await withNotes(

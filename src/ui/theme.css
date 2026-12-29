@@ -2544,7 +2544,7 @@ button.cite:hover {
 #notes {
   list-style: none;
   margin: 0;
-  padding: 10px 0 0;
+  padding: 0.6em 0 0;
 }
 #notes-empty {
   padding: 28px 24px;
@@ -2574,7 +2574,8 @@ button.cite:hover {
   gap: 0.6em;
   align-items: baseline;
   margin: 2px 0;
-  padding: 4px 8px 4px 9px;
+  /* The room between two notes holds the tools of the lower one (.note-tools): keep it in em. */
+  padding: 0.45em 8px 0.45em 9px;
   border-left: 3px none transparent;
   border-radius: 0 6px 6px 0;
   font-size: 1em;
@@ -2610,10 +2611,9 @@ button.cite:hover {
   color: var(--dim);
 }
 .note.section {
-  margin-top: 18px;
+  margin-top: 1.2em;
   /* The time ends where the search field and the note box end. */
   padding-right: 16px;
-  padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
   color: var(--fg);
@@ -2760,25 +2760,48 @@ button.cite:hover {
     flex-wrap: wrap;
   }
 }
-/* With a pointer that hovers, they float at the note's top edge and show on hover or focus, so the
-   document reads clean and they cover none of the note's own text. They stay in the tab order. */
+/* With a pointer that hovers, they show on hover or focus, in the room between the note and the one
+   above: 0.95em high, which is less than that room at every text size, so they cover no text of either
+   (WINDOW W6.31). They stay in the tab order. */
 @media (hover: hover) {
   .note .note-tools {
     position: absolute;
     z-index: 1;
-    top: -0.95em;
+    top: -0.46em;
     right: 4px;
-    padding: 1px 4px 1px 8px;
-    border: 1px solid var(--line2);
-    border-radius: 6px;
+    max-width: calc(100% - 8px);
+    height: 0.95em;
+    padding: 0 2px 0 8px;
+    border-radius: 0.5em;
     background: var(--raised);
+    line-height: 1;
+    white-space: nowrap;
     opacity: 0;
     pointer-events: none;
   }
-  .note .edit,
-  .note .del {
-    border-color: transparent;
+  .note .note-tools > * {
+    flex: none;
+    font-size: 0.8em;
+    line-height: 1;
+  }
+  .note .note-tools .author {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .note .note-tools button {
+    position: relative;
+    padding: 0 4px;
+    border: none;
     background: transparent;
+    outline-offset: -1px;
+  }
+  /* Easier to hit than they are high. */
+  .note .note-tools button::before {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
   }
   .note:hover .note-tools,
   .note:focus-within .note-tools {
