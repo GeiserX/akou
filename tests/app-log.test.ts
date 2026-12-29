@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { AppLog, logStamp } from "../src/main/app-log.ts";
 import { ApiClient, LAUNCH_LOG, LAUNCH_LOG_MAX_BYTES, rotate } from "../src/main/cli/client.ts";
 import { appRig } from "./api-helpers.ts";
-import { tempDir } from "./helpers.ts";
+import { LogBuilder, T0, tempDir } from "./helpers.ts";
 
 const TITLE = "Zq7-title-marker";
 
@@ -55,6 +55,42 @@ describe("[DK-M8] app.log", () => {
       expect(log).toContain("warn setting refused: asr.segmentPause: 99 is out of range");
     } finally {
       await rig.close();
+    }
+  });
+
+  test("a call the last run left open is a warn line at the next start, by id; one that ended is not", async () => {
+    const home = tempDir("akou-app-log-crash-");
+    const folder = (name: string, id: string, ended: boolean) => {
+      const b = new LogBuilder();
+      b.created({ id, title: TITLE });
+      b.partStarted(1, T0);
+      if (ended) {
+        b.partEnded(1, "stop");
+        b.add({ type: "call.ended", reason: "stop" });
+      }
+      const dir = join(home.dir, "Recordings", "akou", "work", name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "events.jsonl"),
+        b.events.map((e) => `${JSON.stringify(e)}\n`).join(""),
+      );
+    };
+    const cut = "01J8Z6Q4M2VX0K7B3D4E5F6G7A";
+    const whole = "01J8Z6Q4M2VX0K7B3D4E5F6G7B";
+    folder("cut", cut, false);
+    folder("whole", whole, true);
+    const rig = await appRig({ supervise: true, home: home.dir });
+    try {
+      await rig.app.manager.init();
+      const log = readFileSync(join(home.dir, ".config", "akou", "app.log"), "utf8");
+      expect(log).toContain(
+        `warn call ${cut}: akou stopped while it was recording, before this start; the audio up to then is kept`,
+      );
+      expect(log).not.toContain(whole);
+      expect(log).not.toContain(TITLE);
+    } finally {
+      await rig.close();
+      home.cleanup();
     }
   });
 

@@ -94,7 +94,7 @@ The composer row's state word and dot show one of the rows below. The state mach
 | Final pass running | saved, with the final-pass note and its bar under the composer row | green | Share, Copy transcript; Restart when no other call records | → saved |
 | Saved | saved | green | Share, Copy transcript, Record a new call with its call source; Restart when no other call records | Record |
 | Failed to start | recording failed, the tooltip names the stage and the error | red | Restart, Record with its call source | Restart or a new call |
-| Ended unexpectedly or interrupted | ended unexpectedly, interrupted | amber | Restart (same call) | Restart |
+| Ended unexpectedly or interrupted | ended unexpectedly, interrupted; the tooltip says that akou stopped during the call and kept the audio | amber | Restart (same call) | Restart |
 | Another call recording | another call is recording | grey | Stop the other call | the other call stops |
 | App unreachable (browser page, share viewer) | reconnecting | amber | none | reconnects from last `seq` |
 

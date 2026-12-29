@@ -185,6 +185,8 @@ export function listCallDirs(root: string): { dir: string; workspace: string }[]
 
 export interface RecoveryAction {
   dir: string;
+  /** The call's id, for `app.log`. */
+  call: string;
   appended: EventDraft[];
 }
 
@@ -244,5 +246,5 @@ export async function recoverCall(
   } finally {
     w.close();
   }
-  return { dir, appended: drafts };
+  return { dir, call: view.call?.id ?? "", appended: drafts };
 }

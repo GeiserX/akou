@@ -4972,7 +4972,16 @@ export class AkouApp implements ApiApp {
     // Recovery and the final-pass catch-up run behind the API, never before it.
     void this.manager
       .init()
-      .then(() => this.catchUpFinals().finally(() => this.roomDone(BACKLOG)))
+      .then((actions) => {
+        for (const a of actions) {
+          if (a.appended.some((d) => d.type === "part.ended"))
+            this.log(
+              "warn",
+              `call ${a.call}: akou stopped while it was recording, before this start; the audio up to then is kept`,
+            );
+        }
+        return this.catchUpFinals().finally(() => this.roomDone(BACKLOG));
+      })
       .catch((err) => this.log("error", `recovery: ${(err as Error).message}`));
     if (!this.headless && this.o.window) this.window = await this.o.window(this);
     else if (!this.headless) this.log("info", "the window is not built yet; running headless");
