@@ -3330,7 +3330,7 @@
             "$ref": "#/components/responses/404.no_live_call.not_found"
           },
           "409": {
-            "$ref": "#/components/responses/409.locked.log_closed.not_named.voices_file_invalid"
+            "$ref": "#/components/responses/409.locked.log_closed.not_named.speaker_changed.voices_file_invalid"
           },
           "413": {
             "$ref": "#/components/responses/413.body_too_large"
@@ -10703,7 +10703,7 @@
           }
         }
       },
-      "409.locked.log_closed.not_named.voices_file_invalid": {
+      "409.locked.log_closed.not_named.speaker_changed.voices_file_invalid": {
         "description": "Conflict",
         "content": {
           "application/json": {
@@ -10719,6 +10719,7 @@
                         "locked",
                         "log_closed",
                         "not_named",
+                        "speaker_changed",
                         "voices_file_invalid"
                       ]
                     }
@@ -12324,6 +12325,10 @@
           {
             "const": "not_named",
             "description": "The speaker has no typed name to clear."
+          },
+          {
+            "const": "speaker_changed",
+            "description": "The speaker was merged or split while the request ran. Try again."
           },
           {
             "const": "not_paused",
