@@ -297,11 +297,29 @@ describe("the notepad over the API", () => {
       expect.objectContaining({ id: nid, done: true, by: "agent:codex" }),
       expect.objectContaining({ id: nid, done: false, by: "agent:codex" }),
     ]);
+    // Another request ticks it between this one's look and its write: this one changes nothing.
+    const { app } = rig;
+    const write = app.write.bind(app);
+    let raced = false;
+    app.write = async (cid, draft) => {
+      if (!raced) {
+        raced = true;
+        await write(cid, { type: "note.done", id: nid, done: true, by: "user" });
+      }
+      return write(cid, draft);
+    };
+    try {
+      expect((await put(nid, true)).body).toMatchObject({ done: true, changed: false });
+    } finally {
+      app.write = write;
+    }
+    expect(raced).toBe(true);
+    expect((await ticks()).length).toBe(before + 3);
     const no = await put(plain, true);
     expect([no.status, no.body.error]).toEqual([409, "not_action"]);
     expect((await put("n9999", true)).status).toBe(404);
     expect((await put(nid, "yes")).status).toBe(400);
-    expect((await ticks()).length).toBe(before + 2);
+    expect((await ticks()).length).toBe(before + 3);
   });
 });
 

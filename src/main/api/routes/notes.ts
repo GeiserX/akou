@@ -309,11 +309,19 @@ export function notesRoutes(r: Router<ApiApp>): void {
       const b = await c.body<{ done: boolean }>();
       const id = callId(c);
       const nid = c.params.nid as string;
-      const draft = (view: CallView) => notes(() => noteDoneDraft(view, nid, b.done, c.by));
-      const { view } = await callOf(c);
-      draft(view);
-      const changed = view.notes().find((n) => n.id === nid)?.done !== b.done;
-      if (changed) await c.app.write(id, (call) => draft(call.view));
+      // Decided where the event is written: of two requests at once, the second finds it done.
+      let changed = true;
+      const same = new Error("the note is as asked");
+      try {
+        await c.app.write(id, ({ view }) => {
+          const draft = notes(() => noteDoneDraft(view, nid, b.done, c.by));
+          if (view.notes().find((n) => n.id === nid)?.done === b.done) throw same;
+          return draft;
+        });
+      } catch (err) {
+        if (err !== same) throw err;
+        changed = false;
+      }
       return json(200, { ok: true, call: id, id: nid, done: b.done, changed });
     },
   );
