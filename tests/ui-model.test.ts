@@ -28,6 +28,7 @@ import {
   HueBook,
   hasRecording,
   healthDot,
+  knownPeople,
   languages,
   noteMarks,
   playingLine,
@@ -1194,5 +1195,59 @@ describe("the composer row and the call header (WINDOW section 3.1)", () => {
     expect(recordKey({ hotkey: "Control+Shift+F9", platform: "win32" })).toBe("Ctrl+Shift+F9");
     expect(recordKey({ hotkey: null, platform: "darwin" })).toBe("");
     expect(recordKey(undefined)).toBe("");
+  });
+});
+
+describe("[W8.3] the people the name field offers", () => {
+  const call = () => {
+    const b = new LogBuilder();
+    b.created();
+    b.partStarted(1, T0);
+    b.seg({ id: "l000001", ch: "call", spk: "c1", w0: T0 + 1000, text: "hello" });
+    b.seg({ id: "l000002", ch: "call", spk: "c2", w0: T0 + 3000, text: "yes" });
+    b.add({
+      type: "speaker.voice",
+      spk: "c1",
+      name: "Ben",
+      status: "named",
+      score: 0.9,
+      by: "app",
+    });
+    return fold(b.events);
+  };
+  test("a saved voice akou already found on another speaker merges with that speaker", () => {
+    expect(knownPeople(call(), "c2", ["Ben", "Eva"])).toEqual([
+      { name: "Ben", from: "voice", spk: "c1" },
+      { name: "Eva", from: "voice" },
+    ]);
+  });
+  test("two speakers with one name are two offers, each with its speaker", () => {
+    const b = new LogBuilder();
+    b.created();
+    b.partStarted(1, T0);
+    for (const n of [1, 2, 3, 4])
+      b.seg({ id: `l00000${n}`, ch: "call", spk: `c${n}`, w0: T0 + n * 1000, text: "hello" });
+    b.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+    b.add({ type: "speaker.name", spk: "c2", name: "ben", by: "user" });
+    for (const spk of ["c3", "c4"])
+      b.add({ type: "speaker.voice", spk, name: "Eva", status: "named", score: 0.9, by: "app" });
+    expect(knownPeople(fold(b.events), "c5", ["Ben", "Eva"])).toEqual([
+      { name: "Ben", from: "call", spk: "c1" },
+      { name: "ben", from: "call", spk: "c2" },
+      { name: "Eva", from: "voice", spk: "c3" },
+      { name: "Eva", from: "voice", spk: "c4" },
+    ]);
+    // Saved voices that differ in case only are one offer of the speaker they match, not two.
+    expect(
+      knownPeople(fold(b.events), "c5", ["Eva", "eva"]).filter((p) => p.spk === "c3"),
+    ).toHaveLength(1);
+    // Your own side takes the name alone, so one offer is enough.
+    expect(knownPeople(fold(b.events), "you", ["Eva"])).toEqual([
+      { name: "Ben", from: "call" },
+      { name: "Eva", from: "voice" },
+    ]);
+  });
+  test("your own side only takes the name, since it cannot be merged", () => {
+    expect(knownPeople(call(), "you", ["Ben"])).toEqual([{ name: "Ben", from: "voice" }]);
   });
 });

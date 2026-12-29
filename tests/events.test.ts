@@ -59,6 +59,7 @@ export const EXAMPLES: Record<string, Record<string, unknown>> = {
   "speaker.merge": { from: "c3", into: "c2" },
   "speaker.unmerge": { from: "c3", into: "c2" },
   "speaker.name": { spk: "c2", name: "Ben", by: "agent:claude-code" },
+  "speaker.unname": { spk: "c2", by: "user" },
   "speaker.voice": { spk: "c2", name: "Ben", status: "named", score: 0.82, by: "app" },
   "speaker.map": { final: "f1", live: "c2", overlap: 0.82 },
   "speaker.suggest": { final: "f2", live: "c3", overlap: 0.41 },

@@ -311,6 +311,35 @@ describe("the Host learns", () => {
     expect(await r.names()).toEqual({ "Ben Ortiz": [`${CALL}/c1`] });
   });
 
+  test("[VO-13] a cleared name forgets the voice it taught, stays forgotten, and is not offered again", async () => {
+    const r = rig();
+    await seed(r, [person("Ben", [at(0)])]);
+    r.speakers("c1", "c2");
+    r.add(centroid("c1", at(0), 5));
+    r.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+    r.add(centroid("c1", at(0), 30));
+    r.add({ type: "speaker.name", spk: "c2", name: "Cy", by: "user" });
+    r.add(centroid("c2", at(90), 30));
+    await r.settle();
+    // Positive control: the wrong name did teach.
+    expect(await r.names()).toEqual({
+      Ben: [`${CALL}/c1`, "earlier-Ben-0/c1"],
+      Cy: [`${CALL}/c2`],
+    });
+    r.add({ type: "speaker.unname", spk: "c1", by: "user" });
+    r.add(centroid("c1", at(1), 60));
+    await r.settle();
+    // Only this call's lesson goes: the earlier call's and the other speaker's stay.
+    expect(await r.names()).toEqual({ Ben: ["earlier-Ben-0/c1"], Cy: [`${CALL}/c2`] });
+    expect(r.view.speakerLabel("c1")).toBe("Speaker 1");
+    expect(r.voices()).toEqual([]);
+    // With the switch off a clear still removes what was kept.
+    r.enabled = false;
+    r.add({ type: "speaker.unname", spk: "c2", by: "user" });
+    await r.settle();
+    expect(await r.names()).toEqual({ Ben: ["earlier-Ben-0/c1"] });
+  });
+
   test("a typed name after a voice name wins and teaches", async () => {
     const r = rig();
     await seed(r, [person("Ben", [at(0)])]);
@@ -679,6 +708,22 @@ describe("the Host keeps each rule", () => {
       // c2 has no name of its own again, so it keeps nothing; c1 teaches Ben once more.
       expect(await r.names()).toEqual(on ? { Ben: [`${CALL}/c1`] } : {});
     }
+  });
+
+  test("[VO-5] splitting off the named end of a chain takes its name from the group's voice", async () => {
+    const r = rig();
+    r.speakers("c1", "c2", "c3");
+    for (const [i, spk] of ["c1", "c2", "c3"].entries()) r.add(centroid(spk, at(i * 5), 30));
+    r.add({ type: "speaker.name", spk: "c3", name: "Ben", by: "user" });
+    r.add({ type: "speaker.merge", from: "c3", into: "c2" });
+    r.add({ type: "speaker.merge", from: "c2", into: "c1" });
+    await r.settle();
+    // Positive control: the whole chain is Ben, and its root holds the voice.
+    expect(await r.names()).toEqual({ Ben: [`${CALL}/c1`] });
+    r.add({ type: "speaker.unmerge", from: "c3", into: "c2" });
+    await r.settle();
+    expect(r.view.speakerLabel("c1")).toBe("Speaker 1");
+    expect(await r.names()).toEqual({ Ben: [`${CALL}/c3`] });
   });
 
   test("a typed name takes its person off another label that shows it by voice, at once", async () => {

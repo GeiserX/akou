@@ -10,6 +10,7 @@
 
 import { formatWall } from "../core/log/clock.ts";
 import type { CallView } from "../core/log/fold.ts";
+import { foldText } from "../core/vocab/correct.ts";
 import { type FinalStep, finalText } from "../main/asr/final-text.ts";
 import { type ShownVoice, shownVoices, voiceLabel } from "../main/query/render.ts";
 import { hotkeyLabel } from "../main/window/hotkey.ts";
@@ -534,6 +535,9 @@ export function noteKind(text: string): "text" | "bullet" | "action" | "question
 // ---------------------------------------------------------------------------
 // Speaker chips (WINDOW W4.2)
 
+/** The call lines akou gave to no voice: maybe several people's, so nobody can be named by it. */
+export const UNKNOWN_SPEAKER = "c?";
+
 /**
  * A live cluster is a guess until someone names it or the final pass lands (DESIGN 3.2), so its
  * chip reads `c3?` and is drawn provisional. A name, the final layer, or a `final.done` written
@@ -565,6 +569,54 @@ export function voiceWords(voice: ShownVoice | undefined): string {
   return voice.status === "named"
     ? `${voice.name}, recognised by voice, not confirmed`
     : `sounds like ${voice.name}`;
+}
+
+/** Someone the name field offers: where the name is from, and the speaker who has it already. */
+export interface KnownPerson {
+  name: string;
+  from: "call" | "voice" | "vocab";
+  /** Another speaker of the call with this name: picking the person merges into them. */
+  spk?: string;
+}
+
+/**
+ * The people to offer as a name for `spk` (WINDOW W8.3), each speaker and each name once: the ones typed on the call's
+ * other speakers, then the saved voices, then the words given to this call. A fix's word, which
+ * holds for its own lines only, is no name. You cannot be merged, so your popover only names.
+ */
+export function knownPeople(v: CallView, spk: string, voices: readonly string[]): KnownPerson[] {
+  const root = v.resolveSpeaker(spk);
+  const roster = v.roster();
+  const seen = new Set<string>();
+  const own = roster.find((s) => s.spk === root);
+  if (own?.name && !own.byVoice) seen.add(foldText(own.name));
+  const out: KnownPerson[] = [];
+  const put = (p: KnownPerson) => {
+    const key = foldText(p.name.trim());
+    if (key === "" || seen.has(key)) return;
+    seen.add(key);
+    out.push(p);
+  };
+  // Two speakers with one name are two offers, since a click merges into one of them.
+  const offer = (s: { spk: string; name?: string }, from: "call" | "voice") => {
+    const name = s.name as string;
+    if (root === "you") return put({ name, from });
+    if (own?.name && !own.byVoice && foldText(own.name) === foldText(name)) return;
+    // Saved voices "Ben" and "ben" both match the one speaker.
+    if (out.some((p) => p.spk === s.spk)) return;
+    seen.add(foldText(name));
+    out.push({ name, from, spk: s.spk });
+  };
+  const others = roster.filter((s) => s.name && !s.mergedInto && s.spk !== root && s.spk !== "you");
+  for (const s of others) if (!s.byVoice) offer(s, "call");
+  for (const name of voices) {
+    // Already found by voice on another speaker of this call: that speaker is the one to merge with.
+    const there = others.filter((s) => s.byVoice && foldText(s.name ?? "") === foldText(name));
+    for (const s of there) offer(s, "voice");
+    if (there.length === 0) put({ name, from: "voice" });
+  }
+  for (const w of v.callVocabulary()) if (!w.segs) put({ name: w.term, from: "vocab" });
+  return out;
 }
 
 /** What akou found by voice for each speaker of the call, by speaker id (see `shownVoices`). */

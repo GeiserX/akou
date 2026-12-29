@@ -2,6 +2,22 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+### Speakers
+- **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
+- **The name field offers people.** It lists the names already used in this call and the voices akou knows and, as you type, the words you gave this call. You can still type any name. Someone who already speaks in the call shows as `Ben (c1)`, and picking them merges the two speakers under that name.
+- **Clear a wrong name** with **Clear name** in the same menu, or with `akou name --clear c2`. akou also forgets the voice it learned from that speaker in this call. If that voice cannot be removed, akou says so and keeps the name, so you can try again. An older akou that reads the call still shows the old name.
+- **`c?` can no longer look like one person to name.** It holds the lines akou could not give to any voice, maybe from several people, and its menu now says so.
+
+### Fixes
+- **Splitting off a speaker works after a chain of merges.** With c3 merged into c2 and c2 into c1, splitting off c3 did nothing.
+- **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
+
+### Notes
+- **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow. A note's author is now on the line under its text, so the text has the full width.
+- **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
+
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux
 
 akou no longer keeps every finished call in memory until you quit it. On Arch Linux you can now install it from the AUR. The package has been tested in containers, not yet on a real Arch desktop.

@@ -23,7 +23,14 @@ import { formatWall } from "../core/log/clock.ts";
 import { type CallView, type Line, PROVISIONAL_TTL_MS } from "../core/log/fold.ts";
 import type { ShownVoice } from "../main/query/render.ts";
 import { byId, h, replace } from "./dom.ts";
-import { callVoices, formatDuration, speakerChip, speakerText, voiceWords } from "./model.ts";
+import {
+  callVoices,
+  formatDuration,
+  speakerChip,
+  speakerText,
+  UNKNOWN_SPEAKER,
+  voiceWords,
+} from "./model.ts";
 import type { PartialLine, ReadLine } from "./protocol.ts";
 
 export const SCROLL_PIN_PX = 80;
@@ -132,9 +139,11 @@ export function fillRow(
   who.classList.toggle("provisional", !!l.provisional);
   const what = l.readOnly
     ? ""
-    : l.voice?.status === "named"
-      ? ": confirm, rename, merge or unmerge"
-      : ": rename, merge or unmerge";
+    : l.spk === UNKNOWN_SPEAKER
+      ? ": why these lines have no name"
+      : l.voice?.status === "named"
+        ? ": confirm, rename, merge or unmerge"
+        : ": rename, merge or unmerge";
   who.setAttribute(
     "aria-label",
     l.voice?.status === "named"

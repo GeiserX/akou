@@ -190,6 +190,15 @@ export const PARITY: readonly Row[] = [
     ],
   },
   {
+    action: "Clear a speaker's name",
+    cli: ["name"],
+    api: ["POST /calls/:id/speakers/unname"],
+    mcp: {
+      none: "clearing a name also forgets the voice it taught, so like teaching one it stays with the user at the CLI and the window; an agent corrects a name with akou_name_speaker",
+    },
+    window: [app("`/calls/#{call}/speakers/unname`")],
+  },
+  {
     action: "Voices: list the people akou recognises by voice",
     cli: ["voices"],
     api: ["GET /voices"],

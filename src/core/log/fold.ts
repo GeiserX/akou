@@ -49,6 +49,7 @@ import {
   type ShareStarted,
   type SpeakerMap,
   type SpeakerSuggest,
+  type SpeakerUnname,
   type SpeakerVoice,
   type VocabUsed,
   type WebhookDone,
@@ -627,6 +628,10 @@ export class CallView {
         this.names.set(e.spk, { name: e.name, by: e.by, seq: e.seq, t: e.t });
         this.invalidateNames();
         break;
+      case "speaker.unname":
+        this.unname(e);
+        this.invalidateNames();
+        break;
       case "speaker.voice": {
         const byName = this.voices.get(e.spk) ?? new Map<string, SpeakerVoice>();
         byName.set(e.name, e);
@@ -1047,6 +1052,16 @@ export class CallView {
     return cur;
   }
 
+  /** The speaker `spk` was itself merged into: in a chain, the next one and not the group's root. */
+  mergedDirectly(spk: string): string | undefined {
+    return this.merges.get(spk);
+  }
+
+  /** Whether a name was typed on `spk` itself, so it stays the name of a group it is the root of. */
+  hasOwnName(spk: string): boolean {
+    return this.names.has(spk);
+  }
+
   /** A segment's speaker: final clusters go through `speaker.map` first, then merges. */
   private segSpeaker(s: SegState): string {
     if (s.ch === "mic") return "you";
@@ -1071,6 +1086,33 @@ export class CallView {
     if (best) return best;
     const voice = this.liveVoice(root, "named");
     return voice && { name: voice.name, by: voice.by, seq: voice.seq, t: voice.t, byVoice: true };
+  }
+
+  /**
+   * Takes every typed name off the speaker's merge group, so no member's name takes the cleared
+   * one's place. Those names, and a match by voice that the typed name had replaced, count as
+   * refused for every member, so none comes back in this call, after a split either [VO-13].
+   */
+  private unname(e: SpeakerUnname): void {
+    const root = this.resolveSpeaker(e.spk);
+    const inGroup = (spk: string) => this.resolveSpeaker(spk) === root;
+    const refused = new Set<string>();
+    for (const [spk, { name }] of [...this.names]) {
+      if (!inGroup(spk)) continue;
+      this.names.delete(spk);
+      refused.add(name);
+    }
+    for (const [spk, byName] of this.voices) {
+      if (!inGroup(spk)) continue;
+      for (const v of byName.values()) if (v.status === "named") refused.add(v.name);
+    }
+    const { seq, t, by } = e;
+    for (const spk of [root, ...[...this.merges.keys()].filter(inGroup)]) {
+      const byName = this.voices.get(spk) ?? new Map<string, SpeakerVoice>();
+      for (const name of refused)
+        byName.set(name, { type: "speaker.voice", spk, name, status: "refused", seq, t, by });
+      this.voices.set(spk, byName);
+    }
   }
 
   /**

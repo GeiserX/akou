@@ -104,6 +104,8 @@ export const ERROR_CODES = {
   not_kept: "The job did not ask `keep_audio`, so its upload was deleted when it ended.",
   not_live: "The call is not recording.",
   not_merged: "The speaker is not merged into anyone.",
+  not_named: "The speaker has no typed name to clear.",
+  speaker_changed: "The speaker was merged or split while the request ran. Try again.",
   not_paused: "The call is not paused.",
   not_ready: "akou is still starting.",
   not_recording: "The call is not recording.",
@@ -132,7 +134,7 @@ export const ERROR_CODES = {
   vocab_file_invalid: "The vocabulary file could not be read.",
   voices_file_invalid: "voices.yaml could not be read; fix or delete it by hand.",
   voices_not_saved:
-    "What was forgotten or renamed could not be saved beside voices.yaml (its tombstones file); nothing was changed.",
+    "What was forgotten, renamed or cleared could not be saved in voices.yaml or beside it (its tombstones file); nothing was changed.",
   voices_off: "Voice recognition is off (`voices.enabled`), or this is a server, which has none.",
   workspace_not_folder: "The workspace's name is taken by something that is not a folder.",
 } as const satisfies Record<string, string>;

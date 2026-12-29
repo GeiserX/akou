@@ -3269,6 +3269,88 @@
         "x-akou-access": "admin"
       }
     },
+    "/v1/calls/{id}/speakers/unname": {
+      "post": {
+        "operationId": "speakers.unname",
+        "tags": [
+          "speakers"
+        ],
+        "description": "Take the typed name off a speaker (after a merge, off the whole group): it shows its own label again, akou does not offer that name for it again in this call, and the voice learned from it here is forgotten. When that voice cannot be removed, the name stays and the clear can be tried again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The call: its id, or `live`. GET routes, the questions and the post-call actions also take `last`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spk": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "spk"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400.bad_field.bad_json.bad_speaker.last_refused.missing_field.refused.unknown_field"
+          },
+          "401": {
+            "$ref": "#/components/responses/401.unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/403.bad_host.browser_request.forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404.no_live_call.not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/409.locked.log_closed.not_named.speaker_changed.voices_file_invalid"
+          },
+          "413": {
+            "$ref": "#/components/responses/413.body_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/415.json_required"
+          },
+          "500": {
+            "$ref": "#/components/responses/500.internal.voices_not_saved"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-akou-modes": [
+          "app"
+        ],
+        "x-akou-access": "admin"
+      }
+    },
     "/v1/calls/{id}/speakers/merge": {
       "post": {
         "operationId": "speakers.merge",
@@ -10621,6 +10703,33 @@
           }
         }
       },
+      "409.locked.log_closed.not_named.speaker_changed.voices_file_invalid": {
+        "description": "Conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "locked",
+                        "log_closed",
+                        "not_named",
+                        "speaker_changed",
+                        "voices_file_invalid"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
       "409.locked.log_closed.term_exists.vocab_file_invalid": {
         "description": "Conflict",
         "content": {
@@ -12214,6 +12323,14 @@
             "description": "The speaker is not merged into anyone."
           },
           {
+            "const": "not_named",
+            "description": "The speaker has no typed name to clear."
+          },
+          {
+            "const": "speaker_changed",
+            "description": "The speaker was merged or split while the request ran. Try again."
+          },
+          {
             "const": "not_paused",
             "description": "The call is not paused."
           },
@@ -12319,7 +12436,7 @@
           },
           {
             "const": "voices_not_saved",
-            "description": "What was forgotten or renamed could not be saved beside voices.yaml (its tombstones file); nothing was changed."
+            "description": "What was forgotten, renamed or cleared could not be saved in voices.yaml or beside it (its tombstones file); nothing was changed."
           },
           {
             "const": "voices_off",

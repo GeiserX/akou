@@ -184,6 +184,44 @@ describe("[CLI-24] Follow and ask a live call in the terminal with akou watch", 
   afterAll(() => rig.close());
 
   test.skipIf(NO_PTY)(
+    "the line being spoken takes a new name, a cleared one and a merge at once, with no new committed line (not on Windows: no pty)",
+    async () => {
+      const t = ptyAkou(env, ["watch"]);
+      const speakers = (path: string, body: unknown) =>
+        rig.api("POST", `/calls/${id}/speakers${path}`, body);
+      try {
+        await t.waitFor("ask> ");
+        const view = (await rig.app.call(id)).view;
+        view.provisional.update({
+          ch: "call",
+          part: 1,
+          pseq: 1,
+          text: "still talking",
+          w0: Date.now(),
+          at: Date.now(),
+          spk: "c2",
+        });
+        let from = await t.waitFor("still talking");
+        for (const [path, body, label] of [
+          ["", { spk: "c2", name: "Dana" }, "Dana"],
+          ["/unname", { spk: "c2" }, "Speaker 2"],
+          ["", { spk: "c7", name: "Eva" }, null],
+          ["/merge", { from: "c2", into: "c7" }, "Eva"],
+          ["/unmerge", { spk: "c2" }, "Speaker 2"],
+          ["/unname", { spk: "c7" }, null],
+        ] as const) {
+          expect((await speakers(path, body)).status).toBe(200);
+          if (label) from = await t.waitFor(`${label}  still talking`, 5000, from + 1);
+        }
+      } finally {
+        t.kill();
+        (await rig.app.call(id)).view.provisional.clear("call");
+      }
+    },
+    LONG,
+  );
+
+  test.skipIf(NO_PTY)(
     "lines in order with wall times, the in-progress line redrawn in place, ask, /note, /stop and Ctrl-D (not on Windows: no pty)",
     async () => {
       const t = ptyAkou(env, ["watch"]);

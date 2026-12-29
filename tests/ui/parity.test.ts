@@ -1412,8 +1412,9 @@ describe("DESIGN 7 parity with hark-viewer", () => {
             name: "Carol",
             by: "user",
           });
-          // The only request was the rename itself.
-          expect(log.all.map((r) => `${r.method()} ${new URL(r.url()).pathname}`)).toEqual([
+          // The only write was the rename itself; the popover read the names it offers.
+          const writes = log.all.filter((r) => r.method() !== "GET");
+          expect(writes.map((r) => `${r.method()} ${new URL(r.url()).pathname}`)).toEqual([
             `POST /api/v1/calls/${id}/speakers`,
           ]);
         },

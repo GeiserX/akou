@@ -475,6 +475,57 @@ describe("the fold: speakers", () => {
     expect(v.resolve("l000003")?.speaker).toBe("Ben");
   });
 
+  test("[VO-13] clearing a typed name does not bring back the voice match it had replaced", () => {
+    const b = basicCall();
+    const voice = {
+      type: "speaker.voice",
+      spk: "c2",
+      status: "named",
+      score: 0.9,
+      by: "app",
+    } as const;
+    b.add({ ...voice, name: "Ana" });
+    b.add({ type: "speaker.name", spk: "c2", name: "Ben", by: "user" });
+    const v = fold(b.events);
+    v.apply(b.add({ type: "speaker.unname", spk: "c2", by: "user" }));
+    expect(v.speakerLabel("c2")).toBe("Speaker 2");
+    // Positive control: the match did name the speaker before the user did.
+    expect(fold(b.events.filter((e) => !/name$/.test(e.type))).speakerLabel("c2")).toBe("Ana");
+  });
+
+  test("[VO-13] a cleared name leaves the whole merge group, and its voice match does not return", () => {
+    const b = basicCall();
+    b.add({
+      type: "speaker.voice",
+      spk: "c2",
+      name: "Ben",
+      status: "named",
+      score: 0.9,
+      by: "app",
+    });
+    b.add({ type: "speaker.name", spk: "c1", name: "Cy", by: "user" });
+    b.add({ type: "speaker.name", spk: "c2", name: "Ben", by: "user" });
+    b.add({ type: "speaker.merge", from: "c1", into: "c2" });
+    const v = fold(b.events);
+    expect(v.resolve("l000002")?.speaker).toBe("Ben");
+    v.apply(b.add({ type: "speaker.unname", spk: "c2", by: "user" }));
+    // Neither the match under the typed name nor the merged label's own name takes its place.
+    expect(v.speakerLabel("c2")).toBe("Speaker 2");
+    expect(v.resolve("l000002")?.speaker).toBe("Speaker 2");
+    expect([...v.refusedVoices("c2")].sort()).toEqual(["Ben", "Cy"]);
+    // Split off again, neither label takes a refused name back.
+    v.apply(b.add({ type: "speaker.unmerge", from: "c1", into: "c2" }));
+    for (const spk of ["c1", "c2"])
+      expect([...v.refusedVoices(spk)].sort(), spk).toEqual(["Ben", "Cy"]);
+    // A name typed later shows as usual, and one on another speaker was never touched.
+    v.apply(b.add({ type: "speaker.name", spk: "c2", name: "Ben", by: "user" }));
+    expect(v.speakerLabel("c2")).toBe("Ben");
+    // Positive control: with no clear, the split gives each label its own name back.
+    const kept = fold(b.events.filter((e) => e.type !== "speaker.unname"));
+    kept.apply(b.add({ type: "speaker.unmerge", from: "c1", into: "c2" }));
+    expect(kept.speakerLabel("c1")).toBe("Cy");
+  });
+
   test("an unmerge only undoes the merge it names", () => {
     const b = basicCall();
     b.add({ type: "speaker.merge", from: "c1", into: "c2" });

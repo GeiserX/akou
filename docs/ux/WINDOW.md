@@ -60,7 +60,7 @@ Columns:
 | Banner | one message at a time, highest severity first, with at most one action button | `health`, provider, models |
 | Sidebar | the wordmark, Calls with a search and the calls grouped by workspace, Dictation, Models and Settings, and the readiness row | the metadata list, `status` |
 | Transcript | committed lines, the provisional row, the find bar when open | the fold |
-| Side column | 340 px wide; on top the ask box with its presets menu, then the last question and its cited answer; under it Notes with its count; at the foot the note input with its markers as hints | the fold and the ask stream |
+| Side column | 340 px wide until its edge is dragged; on top the ask box with its presets menu, then the last question and its cited answer; under it Notes with its count; at the foot the note input with its markers as hints | the fold and the ask stream |
 | Player bar | under the transcript, only for a saved call with a recorded part (never with no call or during a live call): play or pause, position as wall time, speed, balance | the call's audio |
 | Dialogs | the call's words to review, share options, speaker popover, shortcuts sheet, command palette | registry and fold |
 
@@ -209,6 +209,8 @@ Play is a round icon button. The readout is one "position / end of the part" pai
 
 The side column has three parts, top to bottom. Ask is always on top, so asking never hides the notes. Notes sit under it, alone: there is no Enhanced tab (section 6.3). The note input is at the foot and stays on screen, because notes are the default action during a call. It wraps and grows with the note, up to twelve rows and then it scrolls, so a long note reads whole while it is written. Enter adds it and nothing is added before then; Shift+Enter starts a new line in the note. The list shows its newest note at the bottom: a call opens there, and a new note keeps it there; scrolled up to read, an agent's note leaves the user where they are until they scroll back down, while their own note brings the list back to the end, where it shows. A note that fails to save goes back in the input, with its time, to send again. Its scrollbar is thin and shows only while the pointer is over the list or it scrolls. A line akou wrote from a fix of a transcript line (`Fixed: versal -> Vercel`) says "from a fix".
 
+Its text is 15 px, and two buttons beside the Notes heading make it 12 to 22 px. Everything in the column is sized from that one number: the ask box and its answer, times, tags, markers and the note input. It is kept across visits apart from the transcript's font, and `+` and `-` stay the transcript's keys. The column's left edge drags, from 256 px up to what leaves the transcript 704 px, the width its composer row needs. In a window with no room for that, the default is the widest it gets, and below 828 px that narrows too, to leave the transcript 384 px, until the column is at its 256 px (a window of 800 px). In a smaller one the transcript gets what is left: 64 px at 480 px, since both side columns stay open. The arrow keys move the focused edge, Home and End go to the limits, and Enter or a double click brings the default back. A smaller window narrows a wide column only while it is small.
+
 ### 6.1 Notes
 
 ```
@@ -218,13 +220,14 @@ The side column has three parts, top to bottom. Ask is always on top, so asking 
             Action
  15:44  ?  which region
             Open question
- 15:47     Ben owns the migration  agent claude-code   (agent colour)
+ 15:47     Ben owns the migration   (agent colour)
+           agent claude-code
  ──────────────────────────────────────────────────────
  [ Enter to add, Shift+Enter for a new line         ]
  - bullet   [] action   ? question   # section
 ```
 
-A note's marker (`- `, `[] `, `? `, `# `) is drawn as a glyph before the text, and the note keeps it: an edit starts from the whole line. An action reads "Action" under its text and an open question "Open question". The time gutter is hours and minutes. The markers are listed as small hints under the input, never inside its placeholder.
+A note's marker (`- `, `[] `, `? `, `# `) is drawn as a glyph before the text, and the note keeps it: an edit starts from the whole line. An action reads "Action" under its text and an open question "Open question". An agent's tag and "from a fix" are on that same line, so the text has the row's width. The time gutter is hours and minutes. The markers are listed as small hints under the input, never inside its placeholder.
 
 | ID | Feature | P | From | Accept | Today |
 |---|---|---|---|---|---|
@@ -233,6 +236,8 @@ A note's marker (`- `, `[] `, `? `, `# `) is drawn as a glyph before the text, a
 | W6.26 | The notes list stays at its newest note: on open, on every new note and on a resize, unless the user scrolled up; its scrollbar shows only on hover or while scrolling ([at rest](design-explorations/built/notes-pane-after-rest-dark.png), [on hover](design-explorations/built/notes-pane-after-hover-dark.png), [before](design-explorations/built/notes-pane-before-rest-dark.png)) | done | Owner: scrolling down by hand on every note | `tests/ui/window.test.ts` "[W6.26]": a call with many notes opens at the end, a new note keeps it there, scrolled up it stays put, the thumb is transparent at rest | has |
 | W6.27 | A new note is added on Enter only, never on a pause; Shift+Enter is a line break and the note keeps it ([typing, 3 s in](design-explorations/built/notes-pane-after-typing-dark.png), [before](design-explorations/built/notes-pane-before-typing-dark.png)) | done | Owner: a half-written note showed up in the list | `tests/ui/window.test.ts` "[W6.27]": nothing is posted 3 s after typing, the text survives a redraw, Shift+Enter then Enter posts one note with its line break | has |
 | W6.28 | A new note is timed at its first keystroke, unless it sat untouched for more than a minute: then the next keystroke or the Enter that sends it times it, with the transcript position at that moment; a note that fails to save goes back in the box and keeps its time for a retry within the minute | done | Owner: a note begun, left for minutes and then sent showed at its first keystroke, minutes before it was sent | `tests/ui/window.test.ts` "[W6.28]": on a page clock, a note typed with two 40 s pauses keeps its first keystroke, Enter after 90 s untouched times it at the Enter with the newer transcript position, typing again after 90 s times it at that keystroke, and a note whose save failed keeps its time when sent again 50 s later | has |
+| W6.29 | The side column's text is 15 px, with a smaller and a larger button from 12 to 22 px that scale everything in it, remembered; the transcript's font and its keys are untouched | done | Owner: the notes were too small to read | `tests/ui/side-pane.test.ts` "[W6.29]": every kind of text in the column grows by the same factor, stops at both limits, fits the column at every size, and is back after a reload; the note input fits its rows again | has |
+| W6.30 | The side column's left edge drags, by mouse and by keys, within limits that leave the transcript 704 px where the window has room, remembered; a double click brings the default back. In a small window the column gives way first, down to 256 px | done | Owner: the column could not be made wider | `tests/ui/side-pane.test.ts` "[W6.30]": a drag, both limits, a reload, the keys, a window made small and large again, and both columns at 900, 820, 800 and 480 px | has |
 | W6.3 | Delete a note with a 10 s undo | P1 | Audit: no confirm and no undo | Delete shows "Note deleted · Undo"; Undo restores it as a new revision | partial |
 
 ### 6.2 Ask
@@ -313,9 +318,12 @@ Speaker colours stay off the accent's hue, so the accent is only ever the one pr
 
 | ID | Feature | P | From | Accept | Today |
 |---|---|---|---|---|---|
-| W8.1 | Speaker chip popover: rename, merge, unmerge; a renamed speaker keeps its hue | done | DESIGN 7 | Existing tests | has |
-| W8.2 | The popover is a real dialog: `aria-haspopup="dialog"`, focus moves in and returns, Esc closes | P1 | Audit: chip says menu, popover is a dialog with no focus handling | The axe scan (W15.5) reports no ARIA mismatch; a keyboard test opens, renames and closes without the mouse | partial |
-| W8.3 | Name suggestions while typing, from this call only: the words passed at start (`--vocab`, W3.15) and names already typed in this call | P2 | MacWhisper, Descript; TRN-07. Reading names from other calls would start a people list, which principle 7 rules out | Typing "Be" suggests "Ben" when Ben was passed at start; a name typed in another call of the same workspace is never suggested | missing |
+| W8.1 | Speaker chip popover: rename, merge, unmerge; a renamed speaker keeps its hue. The chips under the title open the same popover as the ones on the lines, live and afterwards, and a chip stays the same element while lines arrive | done | DESIGN 7 | Existing tests; `tests/ui/speakers.test.ts` "[W8.1]" and "[DK-W1]" | has |
+| W8.2 | The popover is a real dialog: `aria-haspopup="dialog"`, focus moves in and returns, Esc closes | P1 | Audit: chip says menu, popover is a dialog with no focus handling | The axe scan (W15.5) reports no ARIA mismatch; a keyboard test opens, renames and closes without the mouse | partial: the chips under the title are done (`tests/ui/speakers.test.ts` "[W8.2]"); the ones on the lines still say menu |
+| W8.3 | The name field offers people: names already typed in this call, the voices the user taught akou, and, while typing, the words given to this call (`--vocab`, W3.15). A click, or an arrow key and Enter, picks one; Enter alone takes the text as typed. Someone who already speaks in this call is shown with their speaker, `Ben (c1)`, so two with one name can be told apart. Picking them merges the two under the name picked, except from your own chip, which only takes the name; the same name typed by hand names a second speaker, since two people may share it | done | MacWhisper, Descript; TRN-07. The saved voices are the user's own list, the one thing principle 7 lets cross calls; names from other calls' logs are never read | `tests/ui/speakers.test.ts` "[W8.3]": the three sources in order, the word of a one-line fix left out, free text, the arrows, a click, and a merge with its way back | has |
+| W8.7 | Clear a typed name: the speaker, or its whole merge group, shows its own label again, the voice learned from it in this call is forgotten, and akou does not bring back that name, or a match by voice it had replaced, by voice in this call. Someone can still type the name again. When the voice cannot be removed from `voices.yaml`, the window says so and the name stays, so a second try works | done | Owner: a wrong name could be changed but not removed | `tests/ui/speakers.test.ts` "[W8.7]", `tests/fold.test.ts` and `tests/voices-learn.test.ts` "[VO-13]" | has |
+| W8.8 | `c?` cannot be named: it holds the lines akou gave to no voice, maybe several people's, and its popover says so in place of the name field | done | Owner | `tests/ui/speakers.test.ts` "[SPK-1]", from the chip and from a line | has |
+| W8.9 | The menu acts only on the speaker and the call it was opened for: it closes when another call opens, and also when that speaker is merged or split elsewhere, and then it says why | done | Review: Clear took the name off the speaker the open one had been merged into, and a name was saved to the call that was on screen before | `tests/ui/speakers.test.ts` "[W8.9]" | has |
 | W8.4 | Hear a speaker: a 5 s sample from their longest line, from the popover | P2 | Buzz | The button plays that speaker's line through the existing player | missing |
 
 ## 9. Vocabulary

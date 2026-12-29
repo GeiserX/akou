@@ -187,6 +187,13 @@ export interface SpeakerName extends Envelope {
   by: Author;
 }
 
+/** Takes the typed name off a speaker and its merge group: it reads as its own label again. */
+export interface SpeakerUnname extends Envelope {
+  type: "speaker.unname";
+  spk: string;
+  by: Author;
+}
+
 /**
  * A name akou found for a cluster by its voice, or the user's refusal of one. It never enters the
  * decode list, and a `speaker.name` beats it in every order [VO-1] [VO-7].
@@ -466,6 +473,7 @@ export type LogEvent =
   | SpeakerMerge
   | SpeakerUnmerge
   | SpeakerName
+  | SpeakerUnname
   | SpeakerVoice
   | SpeakerMap
   | SpeakerSuggest
@@ -613,6 +621,7 @@ const SPECS: { [T in EventType]: Spec } = {
   "speaker.merge": { from: req("string"), into: req("string") },
   "speaker.unmerge": { from: req("string"), into: req("string") },
   "speaker.name": { spk: req("string"), name: req("string"), by: req("author") },
+  "speaker.unname": { spk: req("string"), by: req("author") },
   "speaker.voice": {
     spk: req("string"),
     name: req("string"),

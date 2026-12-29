@@ -48,17 +48,21 @@ import {
   HueBook,
   hasRecording,
   healthDot,
+  type KnownPerson,
+  knownPeople,
   languages,
   recordKey,
   speakerTotals,
   stateLabel,
   suggestReopen,
   talkTime,
+  UNKNOWN_SPEAKER,
   voiceWords,
 } from "./model.ts";
 import { ModelsCard } from "./models-card.ts";
 import { ModelsPage } from "./models-page.ts";
 import { recordBlocked } from "./models-text.ts";
+import { type NameField, nameField } from "./name-field.ts";
 import { message, NotepadPane } from "./notepad.ts";
 import { Pages } from "./pages.ts";
 import { Player } from "./player.ts";
@@ -73,6 +77,7 @@ import {
 import { ReviewPane } from "./review.ts";
 import { SettingsPage } from "./settings-page.ts";
 import { SetupWizard } from "./setup-wizard.ts";
+import { SidePane } from "./side-pane.ts";
 import { fillWho, jumpText, TranscriptPane } from "./transcript.ts";
 import { WorkspacePicker } from "./workspaces.ts";
 
@@ -195,7 +200,7 @@ function dragRegions(): void {
   const regions = "#sidebar .brand, #composer, #ask-row, #pages > .pg-bar, #pages .pg-top";
   for (const el of document.querySelectorAll(regions)) el.classList.toggle(DRAG, inset);
   const controls =
-    "#controls > *, #ask-form, #pages .pg-top :is(button, input, select, a, .pg-find)";
+    "#controls > *, #ask-form, #side-edge, #pages .pg-top :is(button, input, select, a, .pg-find)";
   for (const el of document.querySelectorAll(controls)) el.classList.toggle(NO_DRAG, inset);
 }
 
@@ -296,6 +301,7 @@ class App {
         if (id) this.cite(id);
       },
     });
+    new SidePane(() => this.notepad.refit());
     const cite = (id: string) => this.cite(id);
     this.askPane = new AskPane({ t, call, view, cite });
     this.workspace = new WorkspacePicker({
@@ -461,6 +467,8 @@ class App {
       this.paint();
       return;
     }
+    // A popover acts on the call it was opened for, so it goes with that call.
+    this.closePopover();
     // A title being edited is saved to its own call before another one is shown, and the field
     // closes, so it can never rename this call while another one is on screen.
     document.getElementById("title-input")?.blur();
@@ -509,7 +517,10 @@ class App {
         }
         if (speakers) {
           this.askPane.speakersChanged();
+          this.closeStaleMenu();
+          this.menu?.relabel();
           this.refreshVoicePop();
+          this.namePop?.refresh();
         }
         if (asked) this.askPane.restore();
         // The talk times follow the lines and the names, not the one-second tick.
@@ -786,15 +797,26 @@ class App {
       : [];
     const people = byId("people");
     people.hidden = totals.length === 0;
-    replace(
-      people,
-      ...totals.map((t) => {
-        const dot = h("i", { attrs: { "aria-hidden": "true" } });
-        dot.style.setProperty("--h", String(this.hues.hue(t.spk)));
-        const who = h("span", { class: "who" });
+    // Each chip keeps its element while its speaker is on the call: a line arriving between a press
+    // and its release never swallows the click [DK-W1], and the focus stays where it is.
+    const focused = document.activeElement;
+    const had = people.contains(focused) ? (focused as HTMLElement).dataset.spk : undefined;
+    const old = new Map(
+      [...people.querySelectorAll<HTMLElement>("li")].map((li) => [li.dataset.spk, li]),
+    );
+    const chips = totals.map((t) => {
+      const li = old.get(t.spk) ?? this.personChip(t.spk);
+      old.delete(t.spk);
+      const hue = String(this.hues.hue(t.spk));
+      const drawn = JSON.stringify([t.label, t.voice, hue]);
+      if (li.dataset.drawn !== drawn) {
+        li.dataset.drawn = drawn;
+        li.classList.toggle("voice", t.voice?.status === "named");
+        (li.querySelector("i") as HTMLElement).style.setProperty("--h", hue);
+        const who = li.querySelector(".who") as HTMLElement;
         fillWho(who, t.label, t.voice);
-        // A name found by voice reads as one, unconfirmed; an offer says who it sounds like. A
-        // span may not carry an aria-label, so the words are text a screen reader reads, not drawn.
+        // A name found by voice reads as one, unconfirmed; an offer says who it sounds like. The
+        // words are text a screen reader reads, not drawn.
         if (t.voice) {
           who.querySelector(".offer")?.setAttribute("aria-hidden", "true");
           who.append(
@@ -807,15 +829,39 @@ class App {
             ),
           );
         }
-        return h(
-          "li",
-          { attrs: { "data-spk": t.spk }, class: t.voice?.status === "named" ? "voice" : "" },
-          dot,
-          who,
-          h("span", { class: "len" }, talkTime(t.seconds)),
-        );
-      }),
+      }
+      label(li.querySelector(".len") as HTMLElement, talkTime(t.seconds));
+      return li;
+    });
+    for (const li of old.values()) li.remove();
+    chips.forEach((li, i) => {
+      if (people.children[i] !== li) people.insertBefore(li, people.children[i] ?? null);
+    });
+    // A chip that moved lost the focus, and one merged away hands it to the speaker it went to.
+    if (had && v && !people.contains(document.activeElement)) this.chipOf(had)?.focus();
+  }
+
+  /** An empty chip under the title: a button that opens its speaker's popover. */
+  private personChip(spk: string): HTMLElement {
+    const chip = h(
+      "button",
+      {
+        type: "button",
+        title: spk === UNKNOWN_SPEAKER ? "Why these lines have no name" : "Name, merge or split",
+        attrs: { "data-spk": spk, "aria-haspopup": "dialog" },
+        on: { click: () => this.speakerMenu(spk, chip) },
+      },
+      h("i", { attrs: { "aria-hidden": "true" } }),
+      h("span", { class: "who" }),
+      h("span", { class: "len" }),
     );
+    return h("li", { attrs: { "data-spk": spk } }, chip);
+  }
+
+  /** The chip a speaker shows under the title now, after merges. */
+  private chipOf(spk: string): HTMLElement | null {
+    const root = this.view()?.resolveSpeaker(spk) ?? spk;
+    return byId("people").querySelector(`button[data-spk="${CSS.escape(root)}"]`);
   }
 
   private pills(v: CallView | null): void {
@@ -1316,6 +1362,7 @@ class App {
 
   /** No call on screen: the empty window, which the status push no longer fills with the last call. */
   private closeCall(): void {
+    this.closePopover();
     document.getElementById("title-input")?.blur();
     this.closeTitle?.();
     this.follower?.stop();
@@ -1638,7 +1685,7 @@ class App {
       if (
         !pop.hidden &&
         !pop.contains(e.target as Node) &&
-        !(e.target as HTMLElement).closest(".who, .fix")
+        !(e.target as HTMLElement).closest(".who, .fix, #people button")
       ) {
         this.closePopover();
       }
@@ -1655,6 +1702,8 @@ class App {
   ): void {
     const pop = byId("popover");
     this.voicePop = null;
+    this.namePop = null;
+    this.menu = null;
     delete pop.dataset.remember;
     replace(pop, h("h3", {}, label), ...children);
     pop.setAttribute("aria-label", label);
@@ -1663,7 +1712,9 @@ class App {
     if (!(anchor instanceof HTMLElement)) anchor = anchor.el;
     this.placePopover();
     this.popoverFrom = anchor;
-    (pop.querySelector("input, textarea, select, button") as HTMLElement | null)?.focus();
+    // A popover with no control takes the focus itself, so the keyboard and a reader are in it.
+    const first = pop.querySelector<HTMLElement>("input, textarea, select, button") ?? pop;
+    first.focus();
   }
 
   private popoverAt: DOMRect | null = null;
@@ -1682,10 +1733,20 @@ class App {
   }
 
   private closePopover(): void {
+    const pop = byId("popover");
+    // Closed by something else, such as another call picked in the sidebar, it takes no focus from it.
+    const at = document.activeElement;
+    const back = !at || at === document.body || pop.contains(at);
     this.voicePop = null;
-    byId("popover").hidden = true;
-    this.popoverFrom?.focus();
+    this.namePop = null;
+    this.menu = null;
+    pop.hidden = true;
+    const from = this.popoverFrom;
     this.popoverFrom = null;
+    if (!back) return;
+    // The chip that opened it went with a merge: the focus goes to the speaker it is now.
+    if (from?.isConnected) from.focus();
+    else if (from?.dataset.spk) this.chipOf(from.dataset.spk)?.focus();
   }
 
   private speakerMenu(spk: string, anchor: HTMLElement): void {
@@ -1694,43 +1755,104 @@ class App {
     if (!v || !call) return;
     const roster = v.roster();
     const label = v.speakerLabel(spk);
-    const after = async (p: Promise<{ status: number; body: unknown }>, done?: string) => {
-      const r = await p.catch(() => null);
+    // The lines akou gave to no voice: they may be several people's, so one name would be wrong.
+    if (spk === UNKNOWN_SPEAKER) {
+      const why =
+        "akou could not tell who said these lines. They may be from several people, so they cannot be given one name.";
+      this.openPopover(anchor, label, h("p", { class: "pop-text" }, why));
+      return;
+    }
+    const menu = { call, spk, group: this.group(spk), acting: false, relabel: () => {} };
+    /** `null` from the request: it stopped because the menu went stale, which said so already. */
+    const after = async (p: Promise<{ status: number; body: unknown } | null>, done?: string) => {
+      menu.acting = true;
+      const r = await p.catch(() => undefined);
+      menu.acting = false;
+      if (r === null) return;
       if (!r) toast("That did not work: akou did not answer.");
       else if (r.status >= 400) toast(message(r.body, "that did not work"));
       else {
-        this.closePopover();
+        if (this.menu === menu) this.closePopover();
         if (done) toast(done, "info");
       }
     };
-    const name = h("input", {
-      value: roster.find((s) => s.spk === spk)?.name ?? "",
-      placeholder: "Name",
-      attrs: { "aria-label": `Name for ${label}` },
-    });
-    const rename = h(
-      "form",
-      {
-        class: "pop-row",
-        on: {
-          submit: (e) => {
-            e.preventDefault();
-            if (name.value.trim() === "") return;
-            void after(
-              this.t.request("POST", `/calls/${call}/speakers`, { spk, name: name.value.trim() }),
-            );
-          },
-        },
+    /** Runs one of the menu's actions, unless its speaker is no longer the one it was opened for. */
+    const act = (run: () => void) => {
+      this.closeStaleMenu();
+      if (this.menu === menu && !menu.acting) run();
+    };
+    const post = (path: string, body: object) => void after(this.t.request("POST", path, body));
+    // The person picked names the merged speaker. A name that is not typed on that speaker itself
+    // would give way to one typed on this one, and teach akou their voice under it: it is typed first.
+    const mergeInto = (to: string, done?: string) =>
+      act(() => {
+        const now = this.view();
+        const name = now?.roster().find((s) => s.spk === to)?.name;
+        const merge = () =>
+          this.t.request("POST", `/calls/${call}/speakers/merge`, { from: spk, into: to });
+        if (!name || now?.hasOwnName(to)) return void after(merge(), done);
+        const there = this.group(to);
+        void after(
+          this.t.request("POST", `/calls/${call}/speakers`, { spk: to, name }).then((r) => {
+            if (r.status >= 400) return r;
+            // Merged or split elsewhere meanwhile, either of the two is no longer who was picked.
+            const same = this.callId === call && this.group(spk) === menu.group;
+            if (same && this.group(to) === there) return merge();
+            if (this.menu === menu) this.closePopover();
+            toast("A speaker was merged or split elsewhere, so these two were not merged.", "info");
+            return null;
+          }),
+          done,
+        );
+      });
+    const me = roster.find((s) => s.spk === spk);
+    let voices: string[] = [];
+    const give = (name: string) => act(() => post(`/calls/${call}/speakers`, { spk, name }));
+    const field = nameField({
+      label: `Name for ${label}`,
+      value: me?.name ?? "",
+      people: () => {
+        const now = this.callId === call ? this.view() : null;
+        return now ? knownPeople(now, spk, voices) : [];
       },
-      name,
-      h("button", { type: "submit", class: "go" }, "Save name"),
+      typed: give,
+      // Someone who already speaks in this call is one person, not two with one name.
+      picked: (p: KnownPerson) => {
+        if (!p.spk) return give(p.name);
+        mergeInto(p.spk, `Merged into ${p.name}. Split them again from that speaker's menu.`);
+      },
+      resized: () => this.placePopover(),
+    });
+    const clear =
+      me?.name && !me.byVoice
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "name-clear",
+              on: {
+                click: () => act(() => post(`/calls/${call}/speakers/unname`, { spk })),
+              },
+            },
+            "Clear name",
+          )
+        : null;
+    const others = roster.filter(
+      (s) => !s.mergedInto && s.spk !== spk && s.spk !== "you" && s.spk !== UNKNOWN_SPEAKER,
     );
-    const others = roster.filter((s) => !s.mergedInto && s.spk !== spk && s.spk !== "you");
     const into = h(
       "select",
       { attrs: { "aria-label": `Merge ${label} into` } },
-      ...others.map((s) => h("option", { value: s.spk }, `${s.label} (${s.spk})`)),
+      ...others.map((s) => h("option", { value: s.spk })),
     );
+    menu.relabel = () => {
+      const now = this.view();
+      for (const o of into.options) {
+        const said = `${now?.speakerLabel(o.value) ?? o.value} (${o.value})`;
+        if (o.textContent !== said) o.textContent = said;
+      }
+    };
+    menu.relabel();
     const merge =
       spk !== "you" && others.length > 0
         ? h(
@@ -1742,13 +1864,7 @@ class App {
               {
                 type: "button",
                 on: {
-                  click: () =>
-                    void after(
-                      this.t.request("POST", `/calls/${call}/speakers/merge`, {
-                        from: spk,
-                        into: into.value,
-                      }),
-                    ),
+                  click: () => mergeInto(into.value),
                 },
               },
               "Merge into",
@@ -1763,8 +1879,7 @@ class App {
           type: "button",
           class: "unmerge",
           on: {
-            click: () =>
-              void after(this.t.request("POST", `/calls/${call}/speakers/unmerge`, { spk: m.spk })),
+            click: () => act(() => post(`/calls/${call}/speakers/unmerge`, { spk: m.spk })),
           },
         },
         `Split off ${m.spk.replace(/^c(\d+)$/, "Speaker $1")} (${m.spk})`,
@@ -1775,13 +1890,24 @@ class App {
     this.openPopover(
       anchor,
       title,
-      rename,
+      field.form,
       ...(voice.el ? [voice.el] : []),
       ...(merge ? [merge] : []),
       ...unmerge,
+      ...(clear ? [clear] : []),
     );
+    this.namePop = field;
+    this.menu = menu;
+    // The saved voices come after the popover is open, into the list under what is being typed.
+    void this.t
+      .request<{ voices?: { name: string }[] }>("GET", "/voices")
+      .then((r) => {
+        if (r.status >= 400 || this.namePop !== field) return;
+        voices = (r.body.voices ?? []).map((x) => x.name);
+        field.refresh();
+      })
+      .catch(() => {});
     this.voicePop = { call, spk, key: voice.key, el: voice.el, after };
-    const me = roster.find((s) => s.spk === spk);
     // A name an MCP agent gave teaches akou nothing (it may be a guess): the user can say it is
     // right, which names the speaker again as the user. Offered only while akou learns voices.
     const pop = byId("popover");
@@ -1790,6 +1916,40 @@ class App {
       void this.rememberRow(call, spk, me.name, title, after);
     } else pop.dataset.remember = "no";
   }
+
+  /** The speaker menu while it is open: whom it was opened for, and the group they were in. */
+  private menu: {
+    call: string;
+    spk: string;
+    group: string;
+    acting: boolean;
+    /** Names the speakers of "Merge into" as they are called now. */
+    relabel: () => void;
+  } | null = null;
+
+  /** Who `spk` is now: the speaker it shows as, and everyone merged into that one. */
+  private group(spk: string): string {
+    const v = this.view();
+    if (!v) return "";
+    const root = v.resolveSpeaker(spk);
+    const all = v.roster().filter((s) => s.spk === root || s.mergedInto === root);
+    return JSON.stringify([root, all.map((s) => s.spk)]);
+  }
+
+  /**
+   * Closes the speaker menu once its speaker is gone, merged or split: its name, Clear, Merge and
+   * Split off would act on someone else. One of the menu's own actions closes it with no word.
+   */
+  private closeStaleMenu(): void {
+    const m = this.menu;
+    if (!m || (this.callId === m.call && this.group(m.spk) === m.group)) return;
+    const own = m.acting;
+    this.closePopover();
+    if (!own) toast("This speaker was merged or split elsewhere, so its menu closed.", "info");
+  }
+
+  /** The speaker popover's name field while it is open, so its list follows the call. */
+  private namePop: NameField | null = null;
 
   /** The speaker popover's voice row while it is open, so a voice that changes redraws it. */
   private voicePop: {

@@ -72,6 +72,7 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "POST /v1/calls/{id}/asks/{ask}/answer": "admin",
   "POST /v1/provider/warm": "admin",
   "POST /v1/calls/{id}/speakers": "admin",
+  "POST /v1/calls/{id}/speakers/unname": "admin",
   "POST /v1/calls/{id}/speakers/merge": "admin",
   "POST /v1/calls/{id}/speakers/unmerge": "admin",
   // Voices: admin, and the route itself also refuses every `ak_` key with 403 local_only [VO-8].

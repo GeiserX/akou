@@ -79,9 +79,18 @@ export class NotepadPane {
   private saving: Promise<void> = Promise.resolve();
   /** The note being edited in place. Its row stays put on a redraw, which would drop the edit. */
   private editing: string | null = null;
+  /** Sizes the field of the note being edited; stale once it closed, when it measures nothing. */
+  private fitEdit: (() => void) | null = null;
+
+  /** The pane's height when its end was last followed. */
+  private paneHeight = 0;
 
   constructor(private readonly d: NotepadDeps) {
-    this.input.addEventListener("input", () => this.onInput());
+    this.input.addEventListener("input", () => {
+      // The box was just measured at one row, which let the list above move off its end.
+      this.follow();
+      this.onInput();
+    });
     this.input.addEventListener("keydown", (e) => {
       // Shift+Enter is left to the box, which puts a line break in the note.
       if (sends(e)) {
@@ -91,12 +100,26 @@ export class NotepadPane {
     });
     this.list.addEventListener("click", (e) => this.onClick(e));
     this.pane.addEventListener("scroll", () => {
-      this.pinned = this.atEnd();
+      // A scroll reported after the pane changed height, before the end is followed, is not the
+      // user leaving the end: the note box may have grown a row in between.
+      if (this.pane.clientHeight === this.paneHeight) this.pinned = this.atEnd();
     });
     // The pane or a note changing size (a resize, a note growing while edited) keeps the end in view.
-    const follow = new ResizeObserver(() => this.follow());
+    const follow = new ResizeObserver(() => {
+      this.paneHeight = this.pane.clientHeight;
+      this.follow();
+    });
     follow.observe(this.pane);
     follow.observe(this.list);
+    // A new width of the column wraps the note box anew, and so does its return after another page.
+    new ResizeObserver(() => this.refit()).observe(byId("side"));
+  }
+
+  /** The column's text or width changed: the note box, and a note being edited, take their rows again. */
+  refit(): void {
+    this.fit();
+    this.fitEdit?.();
+    this.follow();
   }
 
   private atEnd(): boolean {
@@ -151,7 +174,9 @@ export class NotepadPane {
     const draft = this.timed(this.draft, Date.now(), this.d.view());
     const call = this.d.call();
     this.input.value = "";
-    this.fit();
+    // At once, not at the next frame: a note typed and sent within one frame leaves the list its old
+    // height but off its end, which no observer reports and the scroll event reads as the user's.
+    this.refit();
     this.draft = null;
     if (!call || !draft || text === "") return this.saving;
     // The user's own note brings the list back to the end, where it shows.
@@ -172,7 +197,7 @@ export class NotepadPane {
       // again at the keystroke or Enter that comes after, as any idle draft is.
       if (this.d.call() === call && this.input.value.trim() === "") {
         this.input.value = text;
-        this.fit();
+        this.refit();
         // clock: the moment the note came back to the box.
         this.draft = { ...draft, last: Date.now() };
       }
@@ -221,6 +246,13 @@ export class NotepadPane {
     // an edit starts from the whole text.
     const marker = MARKER[kind];
     const shown = marker ? n.text.replace(marker.prefix, "") : n.text;
+    // One line under the text, so the text has the row's width: the kind of an action or an open
+    // question (the marker's hidden words already say it to a screen reader), then who wrote it.
+    const tags = [
+      TAG[kind] ? h("span", { class: "tag", attrs: { "aria-hidden": "true" } }, TAG[kind]) : null,
+      agent ? h("span", { class: "author" }, `agent ${n.client ?? n.by.slice(6)}`) : null,
+      n.from === "fix" ? h("span", { class: "author" }, "from a fix") : null,
+    ].filter((t) => t !== null);
     return h(
       "li",
       {
@@ -238,12 +270,8 @@ export class NotepadPane {
         "span",
         { class: "note-body" },
         h("span", { class: "note-text" }, shown),
-        // The kind under an action or an open question, as b2 draws it; the marker's hidden
-        // words already say it to a screen reader.
-        TAG[kind] ? h("span", { class: "tag", attrs: { "aria-hidden": "true" } }, TAG[kind]) : null,
+        ...(tags.length > 0 ? [h("span", { class: "note-tags" }, ...tags)] : []),
       ),
-      agent ? h("span", { class: "author" }, `agent ${n.client ?? n.by.slice(6)}`) : null,
-      n.from === "fix" ? h("span", { class: "author" }, "from a fix") : null,
       h(
         "button",
         { class: "edit", type: "button", attrs: { "aria-label": "Edit this note" } },
@@ -288,7 +316,8 @@ export class NotepadPane {
     });
     input.value = whole;
     span.replaceWith(input);
-    autosize(input, 12, true)();
+    this.fitEdit = autosize(input, 12, true);
+    this.fitEdit();
     input.focus();
     this.editing = id;
     // An edit is saved on Enter (Shift+Enter is a line break), when focus leaves it and after a

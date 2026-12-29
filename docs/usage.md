@@ -49,7 +49,11 @@ Right-click a line, or press `Shift+F10` on it, for its menu: **Play from here**
 
 ## Speakers
 
-A new voice shows up as `c1?`, `c2?` and so on until you name it. Click a speaker's chip, or pick **Name this speaker…** on one of their lines, to name them; the same menu merges two speakers who are really one person (**Merge into**) and splits them again. Your own side is labelled with the name from Settings (**Your name**). An agent can do the same with `akou name c2 Maya`.
+A new voice shows up as `c1?`, `c2?` and so on until you name it. Click a speaker's chip, under the call's title or on one of their lines, to name them, during the call or after it. Type any name, or pick one: the menu offers the people already named in this call and the voices akou knows, and, as you type, the words you gave this call. Picking someone who already speaks in the call, shown as `Ben (c1)`, merges the two speakers under that name; from your own chip it only names your side. The same menu clears a wrong name (**Clear name**, which also forgets the voice it taught akou), merges two speakers who are really one person (**Merge into**) and splits them again.
+
+`c?` holds the lines akou could not give to any voice. They may be from several people, so they cannot be named as one.
+
+Your own side is labelled with the name from Settings (**Your name**). An agent can do the same with `akou name c2 Maya`.
 
 Once you name a speaker, akou keeps a voiceprint of their voice on this Mac and names them by voice in later calls. Such a name shows dashed, with a voice mark, until you confirm it: the speaker's popover says "Sounds like Maya", with **Yes, it is Maya** and **Not Maya**. Settings > Voices lists the voices akou keeps, and renames and forgets them. See [Voices you named](how-it-works.md#voices-you-named).
 
@@ -65,6 +69,8 @@ The note input sits at the foot of the right column. Type a line and press Enter
 | `# ` | a section heading |
 
 A note added by your agent (`akou note`, `akou_add_note`) lands in the same list, with a tag saying where it came from.
+
+The two **A** buttons beside **Notes** make the text of the whole right column smaller or larger, the answers and the note input too. Drag the column's left edge to make it wider or narrower, or focus the edge and use the arrow keys; a double click brings the default width back. akou remembers both. In a small window the column gives way to the transcript first. `+` and `-` change the transcript's text only.
 
 ## Ask
 

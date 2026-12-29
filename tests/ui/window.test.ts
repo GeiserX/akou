@@ -487,11 +487,11 @@ describe("the notes pane is just Notes (W1.1, TS-15)", () => {
             }, on);
           await force(true);
           expect(await hiddenOffenders(page)).toEqual(["#popover shows"]);
-          expect(await watchedOffenders(page, { clear: true })).toEqual(
-            expect.arrayContaining(["#popover shows"]),
-          );
-          // Put right, so this test's own close has nothing to report.
+          expect(await watchedOffenders(page)).toEqual(expect.arrayContaining(["#popover shows"]));
+          // Put right, so this test's own close has nothing to report. The watch is cleared after
+          // that, not before: any redraw of the page in between would report the popover again.
           await force(false);
+          await watchedOffenders(page, { clear: true });
           expect(await hiddenOffenders(page)).toEqual([]);
           expect(await watchedOffenders(page)).toEqual([]);
           // A hidden page inside the hidden `#pages` host cannot show, whatever its own display
@@ -2056,11 +2056,16 @@ describe("the note box and the fix box grow with their text", () => {
           await page.waitForSelector("#lines .row >> nth=3");
           const height = () => page.$eval("#note-input", (el) => el.getBoundingClientRect().height);
           await page.click("#note-input");
-          // Empty, one row: the 36 px of the one-line input it replaced.
-          expect(await height()).toBe(36);
-          // About eight rows of text in the 340 px column.
+          // Empty, it shows its whole hint, in one row or two by the system's font. With a word in
+          // it, it is one row of the side column's default text (15 px, W6.29).
+          const empty = await height();
+          await page.keyboard.type("x");
+          const row = await height();
+          expect(Math.round(row)).toBe(40);
+          await page.fill("#note-input", "");
+          // Between six and twelve rows of text in the 340 px column, by the system's font.
           const long = "we agreed to move the build to the new runners next sprint "
-            .repeat(8)
+            .repeat(6)
             .trim();
           await page.keyboard.type(long);
           const grown = await rowsOf(page, "#note-input");
@@ -2077,15 +2082,15 @@ describe("the note box and the fix box grow with their text", () => {
           await page.keyboard.press("Enter");
           await until(async () => (await text(page, "#notes-count")) === "1", 5000, "the note");
           expect(await text(page, "#notes .note-text")).toBe(long);
-          // Back to one row for the next note.
+          // Back to its empty height for the next note.
           expect(await page.inputValue("#note-input")).toBe("");
-          expect(await height()).toBe(36);
+          expect(await height()).toBe(empty);
           // Shift+Enter is a new line in the box, which grows a row; Enter adds the note.
           await page.keyboard.type("second note");
           await page.keyboard.press("Shift+Enter");
           await page.keyboard.type("its next line");
           expect(await page.inputValue("#note-input")).toBe("second note\nits next line");
-          expect(await height()).toBeGreaterThan(36);
+          expect(await height()).toBeGreaterThan(row);
           await page.keyboard.press("Enter");
           await until(async () => (await text(page, "#notes-count")) === "2", 5000, "the second");
           expect(await page.inputValue("#note-input")).toBe("");

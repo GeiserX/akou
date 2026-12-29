@@ -5,7 +5,8 @@
  * - **Learn** (`learn.ts`) on each `speaker.name` and `speaker.centroid`: a label a person named
  *   keeps its latest centroid in `voices.yaml` under that name [VO-5]. A label merged into another
  *   loses its exemplar, and the group's root teaches the name the group now shows. An unmerge
- *   teaches both labels again, and one left with no name that teaches loses its exemplar.
+ *   teaches both labels again, and one left with no name that teaches loses its exemplar. A name
+ *   taken off (`speaker.unname`) takes the label's exemplar with it.
  * - **Match** (`match.ts`) on each `speaker.centroid` only: each centroid write of a label is one
  *   decision for that label, in the order the writes land, exactly as the voices evaluation
  *   (`scripts/eval/voices.ts`) drives the same function. People shown on other labels of the call
@@ -200,6 +201,7 @@ export class VoiceHost {
     if (
       e.type !== "speaker.centroid" &&
       e.type !== "speaker.name" &&
+      e.type !== "speaker.unname" &&
       e.type !== "speaker.merge" &&
       e.type !== "speaker.unmerge"
     )
@@ -302,6 +304,15 @@ export class VoiceHost {
     });
   }
 
+  /**
+   * Takes out what one speaker of a call taught, after every step queued before it. Asked before a
+   * name is cleared, so a file that cannot be written stops the clear and the user can try again
+   * [VO-13]. Throws what the store threw, with nothing changed.
+   */
+  async forgetLabel(call: string, spk: string): Promise<void> {
+    await this.exclusive(() => this.o.store.removeExemplar(call, spk));
+  }
+
   /** Whether a call has a teaching name in the scope: call `call`, else any opened since the start. */
   private async held(name: string | undefined, call: string | undefined): Promise<boolean> {
     for (const id of call !== undefined ? [call] : [...(this.o.loaded?.() ?? [])]) {
@@ -363,6 +374,12 @@ export class VoiceHost {
       if (c) await this.relearn(c, call, c.view.resolveSpeaker(e.into), e.t, false);
       return;
     }
+    // A cleared name was wrong: the voiceprint kept under it goes, whatever the switch says. The
+    // route took it out already (`forgetLabel`); this takes one taught since then [VO-13].
+    if (e.type === "speaker.unname") {
+      await this.o.store.removeExemplar(call, e.spk);
+      return;
+    }
     if (!this.o.enabled()) return;
     const c0 = await this.o.call(call);
     // Switched off while the call was read from its log: nothing is learned or written.
@@ -370,7 +387,9 @@ export class VoiceHost {
     // Both labels stand alone again: each teaches its own name, and one that teaches nothing now
     // loses the voiceprint it kept while it was the group's root.
     if (e.type === "speaker.unmerge") {
-      for (const spk of [e.from, e.into]) await this.relearn(c0, call, spk, e.t, true);
+      // After a chain, so does the root that still holds `into`: the name may have left with `from`.
+      for (const spk of new Set([e.from, e.into, c0.view.resolveSpeaker(e.into)]))
+        await this.relearn(c0, call, spk, e.t, true);
       return;
     }
     if (e.type !== "speaker.centroid" && e.type !== "speaker.name") return;

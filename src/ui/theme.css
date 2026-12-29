@@ -1090,7 +1090,7 @@ button.icon.on {
   flex-wrap: wrap;
   gap: 8px;
 }
-#people li {
+#people button {
   height: 24px;
   display: inline-flex;
   align-items: center;
@@ -1101,6 +1101,10 @@ button.icon.on {
   border: 1px solid var(--line);
   color: var(--fg);
   font-size: 12px;
+  font-weight: 400;
+}
+#people button:hover {
+  border-color: var(--faint);
 }
 #people i {
   width: 8px;
@@ -1238,11 +1242,16 @@ button.icon.on {
    the player bar stack, each in its own row so a hidden one leaves none. #layout lends its
    children to this grid. The side columns are sized in rem, which + and - never move (they set
    --size, not the root font), so a larger transcript font never squeezes the transcript itself.
+   A side pane the user dragged has its width in --side-width (side-pane.ts, which knows both
+   defaults here and holds it inside the window's limits).
    The player bar's row is min-content, not auto: WebKit kept an auto row at the bar's old height
    when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row). */
 body.shell:not(.server) {
   display: grid;
-  grid-template-columns: 13.75rem minmax(0, 1fr) 21.25rem;
+  grid-template-columns: 13.75rem minmax(0, 1fr) var(
+      --side-width,
+      clamp(16rem, 100vw - 37.75rem, 21.25rem)
+    );
   grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) min-content;
 }
 body.shell:not(.server) > * {
@@ -1329,7 +1338,10 @@ body.shell:not(.server) > #pages {
    itself needs the room. A page opened over the welcome is still a page. */
 @media (max-width: 1247px) {
   body.shell:not(.server) {
-    grid-template-columns: 10rem minmax(0, 1fr) 18rem;
+    /* The pane gives way down to 16rem before the transcript has under 24rem (side-pane.ts). */
+    grid-template-columns:
+      10rem minmax(0, 1fr)
+      var(--side-width, clamp(16rem, 100vw - 34rem, 18rem));
   }
   body.shell.welcoming:not(.paged):not(.server) {
     grid-template-columns: 10rem minmax(0, 1fr);
@@ -2104,17 +2116,50 @@ main {
 }
 
 /* The side column (WINDOW section 6): Ask on top with the last answer, then Notes, then the
-   note input at the foot. */
+   note input at the foot. All its text is in em of --side-size (side-pane.ts), so it scales as one. */
 #side {
   border-left: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 0;
-  font-size: 13px;
+  position: relative;
+  font-size: var(--side-size, 15px);
+}
+/* The edge that resizes the pane: 9 px to grab over its 1 px border. */
+#side-edge {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+#side-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+}
+#side-edge:hover::after,
+.side-dragging #side-edge::after {
+  background: var(--faint);
+}
+#side-edge:focus-visible {
+  outline: none;
+}
+#side-edge:focus-visible::after {
+  background: var(--fg);
+}
+/* While dragging, no text is selected and the cursor stays the edge's own. */
+.side-dragging {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
 }
 #side .ico {
-  width: 14px;
-  height: 14px;
+  width: 1em;
+  height: 1em;
   flex: none;
   fill: none;
   stroke: currentColor;
@@ -2135,10 +2180,11 @@ main {
 #ask-form {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 34px;
+  min-height: max(34px, 2.27em);
   padding: 0 4px 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2172,14 +2218,15 @@ main {
   border: none;
   background: transparent;
   padding: 0;
-  font-size: 12.5px;
+  font-size: 1em;
 }
 #ask-form > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  min-width: 24px;
+  height: max(24px, 1.6em);
+  min-width: max(24px, 1.6em);
+  font-size: 1em;
   padding: 0 4px;
   border: none;
   border-radius: 5px;
@@ -2192,7 +2239,7 @@ main {
 }
 #ask-go kbd {
   font:
-    11px -apple-system,
+    0.8em -apple-system,
     system-ui,
     sans-serif;
 }
@@ -2213,7 +2260,7 @@ main {
 #ask-presets .preset {
   text-align: left;
   font-weight: 400;
-  font-size: 12.5px;
+  font-size: 1em;
   padding: 6px 10px;
   border: none;
   border-radius: 6px;
@@ -2234,7 +2281,7 @@ main {
 }
 .qa .question {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 1em;
   font-weight: 500;
 }
 /* The answer card is the agent's colour, as the agent's notes are; never the accent. */
@@ -2250,7 +2297,7 @@ main {
   align-items: baseline;
   gap: 6px;
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: 0.85em;
   font-weight: 600;
   color: var(--agent);
 }
@@ -2276,7 +2323,7 @@ main {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11.5px;
+  font-size: 0.87em;
   color: var(--faint);
 }
 /* A second answer to the same question, from another route, under its own label. */
@@ -2291,7 +2338,7 @@ main {
 }
 .answer {
   white-space: pre-wrap;
-  font-size: 12.5px;
+  font-size: 1em;
   line-height: 1.55;
 }
 .answer.streaming::after {
@@ -2301,7 +2348,7 @@ main {
 .answer .copy-context {
   display: block;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 0.93em;
   padding: 5px 10px;
 }
 .evidence {
@@ -2313,7 +2360,7 @@ main {
   background: var(--panel);
   border-radius: 8px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 0.93em;
   color: var(--dim);
 }
 .card p {
@@ -2322,7 +2369,7 @@ main {
 /* The search's excerpts, with no answer card over them: one muted label, then the lines. */
 .qa .found {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 0.93em;
   color: var(--dim);
 }
 .qa .found.failed {
@@ -2333,7 +2380,7 @@ main {
 }
 .qa .copy-context {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 0.93em;
   padding: 5px 10px;
 }
 /* A citation is a small chip: it scrolls to the line and plays it. */
@@ -2351,6 +2398,11 @@ button.cite {
   font-variant-numeric: tabular-nums;
   vertical-align: 1px;
 }
+/* In the side pane it scales with the pane's text; the review dialog keeps the fixed one. */
+#side button.cite {
+  height: 1.6em;
+  font-size: 0.85em;
+}
 button.cite:hover {
   color: var(--fg);
 }
@@ -2359,7 +2411,7 @@ button.cite:hover {
 }
 #notes-head {
   flex: none;
-  height: 48px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2367,12 +2419,41 @@ button.cite:hover {
 }
 #notes-head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: 1.04em;
   font-weight: 600;
+}
+#side-text {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+/* A small and a large A, the same at every size, so a press never moves the button under it. */
+#side-text button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1;
+}
+#side-text #side-larger {
+  font-size: 17px;
+}
+#side-text button:hover {
+  color: var(--fg);
+  background: var(--raised);
+}
+#side-text button[aria-disabled="true"] {
+  color: var(--faint);
+  background: transparent;
+  opacity: 0.5;
+  cursor: default;
 }
 #notes-count {
   color: var(--faint);
-  font-size: 12px;
+  font-size: 0.93em;
   font-variant-numeric: tabular-nums;
 }
 /* The notes pane, between the Notes heading and the note input. It keeps the newest note in view
@@ -2397,7 +2478,7 @@ button.cite:hover {
   align-items: baseline;
   padding: 6px 8px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: 1em;
   line-height: 1.5;
 }
 .note:hover,
@@ -2417,22 +2498,28 @@ button.cite:hover {
 /* Editing a note: a field that wraps and grows with it (autosize in dom.ts), line breaks kept. */
 .note textarea.note-edit {
   display: block;
+  font-size: 1em;
   width: 100%;
   resize: none;
   overflow-y: hidden;
 }
-/* "Action" or "Open question" under the note (b2). */
-.note .tag {
-  display: block;
+/* The line under a note's text: "Action" or "Open question" (b2), then who wrote the note. */
+.note .note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   margin-top: 4px;
-  font-size: 10.5px;
+}
+.note .tag {
+  font-size: 0.85em;
   color: var(--faint);
 }
 .note .gutter {
   flex: none;
   min-width: 44px;
   text-align: left;
-  font-size: 11.5px;
+  font-size: 0.87em;
   font-weight: 400;
   color: var(--faint);
   background: none;
@@ -2444,7 +2531,7 @@ button.cite:hover {
   color: var(--agent);
 }
 .note .author {
-  font-size: 11px;
+  font-size: 0.85em;
   border: 1px solid var(--agent);
   border-radius: 999px;
   padding: 0 6px;
@@ -2458,7 +2545,7 @@ button.cite:hover {
 .note .mark {
   flex: none;
   align-self: flex-start;
-  width: 12px;
+  width: 0.8em;
   height: 1.5em;
   display: flex;
   align-items: center;
@@ -2466,17 +2553,17 @@ button.cite:hover {
 }
 .note.bullet .mark::after {
   content: "";
-  width: 4px;
-  height: 4px;
+  width: 0.27em;
+  height: 0.27em;
   border-radius: 50%;
   background: var(--dim);
 }
 .note.action .mark::after {
   content: "";
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1.5px solid var(--dim);
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 0.2em;
+  border: 0.1em solid var(--dim);
 }
 .note.question .mark::after {
   content: "?";
@@ -2492,7 +2579,7 @@ button.cite:hover {
 }
 .note .edit,
 .note .del {
-  font-size: 11px;
+  font-size: 0.85em;
   font-weight: 500;
   padding: 1px 6px;
   opacity: 0.8;
@@ -2537,8 +2624,8 @@ button.cite:hover {
   display: block;
   width: 100%;
   padding: 9px 10px;
-  font-size: 12.5px;
-  line-height: 16px;
+  font-size: 1em;
+  line-height: 1.35;
   resize: none;
   overflow-y: hidden;
 }
@@ -2549,11 +2636,11 @@ button.cite:hover {
   gap: 4px 12px;
   margin: 8px 0 0;
   color: var(--faint);
-  font-size: 11px;
+  font-size: 0.85em;
 }
 #note-hints code {
   font:
-    10.5px "SF Mono",
+    0.95em "SF Mono",
     ui-monospace,
     Menlo,
     monospace;
@@ -2790,6 +2877,53 @@ body:has(#player-bar:not([hidden])) #jump {
   gap: 6px;
   flex-wrap: wrap;
 }
+/* The people the name field offers, in the flow under it: the popover grows, nothing floats. */
+#name-options {
+  flex: 1 0 100%;
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+#name-options li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#name-options li:hover,
+#name-options li[aria-selected="true"] {
+  background: var(--line2);
+}
+#name-options .known {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#name-options .pop-note {
+  flex: none;
+  font-size: 11px;
+  color: var(--dim);
+}
+.name-form input {
+  flex: 1;
+  min-width: 0;
+}
+.name-clear {
+  justify-self: start;
+}
+#popover:focus-visible {
+  outline: none;
+}
+.pop-text {
+  margin: 0;
+  line-height: 1.5;
+}
 .pop-col {
   display: grid;
   gap: 6px;
@@ -2936,7 +3070,7 @@ dialog {
   font-weight: 400;
   text-transform: none;
 }
-#people li.voice {
+#people li.voice button {
   border-style: dashed;
 }
 /* The share viewer's chips do nothing, but they say who spoke: drawn at full strength, never

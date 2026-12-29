@@ -69,6 +69,7 @@ akou keeps no library of your calls. From one call to the next it carries only y
 When you name a speaker in a call, akou keeps a voiceprint of that voice, so it can name the same person in a later call. A voiceprint is a list of numbers that the speaker model, TitaNet, computes from the voice. It is not a recording.
 
 - **What akou keeps.** One voiceprint for each speaker you named in a call, once that speaker has about 10 s of speech, at most 8 per person and 150 people, in `voices.yaml` in the config folder (`~/.config/akou/`). Only your user can read the file (mode 0600).
+- **A wrong name.** Name the speaker again and the voiceprint moves to the new name. Clear the name and akou forgets what that speaker taught it in that call.
 - **The call's own log.** Each call's `events.jsonl` also holds a voice centroid for each of that call's speakers, named or not. akou uses them to keep the speaker labels steady across parts and restarts, and they go when the call is deleted for good.
 - **Where it goes.** Nowhere. akou computes the voiceprints on this computer and keeps them there. No voices command, route or tool returns a voiceprint. Only the raw event log on this computer shows a call's centroids: `akou events`, or the events and stream routes with the app's own token. An `ak_` key never gets them, and an export leaves them out of the event log.
 - **What it is for.** Only to name a voice again. Nothing trains a model: akou compares a new voice with the voiceprints in the file, and that is all.
