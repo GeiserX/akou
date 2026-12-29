@@ -6,7 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent } from "../src/core/log/events.ts";
 import { encodeVec } from "../src/main/asr/speakers.ts";
@@ -686,29 +686,68 @@ describe("[VO-12] a forget or a rename during a live call holds", () => {
     LONG,
   );
 
-  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  test(
     "[VO-13] a clear whose voiceprint cannot be removed says so and changes nothing; the retry works",
     async () => {
       const id = await taught();
-      const dir = rig.app.configDir;
+      const file = voicesPath(rig.app.configDir);
       const label = async () =>
         (await rig.api("GET", `/calls/${id}`)).body.roster.find(
           (s: { spk: string }) => s.spk === "c2",
         )?.label;
+      const clear = () => rig.api("POST", `/calls/${id}/speakers/unname`, { spk: "c2" });
       try {
         expect(await names()).toEqual(["Ben"]);
-        chmodSync(dir, 0o500);
-        const r = await rig.api("POST", `/calls/${id}/speakers/unname`, { spk: "c2" });
+        // A folder where the file goes: it can be neither read nor replaced, on any system.
+        renameSync(file, `${file}.aside`);
+        mkdirSync(join(file, "x"), { recursive: true });
+        const r = await clear();
         expect([r.status, r.body.error]).toEqual([500, "voices_not_saved"]);
         expect(await label()).toBe("Ben");
-        chmodSync(dir, 0o700);
-        const again = await rig.api("POST", `/calls/${id}/speakers/unname`, { spk: "c2" });
-        expect(again.status).toBe(200);
+        rmSync(file, { recursive: true });
+        renameSync(`${file}.aside`, file);
+        expect(await names()).toEqual(["Ben"]);
+        expect((await clear()).status).toBe(200);
         await rig.app.voices?.idle();
         expect(await names()).toEqual([]);
         expect(await label()).toBe("Speaker 2");
       } finally {
-        chmodSync(dir, 0o700);
+        rmSync(file, { recursive: true, force: true });
+        rmSync(`${file}.aside`, { force: true });
+        await rig.api("POST", "/calls/live/stop");
+        await store(rig).forgetAll();
+      }
+    },
+    LONG,
+  );
+
+  test(
+    "[VO-13] a merge while the voice is being taken out stops the clear, so no other group loses its name",
+    async () => {
+      const id = await taught();
+      const host = rig.app.voiceHost();
+      if (!host) throw new Error("no voices Host");
+      const forget = host.forgetLabel;
+      const clear = () => rig.api("POST", `/calls/${id}/speakers/unname`, { spk: "c2" });
+      const named = async () =>
+        (await rig.api("GET", `/calls/${id}/events`)).body.events.filter(
+          (e: { type: string }) => e.type === "speaker.unname",
+        ).length;
+      try {
+        await speak(rig, id, "c5", 2, at(90));
+        await nameAgain(rig, "c5", "Eva");
+        host.forgetLabel = async (call, spk) => {
+          await forget.call(host, call, spk);
+          await rig.api("POST", `/calls/${id}/speakers/merge`, { from: "c2", into: "c5" });
+        };
+        const r = await clear();
+        expect([r.status, r.body.error, await named()]).toEqual([409, "speaker_changed", 0]);
+        // The positive control: with nothing merged meanwhile, the group's name is cleared.
+        host.forgetLabel = forget;
+        expect([(await clear()).status, await named()]).toEqual([200, 1]);
+      } finally {
+        host.forgetLabel = forget;
+        await rig.app.voices?.idle();
         await rig.api("POST", "/calls/live/stop");
         await store(rig).forgetAll();
       }
