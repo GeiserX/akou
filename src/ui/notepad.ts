@@ -17,7 +17,8 @@
 
 import { formatWall } from "../core/log/clock.ts";
 import type { CallView, NoteView } from "../core/log/fold.ts";
-import { autosize, byId, h, replace, toast } from "./dom.ts";
+import { noteLine } from "../core/log/notes.ts";
+import { autosize, byId, h, holdsText, replace, toast } from "./dom.ts";
 import {
   filterNotes,
   type NoteFilter,
@@ -104,13 +105,11 @@ export class NotepadPane {
   /** Sizes the field of the note being edited; stale once it closed, when it measures nothing. */
   private fitEdit: (() => void) | null = null;
 
-  /** Where the pane was at the last scroll seen or made, to tell a scroll up from a resize. */
+  /** Where the pane was at the last scroll seen or made. */
   private lastTop = 0;
 
   constructor(private readonly d: NotepadDeps) {
     this.input.addEventListener("input", () => {
-      // The box was just measured at one row, which let the list above move off its end.
-      this.follow();
       this.onInput();
     });
     this.input.addEventListener("keydown", (e) => {
@@ -121,6 +120,7 @@ export class NotepadPane {
       }
     });
     this.list.addEventListener("click", (e) => this.onClick(e));
+    document.addEventListener("copy", (e) => this.onCopy(e));
     this.list.addEventListener("change", (e) => this.onTick(e));
     this.filters.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("button[data-show]");
@@ -131,23 +131,26 @@ export class NotepadPane {
       // The button is gone now: focus goes to the filter that did what it said.
       this.filters.querySelector<HTMLElement>("button")?.focus();
     });
-    this.pane.addEventListener("scroll", () => {
-      // Only a move up leaves the newest note. A pane that got taller is moved up too, but by the
-      // browser and to its end; one that got shorter is off its end without having moved.
-      if (this.atEnd()) this.pinned = true;
-      else if (this.pane.scrollTop < this.lastTop) this.pinned = false;
-      this.lastTop = this.pane.scrollTop;
-    });
+    this.pane.addEventListener("scroll", () => this.look());
+    // A key in the note box, or in a note being edited, measures its field at one row first, which
+    // moves the list: look before that, and follow after.
+    const side = byId("side");
+    side.addEventListener("input", () => this.look(), true);
+    side.addEventListener("input", () => this.follow());
     // The pane or a note changing size (a resize, a note growing while edited) keeps the end in view.
-    const follow = new ResizeObserver(() => this.follow());
+    const follow = new ResizeObserver(() => {
+      this.look();
+      this.follow();
+    });
     follow.observe(this.pane);
     follow.observe(this.list);
     // A new width of the column wraps the note box anew, and so does its return after another page.
-    new ResizeObserver(() => this.refit()).observe(byId("side"));
+    new ResizeObserver(() => this.refit()).observe(side);
   }
 
   /** The column's text or width changed: the note box, and a note being edited, take their rows again. */
   refit(): void {
+    this.look();
     this.fit();
     this.fitEdit?.();
     this.follow();
@@ -156,6 +159,22 @@ export class NotepadPane {
   private atEnd(): boolean {
     const p = this.pane;
     return p.scrollHeight - p.scrollTop - p.clientHeight <= AT_END_PX;
+  }
+
+  /**
+   * Takes in where the user scrolled to. The browser reports a scroll only at the next frame, so
+   * this also runs before the page changes the list or its room, and never between such a change
+   * and `follow`. Only a move up leaves the newest note. A list that got shorter, or a pane that got
+   * taller, is moved up too, but by the browser and to its end; a pane that got shorter is off its
+   * end without having moved.
+   */
+  private look(): void {
+    const top = this.pane.scrollTop;
+    // Behind another page the pane has no size and no position.
+    if (this.pane.clientHeight === 0 || top === this.lastTop) return;
+    if (this.atEnd()) this.pinned = true;
+    else if (top < this.lastTop) this.pinned = false;
+    this.lastTop = top;
   }
 
   /** Scrolls to the newest note, unless the user scrolled up to read. */
@@ -170,6 +189,7 @@ export class NotepadPane {
     this.editing = null;
     this.input.value = "";
     this.fit();
+    this.lastTop = this.pane.scrollTop;
     // A call opens at its newest note, with every note shown.
     this.pinned = true;
     this.filter = "all";
@@ -180,6 +200,7 @@ export class NotepadPane {
   /** Shows only one kind, at its newest; All comes back to where the user was reading. */
   private show(filter: NoteFilter): void {
     if (filter === this.filter) return;
+    this.look();
     if (this.filter === "all") this.allTop = this.pinned ? null : this.pane.scrollTop;
     this.filter = filter;
     this.pinned = true;
@@ -187,6 +208,7 @@ export class NotepadPane {
     if (filter === "all" && this.allTop !== null) {
       this.pinned = false;
       this.pane.scrollTop = this.allTop;
+      this.lastTop = this.pane.scrollTop;
     }
   }
 
@@ -220,6 +242,7 @@ export class NotepadPane {
     // clock: an Enter after a long pause times the note at the Enter.
     const draft = this.timed(this.draft, Date.now(), this.d.view());
     const call = this.d.call();
+    this.look();
     this.input.value = "";
     // At once, not at the next frame: a note typed and sent within one frame leaves the list its old
     // height but off its end, which no observer reports and the scroll event reads as the user's.
@@ -255,6 +278,7 @@ export class NotepadPane {
 
   /** Draws the notepad from the fold. */
   render(): void {
+    this.look();
     const v = this.d.view();
     const tz = v?.call?.tz ?? "UTC";
     const notes = v?.call ? v.notes() : [];
@@ -330,6 +354,7 @@ export class NotepadPane {
     else if (at) {
       const el = this.rows.get(at.id)?.el;
       this.pane.scrollTop = el ? this.pane.scrollTop + this.topOf(el) - at.top : at.scroll;
+      this.lastTop = this.pane.scrollTop;
     }
   }
 
@@ -424,6 +449,32 @@ export class NotepadPane {
     });
   }
 
+  /**
+   * A selection over several notes copies them as the export writes them, never the row's buttons
+   * or its layout. One inside a note's words copies just those, as the browser does.
+   */
+  private onCopy(e: ClipboardEvent): void {
+    const sel = document.getSelection();
+    const v = this.d.view();
+    if (e.defaultPrevented || !v || !sel || sel.isCollapsed || !e.clipboardData) return;
+    if ((e.target as Element | null)?.closest?.("input, textarea")) return;
+    const range = sel.getRangeAt(0);
+    const rows = [...this.list.querySelectorAll<HTMLElement>("li.note")].filter((li) => {
+      const text = li.querySelector(".note-text");
+      return text !== null && holdsText(range, text);
+    });
+    const only = rows.length === 1 ? rows[0]?.querySelector(".note-text") : null;
+    if (rows.length === 0) return;
+    if (only?.contains(range.startContainer) && only.contains(range.endContainer)) return;
+    const picked = new Set(rows.map((li) => li.dataset.id));
+    const lines = v.notes().filter((n) => picked.has(n.id));
+    e.clipboardData.setData(
+      "text/plain",
+      lines.map((n) => noteLine(n, v.call?.tz ?? "UTC")).join("\n"),
+    );
+    e.preventDefault();
+  }
+
   private onClick(e: MouseEvent): void {
     const t = e.target as HTMLElement;
     const li = t.closest("li.note") as HTMLElement | null;
@@ -454,12 +505,14 @@ export class NotepadPane {
       attrs: { "aria-label": "Edit the note", rows: "1" },
     });
     input.value = whole;
+    this.look();
     span.replaceWith(input);
     // The row is no longer what it was drawn from: it is drawn again when the edit closes.
     const row = this.rows.get(id);
     if (row) row.from = "";
     this.fitEdit = autosize(input, 12, true);
     this.fitEdit();
+    this.follow();
     input.focus();
     this.editing = id;
     // An edit is saved on Enter (Shift+Enter is a line break), when focus leaves it and after a

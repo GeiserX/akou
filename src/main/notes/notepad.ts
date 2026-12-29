@@ -18,6 +18,7 @@
 import { formatWall } from "../../core/log/clock.ts";
 import type { EventDraft } from "../../core/log/events.ts";
 import { type CallView, isAction, type Line, type NoteView } from "../../core/log/fold.ts";
+import { noteText } from "../../core/log/notes.ts";
 
 export const MAX_NOTE_CHARS = 4000;
 
@@ -108,11 +109,6 @@ export function noteDoneDraft(view: CallView, id: string, done: boolean, by: str
   if (findNote(view, id).done === undefined)
     throw new NoteError("not_action", `note ${id} is not an action`);
   return { type: "note.done", id, done, by };
-}
-
-/** A note's text as it is written out for a person or a model: a ticked action reads `[x] `. */
-export function noteText(n: NoteView): string {
-  return n.done ? n.text.replace(/^\[ ?\]/, "[x]") : n.text;
 }
 
 /**

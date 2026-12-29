@@ -44,9 +44,9 @@ import { basename, dirname, join } from "node:path";
 import { formatLocalDate, formatWall } from "../../core/log/clock.ts";
 import type { EventDraft } from "../../core/log/events.ts";
 import type { CallView, Line } from "../../core/log/fold.ts";
+import { noteLine } from "../../core/log/notes.ts";
 import { EVENTS_FILE } from "../../core/log/writer.ts";
 import { CITATION } from "../notes/cite-check.ts";
-import { noteText } from "../notes/notepad.ts";
 
 export type AudioMode = "link" | "copy" | "none";
 
@@ -300,16 +300,7 @@ export function renderEnhanced(markdown: string, view: CallView, tz: string): st
 export function renderNotes(view: CallView, tz: string): string {
   return view
     .notes()
-    .map((n) => {
-      const who =
-        n.from === "fix"
-          ? " _(from a fix)_"
-          : n.author === "agent"
-            ? ` _(agent: ${n.client ?? n.by.slice(6)})_`
-            : "";
-      // A note of several lines stays one list item: its next lines are indented under it.
-      return `- ${formatWall(n.w, tz)} ${noteText(n).replace(/\n/g, "\n  ")}${who}`;
-    })
+    .map((n) => noteLine(n, tz))
     .join("\n");
 }
 

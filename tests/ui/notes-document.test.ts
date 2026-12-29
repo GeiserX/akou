@@ -6,8 +6,20 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import type { LogEvent } from "../../src/core/log/events.ts";
+import { fold } from "../../src/core/log/fold.ts";
+import { renderNotes } from "../../src/main/handoff/export.ts";
 import { tempDir } from "../helpers.ts";
-import { launch, seedCall, standardCall, T0, UI_TIMEOUT, type UiRig, uiRig, until } from "./rig.ts";
+import {
+  launch,
+  seedCall,
+  standardCall,
+  T0,
+  textContrast,
+  UI_TIMEOUT,
+  type UiRig,
+  uiRig,
+  until,
+} from "./rig.ts";
 
 const OTHER = "01J8Z6Q4M2VX0K7B3D4E5F6G7J";
 const LINK = `https://example.com/${"onelongwordthatneverbreaks".repeat(8)}`;
@@ -271,6 +283,90 @@ describe("[W6.31] the notes read as one document", () => {
   );
 
   test(
+    "the marks are readable in dark and in light: 4.5:1 for the question mark, 3:1 for the box and its tick",
+    async () => {
+      await withNotes(NOTES, async (page, rig, id) => {
+        await rig.api("PUT", `/calls/${id}/notes/${nid(4)}/done`, { done: true });
+        await page.waitForSelector(`${row(4)}.done`);
+        for (const colorScheme of ["dark", "light"] as const) {
+          await page.emulateMedia({ colorScheme });
+          for (const hover of [false, true]) {
+            await page.mouse.move(400, 400);
+            if (hover) await page.hover(row(7));
+            const mark = await textContrast(page, `${row(7)} .mark`, "::after");
+            expect([colorScheme, hover, mark >= 4.5, mark]).toEqual([
+              colorScheme,
+              hover,
+              true,
+              mark,
+            ]);
+          }
+          const note = await textContrast(page, `${row(3)} .note-text`);
+          expect([colorScheme, note >= 4.5]).toEqual([colorScheme, true]);
+          // The box is a line around nothing, and its tick a line on its fill.
+          for (const [n, pseudo] of [
+            [5, undefined],
+            [4, "::after"],
+          ] as const) {
+            const line = await page.evaluate(
+              ([sel, pseudo]) => {
+                const el = document.querySelector(sel as string) as HTMLElement;
+                const c = getComputedStyle(el, pseudo).borderBottomColor;
+                el.style.setProperty("color", c, "important");
+                return c;
+              },
+              [`${row(n)} .tick`, pseudo] as const,
+            );
+            const ratio = await textContrast(page, `${row(n)} .tick`);
+            await page.$eval(`${row(n)} .tick`, (el) =>
+              (el as HTMLElement).style.removeProperty("color"),
+            );
+            expect([colorScheme, n, line, ratio >= 3]).toEqual([colorScheme, n, line, true]);
+          }
+        }
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a copy of several notes reads as the export does, and a copy inside one note is just its words",
+    async () => {
+      await withNotes(NOTES, async (page, rig, id) => {
+        await rig.api("PUT", `/calls/${id}/notes/${nid(4)}/done`, { done: true });
+        await page.waitForSelector(`${row(4)}.done`);
+        const copy = (from: number, to: number) =>
+          page.evaluate(
+            ([a, b]) => {
+              const text = (s: string) =>
+                document.querySelector(`${s} .note-text`)?.firstChild as Text;
+              const [x, y] = [text(a as string), text(b as string)];
+              // From inside the first note's words to inside the last one's.
+              getSelection()?.setBaseAndExtent(x, 1, y, y.length - 1);
+              const data = new DataTransfer();
+              const e = new ClipboardEvent("copy", {
+                clipboardData: data,
+                bubbles: true,
+                cancelable: true,
+              });
+              x.parentElement?.dispatchEvent(e);
+              return e.defaultPrevented ? data.getData("text/plain") : null;
+            },
+            [row(from), row(to)] as const,
+          );
+        const view = fold((await rig.api("GET", `/calls/${id}/events`)).body.events);
+        const lines = renderNotes(view, view.call?.tz ?? "UTC").split("\n");
+        expect(lines[3]).toContain("[x] Ana sends the list");
+        expect(await copy(2, 7)).toBe(lines.slice(1, 7).join("\n"));
+        expect(await copy(8, 9)).toBe(lines.slice(7, 9).join("\n"));
+        // Left to the browser, which copies the words selected.
+        expect(await copy(4, 4)).toBeNull();
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "with 250 notes, a reader who scrolled up stays at the same note when an earlier one changes or goes",
     async () => {
       const many = Array.from(
@@ -446,6 +542,16 @@ describe("[W6.33] an action is ticked", () => {
           expect(await viewer.textContent("#share-notes .note.done")).toContain(
             "Ana sends the list",
           );
+          expect(
+            await viewer.$$eval("#share-notes .note", (all) =>
+              all
+                .filter((n) => {
+                  const c = getComputedStyle(n.lastElementChild as HTMLElement);
+                  return c.textDecorationLine === "line-through";
+                })
+                .map((n) => n.lastElementChild?.textContent),
+            ),
+          ).toEqual(["Ana sends the list"]);
           await rig.api("PUT", `/calls/${id}/notes/${nid(5)}/done`, { done: true });
           await until(async () => (await boxes())[1]?.[0] === true, 5000, "the second one");
         } finally {
@@ -474,6 +580,107 @@ describe("[W6.34] the latest answer folds", () => {
         expect(await page.isVisible("#ask-out .answer")).toBe(true);
         await page.click("#ask-out .answer button.cite");
         await page.waitForSelector('#lines .row.flash[data-id="l000002"]');
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
+describe("[W6.26] a scroll the page has not reported yet", () => {
+  const many = Array.from(
+    { length: 60 },
+    (_, i): Seed => [i % 4 ? `- point ${i}` : `[] step ${i}`],
+  );
+  const END = 4;
+
+  test(
+    "up is the reader leaving the newest note: a new text size, a resize and a new note leave them there",
+    async () => {
+      for (const what of ["text size", "resize", "new note"] as const) {
+        await withNotes(many, async (page, rig, id) => {
+          await until(async () => (await gap(page)) <= END, 3000, "the end");
+          await page.evaluate((what) => {
+            const pane = document.querySelector("#pane-notes") as HTMLElement;
+            const up = () => {
+              pane.scrollTop = 40;
+            };
+            if (what === "text size") {
+              up();
+              (document.querySelector("#side-larger") as HTMLElement).click();
+            } else if (what === "resize") {
+              // In a frame's own callback: the resize is seen in this frame, the scroll in the next.
+              requestAnimationFrame(() => {
+                up();
+                (document.querySelector("#note-input") as HTMLElement).style.height = "110px";
+              });
+            } else {
+              // In the very task that draws the new note: read from the stream, it waits for a timer.
+              const parse = JSON.parse;
+              const later = window.setTimeout;
+              let read = false;
+              JSON.parse = (text, reviver) => {
+                read ||= String(text).includes("the late one");
+                return parse(text, reviver);
+              };
+              window.setTimeout = ((run: () => void, ms?: number) =>
+                later(() => {
+                  if (read) up();
+                  read = false;
+                  run();
+                }, ms)) as typeof window.setTimeout;
+            }
+          }, what);
+          if (what === "new note") {
+            await rig.api("POST", `/calls/${id}/notes`, { text: "the late one" });
+            await until(async () => (await words(page)).length === 61, 5000, "the new note");
+          }
+          await page.waitForTimeout(200);
+          const top = await page.$eval("#pane-notes", (p) => p.scrollTop);
+          expect([what, top < 100]).toEqual([what, true]);
+        });
+      }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a list that got shorter is not one: after deletes, a filter, an edit and a visit to Settings it is at its newest note",
+    async () => {
+      await withNotes(many, async (page, rig, id) => {
+        const end = (what: string) => until(async () => (await gap(page)) <= END, 3000, what);
+        await end("the end");
+        await page.fill("#note-input", "a draft of a few rows ".repeat(8));
+        for (const n of [60, 59, 58, 20]) await rig.api("DELETE", `/calls/${id}/notes/${nid(n)}`);
+        await until(async () => (await words(page)).length === 56, 5000, "the deletes");
+        await page.waitForTimeout(150);
+        await end("the end after the deletes");
+        await page.click('#note-filter button[data-show="action"]');
+        await end("the newest action");
+        await page.click('#note-filter button[data-show="all"]');
+        await page.waitForTimeout(150);
+        await end("the end after the filter");
+        // A note edited over several rows: each key measures its field at one row first.
+        await page.hover(row(57));
+        await page.click(`${row(57)} .edit`);
+        await page.fill("#notes .note-edit", "- many words of a longer note ".repeat(8));
+        await page.keyboard.type("more");
+        await page.waitForTimeout(150);
+        await end("the end while editing");
+        await page.keyboard.press("Escape");
+        for (const size of ["#side-larger", "#side-smaller", "#side-smaller"])
+          await page.click(size);
+        await page.waitForTimeout(150);
+        await end("the end at a smaller text");
+        await page.click("#settings-open");
+        await page.waitForSelector("#note-input", { state: "hidden" });
+        await page.setViewportSize({ width: 1300, height: 800 });
+        await page.click("#calls-open");
+        await page.waitForSelector("#note-input");
+        await end("the end after Settings");
+        await rig.api("POST", `/calls/${id}/notes`, { text: "still followed" });
+        await until(async () => (await words(page)).at(-1) === "still followed", 5000, "the note");
+        await page.waitForTimeout(150);
+        await end("the end after a new note");
       });
     },
     UI_TIMEOUT,

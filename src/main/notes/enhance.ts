@@ -29,11 +29,12 @@ import { dirname, join } from "node:path";
 import { formatLocalDate, formatWall } from "../../core/log/clock.ts";
 import type { EventDraft, LogEvent } from "../../core/log/events.ts";
 import type { CallView, Line, NoteView } from "../../core/log/fold.ts";
+import { noteText } from "../../core/log/notes.ts";
 import { type CompleteResult, type Provider, runProvider } from "../llm/provider.ts";
 import type { CallQuery } from "../query/context.ts";
 import { estimateTokens, renderLine, zoneLine } from "../query/render.ts";
 import { type CiteCheckResult, citeCheck, type DroppedLine, stripMarker } from "./cite-check.ts";
-import { linesAround, noteText, renderNote } from "./notepad.ts";
+import { linesAround, renderNote } from "./notepad.ts";
 import { renderTemplate, type Template } from "./templates.ts";
 
 /** The whole transcript goes in when it fits this many tokens. */

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent } from "../src/core/log/events.ts";
 import { type CallView, fold, type NoteView } from "../src/core/log/fold.ts";
+import { noteText } from "../src/core/log/notes.ts";
 import type { CompleteRequest, CompleteResult, Provider } from "../src/main/llm/provider.ts";
 import { citeCheck, contentWords, stripMarker } from "../src/main/notes/cite-check.ts";
 import {
@@ -28,7 +29,6 @@ import {
   noteDraft,
   noteEditDraft,
   noteKind,
-  noteText,
   renderNote,
 } from "../src/main/notes/notepad.ts";
 import {
