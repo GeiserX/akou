@@ -7,7 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addPrelude, PRELUDE } from "../scripts/package-linux.ts";
-import { opensOnWayland } from "../src/main/window/linux-display.ts";
+import { BAR, opensOnWayland } from "../src/main/window/linux-display.ts";
+import { INDICATOR_MIN_WIDTH, INDICATOR_SIZE } from "../src/main/window/shell.ts";
 import { tempDir } from "./helpers.ts";
 
 const session = (desktop: string, more: Record<string, string> = {}) => ({
@@ -68,5 +69,11 @@ describe("the package runs the choice before ElectroBun starts GTK", () => {
     } finally {
       t.cleanup();
     }
+  });
+});
+
+describe("[DK-W2] A recording bar tiled as a window", () => {
+  test("the prelude knows the bar by the size the shell opens it at", () => {
+    expect(BAR).toEqual({ minWidth: INDICATOR_MIN_WIDTH, ...INDICATOR_SIZE });
   });
 });
