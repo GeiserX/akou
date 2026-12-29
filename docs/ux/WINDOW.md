@@ -220,13 +220,14 @@ Its text is 15 px, and two buttons beside the Notes heading make it 12 to 22 px.
             Action
  15:44  ?  which region
             Open question
- 15:47     Ben owns the migration  agent claude-code   (agent colour)
+ 15:47     Ben owns the migration   (agent colour)
+           agent claude-code
  ──────────────────────────────────────────────────────
  [ Enter to add, Shift+Enter for a new line         ]
  - bullet   [] action   ? question   # section
 ```
 
-A note's marker (`- `, `[] `, `? `, `# `) is drawn as a glyph before the text, and the note keeps it: an edit starts from the whole line. An action reads "Action" under its text and an open question "Open question". The time gutter is hours and minutes. The markers are listed as small hints under the input, never inside its placeholder.
+A note's marker (`- `, `[] `, `? `, `# `) is drawn as a glyph before the text, and the note keeps it: an edit starts from the whole line. An action reads "Action" under its text and an open question "Open question". An agent's tag and "from a fix" are on that same line, so the text has the row's width. The time gutter is hours and minutes. The markers are listed as small hints under the input, never inside its placeholder.
 
 | ID | Feature | P | From | Accept | Today |
 |---|---|---|---|---|---|

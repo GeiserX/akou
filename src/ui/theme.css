@@ -2497,10 +2497,15 @@ button.cite:hover {
   resize: none;
   overflow-y: hidden;
 }
-/* "Action" or "Open question" under the note (b2). */
-.note .tag {
-  display: block;
+/* The line under a note's text: "Action" or "Open question" (b2), then who wrote the note. */
+.note .note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   margin-top: 4px;
+}
+.note .tag {
   font-size: 0.85em;
   color: var(--faint);
 }
