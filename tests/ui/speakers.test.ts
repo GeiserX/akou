@@ -287,6 +287,35 @@ describe("[W8.3] the name field offers known people", () => {
   );
 });
 
+describe("[DK-W1] the list of people is drawn again while one is pressed", () => {
+  test(
+    "a speaker event between the press and the release keeps the person pressed",
+    async () => {
+      await saved(
+        (b) => {
+          standardCall(b);
+          b.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+        },
+        async (page, rig, id) => {
+          await page.click(chip("c2"));
+          await page.locator("#name-options >> text=Ben").hover();
+          await page.mouse.down();
+          await rig.write(id, {
+            type: "speaker.name",
+            spk: "c9",
+            name: "Eva",
+            by: "user",
+          } as never);
+          await until(async () => (await names(page)).includes("Eva"), 5000, "the list again");
+          await page.mouse.up();
+          await until(async () => (await chipText(page, "c2")) === null, 5000, "the merge");
+        },
+      );
+    },
+    UI_TIMEOUT,
+  );
+});
+
 describe("[W8.7] a name can be cleared", () => {
   test(
     "Clear name puts the voice's own label back; a voice with no name offers none",

@@ -575,7 +575,7 @@ export function voiceWords(voice: ShownVoice | undefined): string {
 export interface KnownPerson {
   name: string;
   from: "call" | "voice" | "vocab";
-  /** Another speaker of the call with this typed name: picking the person merges into them. */
+  /** Another speaker of the call with this name: picking the person merges into them. */
   spk?: string;
 }
 
@@ -601,7 +601,18 @@ export function knownPeople(v: CallView, spk: string, voices: readonly string[])
     if (!s.name || s.byVoice || s.mergedInto || s.spk === root || s.spk === "you") continue;
     put({ name: s.name, from: "call", ...(root === "you" ? {} : { spk: s.spk }) });
   }
-  for (const name of voices) put({ name, from: "voice" });
+  for (const name of voices) {
+    // Already found by voice on another speaker of this call: that speaker is the one to merge with.
+    const there = roster.find(
+      (s) =>
+        s.byVoice &&
+        !s.mergedInto &&
+        s.spk !== root &&
+        s.spk !== "you" &&
+        foldText(s.name ?? "") === foldText(name),
+    );
+    put({ name, from: "voice", ...(there && root !== "you" ? { spk: there.spk } : {}) });
+  }
   for (const w of v.callVocabulary()) if (!w.segs) put({ name: w.term, from: "vocab" });
   return out;
 }

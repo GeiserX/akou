@@ -28,6 +28,7 @@ import {
   HueBook,
   hasRecording,
   healthDot,
+  knownPeople,
   languages,
   noteMarks,
   playingLine,
@@ -1194,5 +1195,33 @@ describe("the composer row and the call header (WINDOW section 3.1)", () => {
     expect(recordKey({ hotkey: "Control+Shift+F9", platform: "win32" })).toBe("Ctrl+Shift+F9");
     expect(recordKey({ hotkey: null, platform: "darwin" })).toBe("");
     expect(recordKey(undefined)).toBe("");
+  });
+});
+
+describe("[W8.3] the people the name field offers", () => {
+  const call = () => {
+    const b = new LogBuilder();
+    b.created();
+    b.partStarted(1, T0);
+    b.seg({ id: "l000001", ch: "call", spk: "c1", w0: T0 + 1000, text: "hello" });
+    b.seg({ id: "l000002", ch: "call", spk: "c2", w0: T0 + 3000, text: "yes" });
+    b.add({
+      type: "speaker.voice",
+      spk: "c1",
+      name: "Ben",
+      status: "named",
+      score: 0.9,
+      by: "app",
+    });
+    return fold(b.events);
+  };
+  test("a saved voice akou already found on another speaker merges with that speaker", () => {
+    expect(knownPeople(call(), "c2", ["Ben", "Eva"])).toEqual([
+      { name: "Ben", from: "voice", spk: "c1" },
+      { name: "Eva", from: "voice" },
+    ]);
+  });
+  test("your own side only takes the name, since it cannot be merged", () => {
+    expect(knownPeople(call(), "you", ["Ben"])).toEqual([{ name: "Ben", from: "voice" }]);
   });
 });
