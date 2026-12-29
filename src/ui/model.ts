@@ -602,6 +602,8 @@ export function knownPeople(v: CallView, spk: string, voices: readonly string[])
     const name = s.name as string;
     if (root === "you") return put({ name, from });
     if (own?.name && !own.byVoice && foldText(own.name) === foldText(name)) return;
+    // Saved voices "Ben" and "ben" both match the one speaker.
+    if (out.some((p) => p.spk === s.spk)) return;
     seen.add(foldText(name));
     out.push({ name, from, spk: s.spk });
   };
