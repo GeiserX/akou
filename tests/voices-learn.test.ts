@@ -311,6 +311,35 @@ describe("the Host learns", () => {
     expect(await r.names()).toEqual({ "Ben Ortiz": [`${CALL}/c1`] });
   });
 
+  test("[VO-13] a cleared name forgets the voice it taught, stays forgotten, and is not offered again", async () => {
+    const r = rig();
+    await seed(r, [person("Ben", [at(0)])]);
+    r.speakers("c1", "c2");
+    r.add(centroid("c1", at(0), 5));
+    r.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+    r.add(centroid("c1", at(0), 30));
+    r.add({ type: "speaker.name", spk: "c2", name: "Cy", by: "user" });
+    r.add(centroid("c2", at(90), 30));
+    await r.settle();
+    // Positive control: the wrong name did teach.
+    expect(await r.names()).toEqual({
+      Ben: [`${CALL}/c1`, "earlier-Ben-0/c1"],
+      Cy: [`${CALL}/c2`],
+    });
+    r.add({ type: "speaker.unname", spk: "c1", by: "user" });
+    r.add(centroid("c1", at(1), 60));
+    await r.settle();
+    // Only this call's lesson goes: the earlier call's and the other speaker's stay.
+    expect(await r.names()).toEqual({ Ben: ["earlier-Ben-0/c1"], Cy: [`${CALL}/c2`] });
+    expect(r.view.speakerLabel("c1")).toBe("Speaker 1");
+    expect(r.voices()).toEqual([]);
+    // With the switch off a clear still removes what was kept.
+    r.enabled = false;
+    r.add({ type: "speaker.unname", spk: "c2", by: "user" });
+    await r.settle();
+    expect(await r.names()).toEqual({ Ben: ["earlier-Ben-0/c1"] });
+  });
+
   test("a typed name after a voice name wins and teaches", async () => {
     const r = rig();
     await seed(r, [person("Ben", [at(0)])]);

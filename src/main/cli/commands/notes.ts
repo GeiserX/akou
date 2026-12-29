@@ -9,10 +9,14 @@ import { usage } from "./calls.ts";
 
 const name: Command = {
   name: "name",
-  summary: "Name a speaker, or merge and unmerge speakers",
+  summary: "Name a speaker, clear a name, or merge and unmerge speakers",
   usage:
-    "akou name SPK NAME… | akou name --merge A B | akou name --unmerge SPK   [-c CALL] [--json]",
+    "akou name SPK NAME… | akou name --clear SPK | akou name --merge A B | akou name --unmerge SPK   [-c CALL] [--json]",
   flags: {
+    clear: {
+      type: "boolean",
+      desc: "take the name off this speaker, and forget the voice it taught",
+    },
     merge: { type: "boolean", desc: "merge speaker A into speaker B" },
     unmerge: { type: "boolean", desc: "undo a merge of this speaker" },
     call: callFlag("live"),
@@ -27,6 +31,11 @@ const name: Command = {
         body: { from: a, into: b },
       });
       return finish(ctx, r, (x) => `${x.from} merged into ${x.into}`);
+    }
+    if (bool(p, "clear")) {
+      if (!a || rest.length > 0) return usage(ctx, "name --clear needs one speaker");
+      const r = await api(ctx, "POST", `/calls/${ref(p)}/speakers/unname`, { body: { spk: a } });
+      return finish(ctx, r, () => `${a} has no name now`);
     }
     if (bool(p, "unmerge")) {
       if (!a || rest.length > 0) return usage(ctx, "name --unmerge needs one speaker");
