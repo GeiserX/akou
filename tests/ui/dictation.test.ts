@@ -267,7 +267,7 @@ describe("DC-O1: the pill, the island at the top", () => {
         width: 126,
         height: 36,
         island: "rgb(0, 0, 0)",
-        dot: "rgba(255, 255, 255, 0.35)",
+        dot: "color(srgb 1 1 1 / 0.35)",
         dotSize: 6,
       });
       await state({ state: "listening", since: await now(), keys: [], hotkey: "Right ⌘" });

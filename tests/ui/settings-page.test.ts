@@ -664,6 +664,8 @@ describe("[DK-A1] the Appearance setting", () => {
         const page = await rig.open();
         await openSettings(page);
         expect(await page.getByText("Appearance").count()).toBe(0);
+        await page.fill("#settings-search", "appearance");
+        expect(await page.textContent("#settings-results")).toBe("No setting has those words.");
       });
     },
     UI_TIMEOUT,

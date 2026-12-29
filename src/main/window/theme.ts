@@ -36,9 +36,11 @@ export function portalScheme(line: string): Scheme | null | undefined {
  */
 export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
   let rest = "";
-  const take = (line: string) => {
+  let changed = false;
+  const take = (line: string): boolean => {
     const scheme = portalScheme(line.trim());
     if (scheme !== undefined) fn(scheme);
+    return scheme !== undefined;
   };
   // The signals first, so a change during the read is not missed.
   const monitor: ChildProcess = spawn("gdbus", ["monitor", ...PORTAL], {
@@ -48,7 +50,7 @@ export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
   monitor.stdout?.setEncoding("utf8").on("data", (d: string) => {
     const lines = (rest + d).split("\n");
     rest = lines.pop() ?? "";
-    for (const l of lines) take(l);
+    for (const l of lines) changed = take(l) || changed;
   });
   const read = ["--method", "org.freedesktop.portal.Settings.Read"];
   execFile(
@@ -56,7 +58,8 @@ export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
     ["call", ...PORTAL, ...read, "org.freedesktop.appearance", "color-scheme"],
     { timeout: 10_000 },
     (err, out) => {
-      if (!err) take(out);
+      // A change that came first is newer than this answer.
+      if (!err && !changed) take(out);
     },
   );
   return () => void monitor.kill();
