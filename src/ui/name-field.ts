@@ -6,7 +6,7 @@
  */
 
 import { foldText } from "../core/vocab/correct.ts";
-import { h, replace } from "./dom.ts";
+import { h } from "./dom.ts";
 import type { KnownPerson } from "./model.ts";
 
 const FROM: Record<KnownPerson["from"], string> = {
@@ -74,6 +74,13 @@ export function nameField(o: {
     list,
   );
 
+  const option = (p: KnownPerson, key: string) =>
+    h(
+      "li",
+      { role: "option", attrs: { "data-from": p.from, "data-key": key } },
+      h("span", { class: "known" }, p.name),
+      h("span", { class: "pop-note" }, p.spk ? `${FROM.call}: merge the two` : FROM[p.from]),
+    );
   const mark = () => {
     [...list.children].forEach((li, i) => {
       li.setAttribute("aria-selected", String(i === at));
@@ -90,17 +97,17 @@ export function nameField(o: {
       .people()
       .filter((p) => (q === "" ? p.from !== "vocab" : foldText(p.name).includes(q)));
     at = kept ? shown.findIndex((p) => p.name === kept.name && p.spk === kept.spk) : -1;
-    replace(
-      list,
-      ...shown.map((p, i) =>
-        h(
-          "li",
-          { id: `name-option-${i}`, role: "option", attrs: { "data-from": p.from } },
-          h("span", { class: "known" }, p.name),
-          h("span", { class: "pop-note" }, p.spk ? `${FROM.call}: merge the two` : FROM[p.from]),
-        ),
-      ),
-    );
+    // An offer that stays keeps its element, so a redraw between a press and its release never
+    // swallows the click [DK-W1].
+    const old = new Map([...list.children].map((li) => [(li as HTMLElement).dataset.key, li]));
+    shown.forEach((p, i) => {
+      const key = JSON.stringify([p.from, p.spk, p.name]);
+      const li = old.get(key) ?? option(p, key);
+      old.delete(key);
+      li.id = `name-option-${i}`;
+      if (list.children[i] !== li) list.insertBefore(li, list.children[i] ?? null);
+    });
+    for (const li of old.values()) li.remove();
     list.hidden = shown.length === 0;
     input.setAttribute("aria-expanded", String(shown.length > 0));
     mark();
