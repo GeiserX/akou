@@ -106,12 +106,18 @@ describe("[W6.29] the side pane's text size", () => {
         const base = await sizes(page);
         expect(base[TEXTS.indexOf("#notes .note-text")]).toBe(15);
         const transcript = await rowFont(page);
+        const box = () =>
+          page.$eval("#notes .note.action .mark", (el) =>
+            Number.parseFloat(getComputedStyle(el, "::after").width),
+          );
+        const box15 = await box();
         await page.click("#side-larger");
         for (const [i, px] of (await sizes(page)).entries())
           expect(px / (base[i] as number), TEXTS[i]).toBeCloseTo(16 / 15, 2);
         await press(page, "#side-larger", 20);
         for (const [i, px] of (await sizes(page)).entries())
           expect(px / (base[i] as number), TEXTS[i]).toBeCloseTo(22 / 15, 2);
+        expect((await box()) / box15).toBeCloseTo(22 / 15, 1);
         expect(await page.locator("#side-larger").getAttribute("aria-disabled")).toBe("true");
         // Nothing runs out of the pane at the largest.
         expect(
@@ -387,6 +393,23 @@ describe("[W6.30] the side pane's width", () => {
         }
         await page.setViewportSize({ width: 1440, height: 860 });
         await until(async () => (await width(page)) === 340, 3000, "the default again");
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "with a larger root font the pane is as wide as its edge reports, so the first key moves it from there",
+    async () => {
+      await withPane(async (page) => {
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "24px";
+        });
+        for (const window of [1300, 1248, 1200, 1440]) {
+          await page.setViewportSize({ width: window, height: 860 });
+          const said = async () => Number(await page.getAttribute("#side-edge", "aria-valuenow"));
+          await until(async () => (await width(page)) === (await said()), 2000, `${window} px`);
+        }
       });
     },
     UI_TIMEOUT,

@@ -1248,7 +1248,10 @@ button.icon.on {
    when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row). */
 body.shell:not(.server) {
   display: grid;
-  grid-template-columns: 13.75rem minmax(0, 1fr) var(--side-width, 21.25rem);
+  grid-template-columns: 13.75rem minmax(0, 1fr) var(
+      --side-width,
+      clamp(16rem, 100vw - 37.75rem, 21.25rem)
+    );
   grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) min-content;
 }
 body.shell:not(.server) > * {
@@ -2542,7 +2545,7 @@ button.cite:hover {
 .note .mark {
   flex: none;
   align-self: flex-start;
-  width: 12px;
+  width: 0.8em;
   height: 1.5em;
   display: flex;
   align-items: center;
@@ -2550,17 +2553,17 @@ button.cite:hover {
 }
 .note.bullet .mark::after {
   content: "";
-  width: 4px;
-  height: 4px;
+  width: 0.27em;
+  height: 0.27em;
   border-radius: 50%;
   background: var(--dim);
 }
 .note.action .mark::after {
   content: "";
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1.5px solid var(--dim);
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 0.2em;
+  border: 0.1em solid var(--dim);
 }
 .note.question .mark::after {
   content: "?";
