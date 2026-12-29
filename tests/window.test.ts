@@ -124,6 +124,33 @@ describe("the accent button is readable (WCAG AA)", () => {
   });
 });
 
+describe("the amber is readable (WCAG AA)", () => {
+  const css = readFileSync(join(UI_DIR, "theme.css"), "utf8");
+  const light = css.slice(css.indexOf("@media (prefers-color-scheme: light)"));
+
+  test("as text it is at least 4.5:1 on every surface, dark and light", () => {
+    for (const scheme of [css, light])
+      for (const surface of ["--bg", "--panel", "--raised"]) {
+        const [ink, on] = [rootVar(scheme, "--warn"), rootVar(scheme, surface)];
+        expect(ink && on).toBeTruthy();
+        expect(contrast(ink, on)).toBeGreaterThanOrEqual(4.5);
+      }
+    // Positive control: the dark theme's amber on the light page, as it was, fails.
+    expect(contrast(rootVar(css, "--warn"), rootVar(light, "--bg"))).toBeLessThan(4.5);
+  });
+
+  test("under dark text it stays the bright amber in both", () => {
+    expect(rulesUsing(css, "--warn-fill").sort()).toEqual([
+      "#banner.guess, #banner.lag, #banner.permission",
+      "button.on",
+    ]);
+    expect(rootVar(light, "--warn-fill")).toBe("");
+    expect(contrast("#1a1300", rootVar(css, "--warn-fill"))).toBeGreaterThanOrEqual(4.5);
+    // Positive control: the light theme's text amber under that text fails.
+    expect(contrast("#1a1300", rootVar(light, "--warn"))).toBeLessThan(4.5);
+  });
+});
+
 describe("the window's own Content Security Policy", () => {
   // The ElectroBun window loads index.html from views://, where no server adds the header: the
   // page carries the policy itself, or the window runs with none at all.

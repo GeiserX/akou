@@ -12,6 +12,8 @@
   --rec: #ff453a;
   --ok: #32d74b;
   --warn: #ffb340;
+  /* Amber as a fill under dark text, the same in both appearances. */
+  --warn-fill: #ffb340;
   --accent: #6aa8ff;
   /* Text on the accent fill: dark on the light dark-theme blue, white on the deep light-theme one
      (both at least 4.5:1). */
@@ -36,6 +38,7 @@
     --bg: #fbfbfa;
     --panel: #f1f1ef;
     --fg: #15171a;
+    --warn: #8a4b00;
     --dim: #6b7079;
     --faint: #a3a7ae;
     --line: #e4e4e1;
@@ -225,8 +228,8 @@ button:disabled {
   cursor: default;
 }
 button.on {
-  background: var(--warn);
-  border-color: var(--warn);
+  background: var(--warn-fill);
+  border-color: var(--warn-fill);
   color: #1a1300;
 }
 button.stop {
@@ -1196,7 +1199,7 @@ button.icon.on {
 #banner.guess,
 #banner.lag,
 #banner.permission {
-  background: var(--warn);
+  background: var(--warn-fill);
   color: #1a1300;
   font-weight: 600;
 }
