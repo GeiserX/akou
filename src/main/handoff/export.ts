@@ -46,6 +46,7 @@ import type { EventDraft } from "../../core/log/events.ts";
 import type { CallView, Line } from "../../core/log/fold.ts";
 import { EVENTS_FILE } from "../../core/log/writer.ts";
 import { CITATION } from "../notes/cite-check.ts";
+import { noteText } from "../notes/notepad.ts";
 
 export type AudioMode = "link" | "copy" | "none";
 
@@ -307,7 +308,7 @@ export function renderNotes(view: CallView, tz: string): string {
             ? ` _(agent: ${n.client ?? n.by.slice(6)})_`
             : "";
       // A note of several lines stays one list item: its next lines are indented under it.
-      return `- ${formatWall(n.w, tz)} ${n.text.replace(/\n/g, "\n  ")}${who}`;
+      return `- ${formatWall(n.w, tz)} ${noteText(n).replace(/\n/g, "\n  ")}${who}`;
     })
     .join("\n");
 }

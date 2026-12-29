@@ -17,6 +17,12 @@
      (both at least 4.5:1). */
   --on-accent: #06101f;
   --agent: #c792ea;
+  /* The other agents' lines beside their notes; the first one's is --agent. */
+  --agent2: #4fb8c9;
+  --agent3: #d9a15b;
+  --agent4: #7fa7f0;
+  /* An agent's note: a step quieter than the user's own, and easy to read. */
+  --agent-text: #c3c8d1;
   /* Information, never the accent: the glyph before a dim sentence. */
   --info: #5ad1c8;
   /* You, in the transcript and the speaker chips: a neutral grey, never a hue near the accent. */
@@ -36,6 +42,10 @@
     --accent: #1f5fd6;
     --on-accent: #fff;
     --agent: #7b3fb0;
+    --agent2: #0f7f92;
+    --agent3: #9a5f10;
+    --agent4: #2f62c4;
+    --agent-text: #464c55;
     --info: #0f8a82;
     --you: #4f555d;
     --raised: #ffffff;
@@ -2276,10 +2286,38 @@ main {
   padding: 16px;
   border-bottom: 1px solid var(--line);
 }
-.qa .question {
-  margin: 0;
+/* The question folds its answer; folded, a long one stays on one line. */
+.qa .fold {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
   font-size: 1em;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+.qa .question {
+  flex: 1;
+  min-width: 0;
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.qa .fold[aria-expanded="false"] .question {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.qa .fold-word {
+  color: var(--dim);
+  font-size: 0.87em;
+  font-weight: 400;
+}
+.qa .fold:hover .fold-word {
+  color: var(--fg);
 }
 /* The answer card is the agent's colour, as the agent's notes are; never the accent. */
 .a-card {
@@ -2406,18 +2444,62 @@ button.cite:hover {
 .cite.missing {
   color: var(--faint);
 }
+/* Who wrote the notes, with the text size buttons at its end; the filter is the row under it. */
 #notes-head {
   flex: none;
-  min-height: 48px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 0 16px;
+  padding: 8px 12px 0 16px;
 }
-#notes-head h2 {
+#note-authors {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
   margin: 0;
-  font-size: 1.04em;
-  font-weight: 600;
+  padding-top: 4px;
+  font-size: 0.87em;
+  line-height: 1.4;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#note-authors .agent {
+  padding-left: 7px;
+}
+#note-filter {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 16px 8px 12px;
+  border: none;
+}
+#note-filter button {
+  padding: 0.25em 0.6em;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 0.87em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#note-filter button:hover {
+  color: var(--fg);
+}
+#note-filter button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--raised);
+  border-color: var(--line2);
+}
+#note-filter span {
+  margin-left: 2px;
+  color: var(--dim);
+  font-weight: 400;
 }
 #side-text {
   margin-left: auto;
@@ -2448,49 +2530,110 @@ button.cite:hover {
   opacity: 0.5;
   cursor: default;
 }
-#notes-count {
-  color: var(--faint);
-  font-size: 0.93em;
-  font-variant-numeric: tabular-nums;
-}
-/* The notes pane, between the Notes heading and the note input. It keeps the newest note in view
+/* The notes pane, between the filter and the note input. It keeps the newest note in view
    (notepad.ts); its scrollbar is the shared `.scrolls` one, in the right padding's place. */
 #pane-notes {
   flex: 1;
   min-height: 0;
-  padding: 0 0 8px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 0 0 12px 8px;
 }
+/* Room over the first note for the tools that float at its top edge. */
 #notes {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 10px 0 0;
 }
+#notes-empty {
+  padding: 28px 24px;
+  color: var(--dim);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+#notes-hidden {
+  margin: 8px 0 0 4px;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 0.87em;
+  font-weight: 400;
+  white-space: normal;
+  text-align: left;
+}
+#notes-hidden:hover {
+  color: var(--fg);
+}
+/* One note of the document. The user's own are in full strength with no line at the left. */
 .note {
   position: relative;
   display: flex;
-  gap: 8px;
+  gap: 0.6em;
   align-items: baseline;
-  padding: 6px 8px;
-  border-radius: 6px;
+  margin: 2px 0;
+  padding: 4px 8px 4px 9px;
+  border-left: 3px none transparent;
+  border-radius: 0 6px 6px 0;
   font-size: 1em;
   line-height: 1.5;
+}
+.note:not([data-line]) {
+  padding-left: 12px;
 }
 .note:hover,
 .note:focus-within {
   background: var(--raised);
+}
+/* An agent's line. Each agent has its own colour and its own stroke, here and by its name. */
+[data-line] {
+  border-left: 2px solid var(--agent);
+}
+.note[data-line] {
+  padding-left: 10px;
+}
+[data-line="1"] {
+  border-left: 2px dashed var(--agent2);
+}
+[data-line="2"] {
+  border-left: 3px double var(--agent3);
+}
+[data-line="3"] {
+  border-left: 3px dotted var(--agent4);
+}
+.note.agent {
+  color: var(--agent-text);
+}
+.note.fix {
+  color: var(--dim);
+}
+.note.section {
+  margin-top: 18px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--fg);
+}
+#notes .note.section:first-child {
+  margin-top: 0;
 }
 .note .note-body {
   flex: 1;
   min-width: 0;
 }
 .note .note-text {
-  display: block;
   /* A note of several lines (Shift+Enter) keeps its line breaks. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.note h3.note-text {
+  margin: 0;
+  font-size: 1.1em;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.note.done .note-text {
+  color: var(--dim);
+  text-decoration: line-through;
 }
 /* Editing a note: a field that wraps and grows with it (autosize in dom.ts), line breaks kept. */
 .note textarea.note-edit {
@@ -2500,114 +2643,142 @@ button.cite:hover {
   resize: none;
   overflow-y: hidden;
 }
-/* The line under a note's text: "Action" or "Open question" (b2), then who wrote the note. */
-.note .note-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-top: 4px;
-}
-.note .tag {
-  font-size: 0.85em;
-  color: var(--faint);
-}
 .note .gutter {
   flex: none;
-  min-width: 44px;
-  text-align: left;
   font-size: 0.87em;
   font-weight: 400;
-  color: var(--faint);
+  color: var(--dim);
   background: none;
   border: none;
   padding: 0;
   font-variant-numeric: tabular-nums;
 }
-.note.agent {
-  color: var(--agent);
+.note button.gutter::after {
+  content: " ↗" / "";
+}
+.note button.gutter:hover {
+  color: var(--info);
 }
 .note .author {
   font-size: 0.85em;
-  border: 1px solid var(--agent);
-  border-radius: 999px;
-  padding: 0 6px;
-}
-/* A line akou wrote from a fix is the user's, not an agent's: its tag is neutral. */
-.note.fix .author {
-  border-color: var(--line2);
   color: var(--dim);
 }
-/* The marker's glyph: a dot for a bullet, a box for an action, a ? for an open question. */
-.note .mark {
+.note.fix .note-body .author {
+  margin-left: 0.6em;
+}
+/* The marker's glyph: a dot for a bullet, a ? for an open question. An action has a box to tick.
+   Each is one text line high, so it stays by the first line at every size. */
+.note .mark,
+.note .tick {
   flex: none;
   align-self: flex-start;
-  width: 12px;
-  height: 1.5em;
+  width: 1.1em;
+  height: 1.1em;
+  margin: 0.2em 0 0;
+}
+.note .mark {
   display: flex;
   align-items: center;
   justify-content: center;
 }
+.note.bullet .mark {
+  width: 0.5em;
+}
 .note.bullet .mark::after {
   content: "";
-  width: 4px;
-  height: 4px;
+  width: 0.33em;
+  height: 0.33em;
   border-radius: 50%;
-  background: var(--dim);
+  background: currentColor;
 }
-.note.action .mark::after {
-  content: "";
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1.5px solid var(--dim);
+.note.question .mark {
+  border-radius: 0.25em;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
 }
 .note.question .mark::after {
   content: "?";
   color: var(--warn);
+  font-size: 0.8em;
   font-weight: 700;
+  line-height: 1;
 }
-.note.section .mark::after {
-  content: "#";
-  color: var(--dim);
+.note .tick {
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid var(--dim);
+  border-radius: 0.25em;
+  background: none;
+  font-size: 1em;
+  cursor: pointer;
 }
-.note.section {
-  font-weight: 700;
+.note .tick:disabled {
+  cursor: default;
+}
+.note .tick:hover:enabled {
+  border-color: var(--fg);
+}
+.note .tick:checked {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+.note .tick:checked::after {
+  content: "";
+  width: 0.3em;
+  height: 0.55em;
+  margin-top: -0.12em;
+  border: solid #06130a;
+  border-width: 0 0.13em 0.13em 0;
+  transform: rotate(45deg);
+}
+/* What a note offers: who wrote it, its time, Edit and Delete. */
+.note .note-tools {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .note .edit,
 .note .del {
   font-size: 0.85em;
   font-weight: 500;
   padding: 1px 6px;
-  opacity: 0.8;
 }
-/* With a pointer that hovers, edit and delete float over the row's top right corner and show on
-   hover or focus, so the text runs to the column edge and the list reads clean. They stay in the
-   tab order. A touch screen has no hover: there they sit in the row, visible, so a tap never lands
-   on a button it cannot see. */
+/* A touch screen has no hover: there the tools are a row under the text, visible, so a tap never
+   lands on a button it cannot see. */
+@media (hover: none) {
+  .note {
+    flex-wrap: wrap;
+  }
+}
+/* With a pointer that hovers, they float at the note's top edge and show on hover or focus, so the
+   document reads clean and they cover none of the note's own text. They stay in the tab order. */
 @media (hover: hover) {
-  .note .edit,
-  .note .del {
+  .note .note-tools {
     position: absolute;
-    top: 5px;
+    z-index: 1;
+    top: -0.95em;
+    right: 4px;
+    padding: 1px 4px 1px 8px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
     background: var(--raised);
     opacity: 0;
+    pointer-events: none;
   }
+  .note .edit,
   .note .del {
-    right: 6px;
+    border-color: transparent;
+    background: transparent;
   }
-  .note .edit {
-    right: 32px;
-  }
-  /* A note being edited keeps its field clear of the two buttons. */
-  .note:has(.note-edit) {
-    padding-right: 64px;
-  }
-  .note:hover .edit,
-  .note:hover .del,
-  .note:focus-within .edit,
-  .note:focus-within .del {
+  .note:hover .note-tools,
+  .note:focus-within .note-tools {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 #compose {
@@ -3037,6 +3208,18 @@ dialog {
   width: 22rem;
   overflow-y: auto;
   font-size: 14px;
+}
+#share-notes .gutter {
+  min-width: 4.5em;
+}
+#share-notes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#share-notes .note.agent {
+  border-left: 2px solid var(--agent);
+  padding-left: 10px;
 }
 
 /* A live speaker label is a guess until it is named or the final pass is done (W4.2): dashed, and

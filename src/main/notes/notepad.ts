@@ -7,7 +7,8 @@
  * - The author is `user` or `agent:<client>`; the window renders the two differently, and
  *   enhancement keeps only the user's own lines word for word (TRAPS "Agent-authored notes
  *   indistinguishable from the user's").
- * - An edit is the same id with `rev + 1`; a delete is a `note.del`. Nothing is rewritten.
+ * - An edit is the same id with `rev + 1`; a delete is a `note.del`; ticking an action, or
+ *   unticking it, is a `note.done`. Nothing is rewritten.
  * - Markdown-lite markers: `- ` (bullet), `[] ` (action), `? ` (open question), `# ` (section).
  *
  * These functions build drafts from the call's view; the caller appends them through the call's
@@ -16,7 +17,7 @@
 
 import { formatWall } from "../../core/log/clock.ts";
 import type { EventDraft } from "../../core/log/events.ts";
-import type { CallView, Line, NoteView } from "../../core/log/fold.ts";
+import { type CallView, isAction, type Line, type NoteView } from "../../core/log/fold.ts";
 
 export const MAX_NOTE_CHARS = 4000;
 
@@ -25,7 +26,7 @@ export type NoteKind = "text" | "bullet" | "action" | "question" | "section";
 export class NoteError extends Error {
   override name = "NoteError";
   constructor(
-    readonly code: "bad_field" | "not_found",
+    readonly code: "bad_field" | "not_found" | "not_action",
     message: string,
   ) {
     super(message);
@@ -43,7 +44,7 @@ export function checkNoteText(text: string): string {
 
 /** The marker a line starts with. */
 export function noteKind(text: string): NoteKind {
-  if (text.startsWith("[] ") || text.startsWith("[ ] ")) return "action";
+  if (isAction(text)) return "action";
   if (text.startsWith("? ")) return "question";
   if (text.startsWith("# ")) return "section";
   if (text.startsWith("- ")) return "bullet";
@@ -102,6 +103,18 @@ export function noteDeleteDraft(view: CallView, id: string, by: string): EventDr
   return { type: "note.del", id, by };
 }
 
+/** Ticks an action or unticks it. Only an action has the state. */
+export function noteDoneDraft(view: CallView, id: string, done: boolean, by: string): EventDraft {
+  if (findNote(view, id).done === undefined)
+    throw new NoteError("not_action", `note ${id} is not an action`);
+  return { type: "note.done", id, done, by };
+}
+
+/** A note's text as it is written out for a person or a model: a ticked action reads `[x] `. */
+export function noteText(n: NoteView): string {
+  return n.done ? n.text.replace(/^\[ ?\]/, "[x]") : n.text;
+}
+
 /**
  * The transcript around a note: from `beforeMs` before its time to `afterMs` after it, in the
  * `best` view. Enhancement reads each user line with the talk that surrounded it.
@@ -123,5 +136,5 @@ export function renderNote(n: NoteView, tz: string): string {
       : n.author === "human"
         ? "you"
         : `agent ${n.client ?? n.by.slice(6)}`;
-  return `${formatWall(n.w, tz)} (${who}) ${n.text}`;
+  return `${formatWall(n.w, tz)} (${who}) ${noteText(n)}`;
 }

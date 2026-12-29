@@ -243,6 +243,17 @@ export interface NoteDel extends Envelope {
   by: Author;
 }
 
+/**
+ * Ticks an action note, or unticks it. Its own event, not a revision of the note: a tick changes
+ * neither the note's text nor its author. The latest per note wins.
+ */
+export interface NoteDone extends Envelope {
+  type: "note.done";
+  id: string;
+  done: boolean;
+  by: Author;
+}
+
 export interface Remember extends Envelope {
   type: "remember";
   id: string;
@@ -479,6 +490,7 @@ export type LogEvent =
   | SpeakerSuggest
   | Note
   | NoteDel
+  | NoteDone
   | Remember
   | Memo
   | ChunkSummary
@@ -641,6 +653,7 @@ const SPECS: { [T in EventType]: Spec } = {
     from: opt(["fix"]),
   },
   "note.del": { id: req("string"), by: req("noteAuthor") },
+  "note.done": { id: req("string"), done: req("boolean"), by: req("noteAuthor") },
   remember: { id: req("string"), rev: req("int"), text: req("string|null"), by: req("author") },
   memo: {
     rev: req("int"),

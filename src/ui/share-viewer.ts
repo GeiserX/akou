@@ -11,7 +11,7 @@
  */
 
 import { h, label, replace } from "./dom.ts";
-import { HueBook } from "./model.ts";
+import { HueBook, noteWords } from "./model.ts";
 import { FontKeys, fillRow, intoTheCall, jumpText, rowElement, ScrollPin } from "./transcript.ts";
 
 interface SharedLine {
@@ -38,6 +38,8 @@ interface SharedNote {
   time: string;
   text: string;
   author: "human" | "agent";
+  /** Actions only: whether it is ticked. */
+  done?: boolean;
 }
 
 const hues = new HueBook();
@@ -90,6 +92,18 @@ function relabel(): void {
   pin.follow();
 }
 
+/** An action's box, as the window draws it. Here it only shows the state. */
+function ticked(done: boolean): HTMLElement {
+  const box = h("input", {
+    class: "tick",
+    type: "checkbox",
+    disabled: true,
+    attrs: { "aria-label": "Done" },
+  });
+  box.checked = done;
+  return box;
+}
+
 function notes(list: SharedNote[] | undefined): void {
   const box = $("share-notes");
   box.hidden = !list;
@@ -103,9 +117,10 @@ function notes(list: SharedNote[] | undefined): void {
       ...list.map((n) =>
         h(
           "li",
-          { class: `note ${n.author}` },
+          { class: `note ${n.author}${n.done ? " done" : ""}` },
           h("span", { class: "gutter" }, n.time),
-          h("span", {}, n.text),
+          n.done === undefined ? null : ticked(n.done),
+          h("span", {}, n.done === undefined ? n.text : noteWords(n.text)),
         ),
       ),
     ),

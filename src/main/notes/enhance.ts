@@ -33,7 +33,7 @@ import { type CompleteResult, type Provider, runProvider } from "../llm/provider
 import type { CallQuery } from "../query/context.ts";
 import { estimateTokens, renderLine, zoneLine } from "../query/render.ts";
 import { type CiteCheckResult, citeCheck, type DroppedLine, stripMarker } from "./cite-check.ts";
-import { linesAround, renderNote } from "./notepad.ts";
+import { linesAround, noteText, renderNote } from "./notepad.ts";
 import { renderTemplate, type Template } from "./templates.ts";
 
 /** The whole transcript goes in when it fits this many tokens. */
@@ -215,9 +215,9 @@ function oneLine(text: string): string {
   return text.replace(/\s*\r?\n\s*/g, " ");
 }
 
-/** The user's line as it appears in the notes: the text untouched, marked as theirs. */
+/** The user's line as it appears in the notes: the words untouched, marked as theirs. */
 export function userLine(n: NoteView, tz: string): string {
-  return `- ${oneLine(n.text)} _(your note, ${formatWall(n.w, tz, { seconds: false })})_`;
+  return `- ${oneLine(noteText(n))} _(your note, ${formatWall(n.w, tz, { seconds: false })})_`;
 }
 
 export interface Composed {

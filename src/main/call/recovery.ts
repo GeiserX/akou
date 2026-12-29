@@ -115,6 +115,7 @@ export const CHANGES: ReadonlySet<string> = new Set([
   "seg",
   "note",
   "note.del",
+  "note.done",
   "speaker.name",
   "speaker.unname",
   "speaker.voice",

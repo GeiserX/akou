@@ -115,6 +115,7 @@ export function buildPayload(o: {
       clock: formatWall(n.w, tz),
       by: n.by,
       ...(n.from ? { from: n.from } : {}),
+      ...(n.done !== undefined ? { done: n.done } : {}),
     })),
     remember: v.remembered().map((r) => ({ id: r.id, text: r.text, by: r.by })),
     enhancedMd,

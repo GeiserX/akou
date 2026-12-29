@@ -3,12 +3,18 @@
  * 6.2). Every write is an event through the call's one writer; agent-authored notes and names carry
  * `by: agent:<client>` (TRAPS "Agent-authored notes indistinguishable from the user's"). A write on
  * a finished call reopens its log for the one event; `last` is refused on writes. Notepad lines
- * are built by `notes/notepad.ts`: an edit is `rev + 1`, a delete a `note.del`.
+ * are built by `notes/notepad.ts`: an edit is `rev + 1`, a delete a `note.del`, a tick a `note.done`.
  */
 
 import type { EventDraft } from "../../../core/log/events.ts";
 import type { CallView } from "../../../core/log/fold.ts";
-import { NoteError, noteDeleteDraft, noteDraft, noteEditDraft } from "../../notes/notepad.ts";
+import {
+  NoteError,
+  noteDeleteDraft,
+  noteDoneDraft,
+  noteDraft,
+  noteEditDraft,
+} from "../../notes/notepad.ts";
 import { memoDraft } from "../../query/memo.ts";
 import { VoicesError } from "../../voices/store.ts";
 import type { Access } from "../access.ts";
@@ -40,7 +46,8 @@ function notes(build: () => EventDraft): EventDraft {
     return build();
   } catch (err) {
     if (err instanceof NoteError) {
-      throw new HttpError(err.code === "not_found" ? 404 : 400, err.code, err.message);
+      const status = { not_found: 404, not_action: 409, bad_field: 400 }[err.code];
+      throw new HttpError(status, err.code, err.message);
     }
     throw err;
   }
@@ -278,6 +285,30 @@ export function notesRoutes(r: Router<ApiApp>): void {
         notes(() => noteDeleteDraft(call.view, c.params.nid as string, c.by)),
       );
       return json(200, { ok: true, call: id, deleted: e });
+    },
+  );
+
+  r.add(
+    "PUT",
+    "/calls/:id/notes/:nid/done",
+    doc({
+      id: "notes.done",
+      doc: "Tick an action of the notepad (`done: true`), or untick it. The note keeps its text and its author. Setting what it already is changes nothing and answers `changed: false`.",
+      params: { nid: "The note id (`n0012`)." },
+      body: { done: "boolean" },
+      ok: 200,
+      errors: writes({ 404: ["not_found"], 409: ["not_action"] }),
+    }),
+    async (c) => {
+      const b = await c.body<{ done: boolean }>();
+      const id = callId(c);
+      const nid = c.params.nid as string;
+      const draft = (view: CallView) => notes(() => noteDoneDraft(view, nid, b.done, c.by));
+      const { view } = await callOf(c);
+      draft(view);
+      const changed = view.notes().find((n) => n.id === nid)?.done !== b.done;
+      if (changed) await c.app.write(id, (call) => draft(call.view));
+      return json(200, { ok: true, call: id, id: nid, done: b.done, changed });
     },
   );
 
