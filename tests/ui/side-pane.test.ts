@@ -14,7 +14,7 @@ async function withPane(fn: (page: Page, id: string) => Promise<void>): Promise<
   const t = tempDir("akou-ui-");
   const id = seedCall(t.dir, (b) => {
     standardCall(b);
-    const note = (n: number, text: string, by: string) =>
+    const note = (n: number, text: string, by: string, from?: "fix") =>
       b.add({
         type: "note",
         id: `n000${n}`,
@@ -23,9 +23,12 @@ async function withPane(fn: (page: Page, id: string) => Promise<void>): Promise<
         w: T0 + n * 1000,
         afterSeq: 3,
         by,
+        ...(from ? { from } : {}),
       } as never);
     note(1, `[] ${LONG}`, "user");
     note(2, LONG, "agent:claude-code");
+    note(3, `[] ${LONG}`, "agent:claude-code");
+    note(4, "Fixed: versal -> Vercel", "user", "fix");
     b.add({ type: "ask", id: "q0001", q: "What did Ben say?", by: "user" });
     b.add({
       type: "answer",
@@ -154,6 +157,53 @@ describe("[W6.29] the side pane's text size", () => {
         const large = await box();
         expect(large.h).toBeGreaterThan(small.h);
         expect(large.all).toBeLessThanOrEqual(large.h + 1);
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
+describe("the text of a note has the row's width", () => {
+  test(
+    "an agent's note and a fix's are as wide as yours, in a normal and a narrow window, with their tags on the line under the text",
+    async () => {
+      await withPane(async (page) => {
+        for (const width of [1440, 900]) {
+          await page.setViewportSize({ width, height: 860 });
+          const rows = await page.$$eval("#notes .note", (all) =>
+            all.map((n) => {
+              const text = (n.querySelector(".note-text") as HTMLElement).getBoundingClientRect();
+              const tags = [...n.querySelectorAll(".tag, .author")].map((t) => {
+                const b = t.getBoundingClientRect();
+                return {
+                  text: t.textContent,
+                  below: b.top >= text.bottom,
+                  mid: b.top + b.height / 2,
+                };
+              });
+              return {
+                left: text.left,
+                right: text.right,
+                edge: n.getBoundingClientRect().right,
+                tags,
+              };
+            }),
+          );
+          expect(rows.map((r) => r.tags.map((t) => t.text))).toEqual([
+            ["Action"],
+            ["agent claude-code"],
+            ["Action", "agent claude-code"],
+            ["from a fix"],
+          ]);
+          for (const r of rows) {
+            expect(r.right - r.left).toBe((rows[0]?.right ?? 0) - (rows[0]?.left ?? 0));
+            expect(r.edge - r.right).toBeLessThanOrEqual(12);
+            expect(r.tags.every((t) => t.below)).toBe(true);
+          }
+          // The kind and the author share one line.
+          const [kind, author] = rows[2]?.tags ?? [];
+          expect(Math.abs((kind?.mid ?? 0) - (author?.mid ?? 99))).toBeLessThanOrEqual(1);
+        }
       });
     },
     UI_TIMEOUT,

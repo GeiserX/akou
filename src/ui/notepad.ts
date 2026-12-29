@@ -244,6 +244,13 @@ export class NotepadPane {
     // an edit starts from the whole text.
     const marker = MARKER[kind];
     const shown = marker ? n.text.replace(marker.prefix, "") : n.text;
+    // One line under the text, so the text has the row's width: the kind of an action or an open
+    // question (the marker's hidden words already say it to a screen reader), then who wrote it.
+    const tags = [
+      TAG[kind] ? h("span", { class: "tag", attrs: { "aria-hidden": "true" } }, TAG[kind]) : null,
+      agent ? h("span", { class: "author" }, `agent ${n.client ?? n.by.slice(6)}`) : null,
+      n.from === "fix" ? h("span", { class: "author" }, "from a fix") : null,
+    ].filter((t) => t !== null);
     return h(
       "li",
       {
@@ -261,12 +268,8 @@ export class NotepadPane {
         "span",
         { class: "note-body" },
         h("span", { class: "note-text" }, shown),
-        // The kind under an action or an open question, as b2 draws it; the marker's hidden
-        // words already say it to a screen reader.
-        TAG[kind] ? h("span", { class: "tag", attrs: { "aria-hidden": "true" } }, TAG[kind]) : null,
+        ...(tags.length > 0 ? [h("span", { class: "note-tags" }, ...tags)] : []),
       ),
-      agent ? h("span", { class: "author" }, `agent ${n.client ?? n.by.slice(6)}`) : null,
-      n.from === "fix" ? h("span", { class: "author" }, "from a fix") : null,
       h(
         "button",
         { class: "edit", type: "button", attrs: { "aria-label": "Edit this note" } },
