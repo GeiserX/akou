@@ -781,12 +781,15 @@ export class SettingsPage {
   // -------------------------------------------------------------------------
   // Rows
 
+  /** Appearance is the akou window's own: the page in a browser follows that browser. */
+  private windowOnly(key: string): boolean {
+    return key === "app.theme" && this.t.kind !== "window";
+  }
+
   /** One key's row, its control chosen by the key's type; null when this akou has no such key. */
   private keyRow(key: string): HTMLElement | null {
     const spec = this.schema[key];
-    if (!spec) return null;
-    // It is the akou window's own: the page in a browser follows that browser.
-    if (key === "app.theme" && this.t.kind !== "window") return null;
+    if (!spec || this.windowOnly(key)) return null;
     const w = wordsFor(key);
     const value = this.settings[key];
     const id = `set-${key.replace(/[^a-z0-9]/gi, "-")}`;
@@ -1762,7 +1765,7 @@ export class SettingsPage {
     const out: SearchItem[] = [];
     const subs = this.subs();
     const add = (key: string, where: string, sub: string | null) => {
-      if (!(key in this.schema)) return;
+      if (!(key in this.schema) || this.windowOnly(key)) return;
       const w = wordsFor(key);
       out.push({ label: w.label, help: w.help ?? "", where, go: () => this.goTo(key, sub) });
     };

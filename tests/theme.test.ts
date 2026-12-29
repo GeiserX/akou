@@ -4,12 +4,13 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS } from "../src/main/config/schema.ts";
 import type { Bridge } from "../src/main/window/bridge.ts";
 import { Shell, type ShellApp } from "../src/main/window/shell.ts";
-import { portalScheme, themeScript } from "../src/main/window/theme.ts";
+import { portalScheme, themeScript, watchPortal } from "../src/main/window/theme.ts";
+import { tempDir } from "./helpers.ts";
 import { fakeUi } from "./shell-helpers.ts";
 
 const UI = join(import.meta.dir, "..", "src", "ui");
@@ -119,3 +120,32 @@ describe("every stylesheet: the override says what the system's scheme says", ()
       expect(css.split("@media (prefers-color-scheme").length - 1).toBe(1);
     });
 });
+
+test.skipIf(process.platform === "win32")(
+  "[DK-A1] a change that arrives before the first read's answer is kept",
+  async () => {
+    const t = tempDir("akou-portal-");
+    // A `gdbus` whose monitor says light at once, and whose read answers the older dark after it.
+    writeFileSync(
+      join(t.dir, "gdbus"),
+      `#!/bin/sh
+if [ "$1" = monitor ]; then
+  echo "/org/freedesktop/portal/desktop: org.freedesktop.portal.Settings.SettingChanged ('org.freedesktop.appearance', 'color-scheme', <uint32 2>)"
+  exec sleep 5
+fi
+sleep 0.5
+echo "(<<uint32 1>>,)"
+`,
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${t.dir}:${path}`;
+    const said: unknown[] = [];
+    const stop = watchPortal((s) => said.push(s));
+    process.env.PATH = path;
+    await Bun.sleep(1200);
+    stop();
+    t.cleanup();
+    expect(said).toEqual(["light"]);
+  },
+);
