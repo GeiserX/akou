@@ -134,6 +134,10 @@ async function events(rig: UiRig, id: string): Promise<LogEvent[]> {
   return (await rig.api("GET", `/calls/${id}/events`)).body.events;
 }
 
+/** What the page asked to change; the popover also reads the saved voices, for its suggestions. */
+const writes = (log: ReturnType<typeof requestLog>) =>
+  apiCalls(log).filter((c) => !c.what.startsWith("GET "));
+
 /** The page's API requests, as `METHOD /path` and the body sent. */
 function apiCalls(log: ReturnType<typeof requestLog>): { what: string; body: unknown }[] {
   return log.all
@@ -216,11 +220,13 @@ describe("names found by voice in the window", () => {
         // A span takes no aria-label: the words are in the chip, read and not drawn.
         expect(await strip.locator(".who").getAttribute("aria-label")).toBeNull();
         // The hidden words are a box of their own, so a reader may put a space before the comma.
-        expect(await strip.ariaSnapshot()).toMatch(/: Ben ?, recognised by voice, not confirmed /);
+        expect(await strip.ariaSnapshot()).toMatch(
+          /button "Ben ?, recognised by voice, not confirmed /,
+        );
         expect((await strip.locator(".who .vh").boundingBox())?.width).toBeLessThanOrEqual(1);
         const offer = page.locator('#people li[data-spk="c2"]');
         expect(await offer.locator(".offer").textContent()).toBe("Cy?");
-        expect(await offer.ariaSnapshot()).toMatch(/: c2\? ?, sounds like Cy /);
+        expect(await offer.ariaSnapshot()).toMatch(/button "c2\? ?, sounds like Cy /);
         expect(await offer.ariaSnapshot()).not.toContain("Cy?");
         await shoot(page, "voices-transcript");
         // Positive control: a typed name reads solid, with no mark and no offer.
@@ -276,7 +282,7 @@ describe("names found by voice in the window", () => {
           name: "Ben",
           by: "user",
         });
-        expect(apiCalls(log)).toEqual([
+        expect(writes(log)).toEqual([
           { what: `POST /calls/${id}/speakers`, body: { spk: "c1", name: "Ben" } },
         ]);
       });
@@ -303,7 +309,7 @@ describe("names found by voice in the window", () => {
         const who = page.locator('#lines .row[data-id="l000003"] .who');
         await until(async () => (await who.locator(".offer").count()) === 0, 5000, "refused");
         expect(await who.textContent()).toBe("c2?");
-        expect(apiCalls(log)).toEqual([
+        expect(writes(log)).toEqual([
           { what: `POST /calls/${id}/speakers/refuse`, body: { spk: "c2" } },
         ]);
         expect((await events(rig, id)).at(-1)).toMatchObject({

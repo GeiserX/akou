@@ -4,6 +4,12 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
+### Speakers
+- **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
+- **The name field offers people.** It lists the names already used in this call and the voices akou knows and, as you type, the words you gave this call. You can still type any name. Picking someone who already speaks in the call merges the two speakers.
+- **Clear a wrong name** with **Clear name** in the same menu, or with `akou name --clear c2`. akou also forgets the voice it learned from that speaker in this call. An older akou that reads the call still shows the old name.
+- **`c?` can no longer look like one person to name.** It holds the lines akou could not give to any voice, maybe from several people, and its menu now says so.
+
 ### Notes
 - **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow.
 - **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.

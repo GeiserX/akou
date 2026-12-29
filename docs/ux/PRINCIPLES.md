@@ -173,7 +173,7 @@ Where two docs described the same thing two ways, this is the answer. The owning
 |---|---|---|
 | Update check | Off by default. Onboarding and Settings offer it as one switch. It uses ElectroBun's `Updater.checkForUpdate()` against the release feed; nothing polls the GitHub API | DK-U1 |
 | Floating indicator | One design. It shows state, time, levels, Mute and Stop, and carries no transcript text, so it can stay up during a screen share. Asking goes through the palette (`Mod+K`, "Ask: …", W14.5). Keys are `app.floatingIndicator` and `app.hideFromCapture` | DK-F1, DK-P3 |
-| Speaker-name suggestions | From this call's `--vocab` names, names typed in this call, and the user's vocabulary file. Never from other calls' logs (principle 7) | W8.3 |
+| Speaker-name suggestions | From this call's `--vocab` names, names typed in this call, and the voices the user taught akou. Never from other calls' logs (principle 7) | W8.3 |
 | Settings over MCP | Read only, through `akou_config_get` with `readOnlyHint`. Writes stay with the CLI, the API and the window, so an agent cannot quietly change the provider or the share bind | PG-M4 |
 | Settings registry | DESKTOP owns the group list and the `applies` values (`now`, `next-call`, `next-final`, `restart`). The live-label key is `asr.liveLabels`. WINDOW §11 points at it | DK-S1 |
 | First run | One onboarding flow. The engine download starts at the first step | DK-O2 |
