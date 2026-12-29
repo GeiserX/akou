@@ -174,6 +174,8 @@ export function sampleApi(n = 3): ApiClient {
   }));
   const body = (method: string, path: string, o: RequestOptions): unknown => {
     if (path === "/status") return { app: { port: 1 }, ...PROVIDER_STATUS };
+    if (/^\/calls\/live\/notes\/n\d+\/done$/.test(path))
+      return { id: path.split("/")[4], done: true, changed: true };
     if (/^\/calls\/live\/notes\/n\d+$/.test(path)) {
       return method === "PATCH" ? { note: { id: "n0001", rev: 1 } } : { ok: true };
     }
