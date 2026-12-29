@@ -198,7 +198,7 @@ export function stateLabel(i: StateInput): StateLabel {
       return {
         cls: "offline",
         label: "ended unexpectedly",
-        meta: `akou stopped during the call and kept the audio up to then  ·  ${lines}  ·  press Restart to carry on`,
+        meta: `akou stopped during the call and kept the audio it had saved  ·  ${lines}  ·  press Restart to carry on`,
       };
     case "interrupted":
       return { cls: "offline", label: "interrupted", meta: lines };

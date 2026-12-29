@@ -84,7 +84,7 @@ describe("[DK-M8] app.log", () => {
       await rig.app.manager.init();
       const log = readFileSync(join(home.dir, ".config", "akou", "app.log"), "utf8");
       expect(log).toContain(
-        `warn call ${cut}: akou stopped while it was recording, before this start; the audio up to then is kept`,
+        `warn call ${cut}: akou stopped while it was recording, before this start; the audio it had saved is kept`,
       );
       expect(log).not.toContain(whole);
       expect(log).not.toContain(TITLE);

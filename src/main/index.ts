@@ -4977,7 +4977,7 @@ export class AkouApp implements ApiApp {
           if (a.appended.some((d) => d.type === "part.ended"))
             this.log(
               "warn",
-              `call ${a.call}: akou stopped while it was recording, before this start; the audio up to then is kept`,
+              `call ${a.call}: akou stopped while it was recording, before this start; the audio it had saved is kept`,
             );
         }
         return this.catchUpFinals().finally(() => this.roomDone(BACKLOG));

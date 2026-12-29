@@ -218,7 +218,7 @@ describe("the state label (hark-viewer's states)", () => {
     // It says what happened, that the audio is safe, and the way on: the three things a person asks.
     expect(stateLabel({ ...base, view: crashed, status: null, lines: 3 })).toMatchObject({
       label: "ended unexpectedly",
-      meta: "akou stopped during the call and kept the audio up to then  ·  3 lines  ·  press Restart to carry on",
+      meta: "akou stopped during the call and kept the audio it had saved  ·  3 lines  ·  press Restart to carry on",
     });
     const interrupted = live((b) => {
       b.partEnded(1, "helper-exit");

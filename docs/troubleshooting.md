@@ -110,7 +110,7 @@ xattr -dr com.apple.quarantine /Applications/akou.app
 
 **Why.** akou itself stopped while the call was recording: the computer lost power or restarted, someone ended akou, or the system closed it because memory ran out. akou finds this out at its next start, so it cannot say which one it was. `~/.config/akou/app.log` has a line with the call's id and the time of that start.
 
-**What is kept.** The audio up to the moment akou stopped, and every line already written.
+**What is kept.** The audio akou had saved, and every line already written. The last seconds of audio can be missing, about ten at most after a power cut.
 
 **Fix.** Press **Restart** to carry on in the same call. To get the accurate transcript of what was recorded, run `akou finalize` with the call's id from `akou calls`.
 
