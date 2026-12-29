@@ -120,7 +120,7 @@ function notes(list: SharedNote[] | undefined): void {
           { class: `note ${n.author}${n.done ? " done" : ""}` },
           h("span", { class: "gutter" }, n.time),
           n.done === undefined ? null : ticked(n.done),
-          h("span", {}, n.done === undefined ? n.text : noteWords(n.text)),
+          h("span", { class: "note-text" }, n.done === undefined ? n.text : noteWords(n.text)),
         ),
       ),
     ),
