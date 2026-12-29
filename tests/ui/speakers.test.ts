@@ -355,6 +355,66 @@ describe("[W8.9] the menu acts on the speaker and the call it was opened for", (
     UI_TIMEOUT,
   );
 
+  test(
+    "a merge made elsewhere while the picked name is saved is kept: the menu's own merge is not sent",
+    async () => {
+      await saved(
+        (b) => {
+          standardCall(b);
+          b.add({
+            type: "speaker.voice",
+            spk: "c1",
+            name: "Ben",
+            status: "named",
+            score: 0.9,
+            by: "app",
+          });
+          b.add({ type: "speaker.name", spk: "c3", name: "Eva", by: "user" });
+        },
+        async (page, rig, id) => {
+          const asked = Promise.withResolvers<void>();
+          const go = Promise.withResolvers<void>();
+          await page.route("**/speakers", async (r) => {
+            asked.resolve();
+            await go.promise;
+            await r.continue();
+          });
+          await page.click(chip("c2"));
+          await page.selectOption("#popover select", "c1");
+          await page.click("#popover >> text=Merge into");
+          await asked.promise;
+          await rig.api("POST", `/calls/${id}/speakers/merge`, { from: "c2", into: "c3" });
+          await until(async () => !(await popover(page)), 5000, "closed by the merge");
+          go.resolve();
+          await until(
+            async () =>
+              (await page.locator("#toast").textContent())?.includes("not merged") === true,
+            5000,
+            "the reason",
+          );
+          expect((await speakerEvents(rig, id)).filter((e) => e.type === "speaker.merge")).toEqual([
+            expect.objectContaining({ from: "c2", into: "c3" }),
+          ]);
+        },
+      );
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "Merge into names the others as they are called now",
+    async () => {
+      await saved(standardCall, async (page, rig, id) => {
+        await page.click(chip("c2"));
+        const option = () => page.locator('#popover option[value="c1"]').textContent();
+        expect(await option()).toBe("Speaker 1 (c1)");
+        await rig.api("POST", `/calls/${id}/speakers`, { spk: "c1", name: "Eva" });
+        await until(async () => (await option()) === "Eva (c1)", 5000, "the new name");
+      });
+    },
+    UI_TIMEOUT,
+  );
+
   // The user picks Ben from Cy's menu, whichever of the two has a typed name.
   for (const [how, pick] of [
     ["offer", (page: Page) => page.click("#name-options >> text=Ben")],
