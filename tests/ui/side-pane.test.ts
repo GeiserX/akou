@@ -216,6 +216,30 @@ describe("the notes follow a new size", () => {
     },
     UI_TIMEOUT,
   );
+
+  test(
+    "[W6.26] measuring a draft of several rows, on a resize or a key, does not lose the newest note",
+    async () => {
+      await withPane(async (page) => {
+        await page.setViewportSize({ width: 1440, height: 480 });
+        const gap = () =>
+          page.$eval("#pane-notes", (p) => p.scrollHeight - p.scrollTop - p.clientHeight);
+        await page.fill("#note-input", `${LONG}. ${LONG}`);
+        await until(async () => (await gap()) <= 4, 3000, "the end");
+        await page.setViewportSize({ width: 1430, height: 480 });
+        await page.waitForTimeout(200);
+        expect(await gap()).toBeLessThanOrEqual(4);
+        await page.click("#side-larger");
+        await page.waitForTimeout(200);
+        expect(await gap()).toBeLessThanOrEqual(4);
+        await page.focus("#note-input");
+        await page.keyboard.type("ab");
+        await page.waitForTimeout(200);
+        expect(await gap()).toBeLessThanOrEqual(4);
+      });
+    },
+    UI_TIMEOUT,
+  );
 });
 
 describe("[W6.30] the side pane's width", () => {

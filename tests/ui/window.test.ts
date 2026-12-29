@@ -2063,9 +2063,9 @@ describe("the note box and the fix box grow with their text", () => {
           const row = await height();
           expect(Math.round(row)).toBe(40);
           await page.fill("#note-input", "");
-          // About eight rows of text in the 340 px column.
+          // Between six and twelve rows of text in the 340 px column, by the system's font.
           const long = "we agreed to move the build to the new runners next sprint "
-            .repeat(8)
+            .repeat(6)
             .trim();
           await page.keyboard.type(long);
           const grown = await rowsOf(page, "#note-input");

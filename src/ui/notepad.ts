@@ -86,7 +86,11 @@ export class NotepadPane {
   private paneHeight = 0;
 
   constructor(private readonly d: NotepadDeps) {
-    this.input.addEventListener("input", () => this.onInput());
+    this.input.addEventListener("input", () => {
+      // The box was just measured at one row, which let the list above move off its end.
+      this.follow();
+      this.onInput();
+    });
     this.input.addEventListener("keydown", (e) => {
       // Shift+Enter is left to the box, which puts a line break in the note.
       if (sends(e)) {
@@ -115,6 +119,7 @@ export class NotepadPane {
   refit(): void {
     this.fit();
     this.fitEdit?.();
+    this.follow();
   }
 
   private atEnd(): boolean {
