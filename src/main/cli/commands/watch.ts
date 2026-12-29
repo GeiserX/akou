@@ -17,7 +17,7 @@
 
 import { formatWall } from "../../../core/log/clock.ts";
 import { readSse } from "../../llm/provider.ts";
-import { voiceLabel } from "../../query/render.ts";
+import { shownVoices, voiceLabel } from "../../query/render.ts";
 import { EXIT, exitFor } from "../client.ts";
 import { dim, healthWord, paint, SpeakerColors } from "../color.ts";
 import {
@@ -266,6 +266,19 @@ export const watch: Command = {
         }
       });
     };
+    /** A name, a clear or a merge changes no committed line, but the line being spoken shows it. */
+    const rename = () => {
+      pulling = pulling.then(async () => {
+        if (done) return;
+        const r = await api(ctx, "GET", `/calls/${id}`).catch(() => null);
+        if (r?.status !== 200) return;
+        const roster = r.body.roster as Body[];
+        const voices = shownVoices(roster as Parameters<typeof shownVoices>[0]);
+        for (const s of roster)
+          names.set(s.spk, voiceLabel(s.label, voices.get(s.mergedInto ?? s.spk)));
+        if (!busy) screen.redrawPartial(partialText(latestPartial));
+      });
+    };
 
     let latestPartial: Body[] = [];
     const partialText = (lines: Body[]): string =>
@@ -310,6 +323,7 @@ export const watch: Command = {
           if (ev.event !== "event") continue;
           const e = JSON.parse(ev.data) as Body;
           if (LINE_EVENTS.has(e.type)) pull();
+          if (e.type.startsWith("speaker.") && LINE_EVENTS.has(e.type)) rename();
           else if (e.type === "health") {
             const word = healthWord(color, e.state);
             above(
