@@ -130,7 +130,8 @@ describe("the Settings page", () => {
           await page.waitForSelector(`#${sub}`);
         }
         // The after-call row says what the file sends where; the models' settings are on Models.
-        const byHand = new Set<string>(["hooks", "webhook.url", ...MODELS_KEYS]);
+        // Appearance is on the akou window's own page alone ([DK-A1] below).
+        const byHand = new Set<string>(["hooks", "webhook.url", "app.theme", ...MODELS_KEYS]);
         const home = Object.keys(schema).filter((k) => !onDictationPage(k) && !byHand.has(k));
         expect(home.filter((k) => !seen.has(k))).toEqual([]);
         // And the Models page holds each of those.
@@ -638,6 +639,30 @@ describe("the Settings page", () => {
         expect(preventedByLink).toBe(false);
         await page.click("#tools-close");
         await until(async () => (await page.$("#tools-dialog")) === null, 5000, "the dialog gone");
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
+describe("[DK-A1] the Appearance setting", () => {
+  test(
+    "the window shows System, Light and Dark on every system, and the page in a browser does not",
+    async () => {
+      await withRig({}, async (rig) => {
+        for (const platform of ["darwin", "linux", "win32"]) {
+          const w = await windowPage(rig, { platform });
+          await openSettings(w.page);
+          const row = w.page.getByRole("radiogroup", { name: "Appearance" });
+          expect([
+            platform,
+            await row.locator("label:has(input[type=radio])").allInnerTexts(),
+          ]).toEqual([platform, ["System", "Light", "Dark"]]);
+          await w.close();
+        }
+        const page = await rig.open();
+        await openSettings(page);
+        expect(await page.getByText("Appearance").count()).toBe(0);
       });
     },
     UI_TIMEOUT,

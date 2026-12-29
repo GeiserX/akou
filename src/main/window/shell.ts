@@ -49,6 +49,7 @@ import type { SettingsPane } from "./page-server.ts";
 import { type PillDictation, type PillRpcHandlers, type PillSend, pillRpc } from "./pill.ts";
 import { Refit } from "./refit.ts";
 import { type WindowRpc, type WindowSend, windowRpc } from "./rpc.ts";
+import type { Scheme } from "./theme.ts";
 
 export { hotkeyFor, QUIT_QUESTION };
 
@@ -304,6 +305,8 @@ export interface NativeUi {
   onReopen(fn: () => void): void;
   /** Every display's work area (the screen less the menu bar and Dock), the primary first. */
   workAreas(): Rect[];
+  /** Every window, open now or later, light or dark; null follows the system (W15.7). */
+  setTheme(scheme: Scheme | null): void;
 }
 
 /** The user agreed to stop whatever records, because no status could name the call. */
@@ -421,6 +424,11 @@ export interface ShellOptions {
   /** Turns the login item on or off (`login-item.ts`). */
   setLoginItem(enabled: boolean): Promise<unknown>;
   onLog?(level: "info" | "warn" | "error", msg: string): void;
+  /**
+   * Where the web view does not follow the desktop's own light or dark (Linux, `watchPortal`):
+   * calls back with it now and at each change, null when the desktop names none.
+   */
+  watchScheme?(fn: (scheme: Scheme | null) => void): () => void;
   /** Epoch ms, for the once-a-minute rule. Tests pass their own. */
   now?(): number;
   /** "Install Command-Line Tool…" (DK-M6): links the bundled `akou` into PATH (`install-cli.ts`). */
@@ -945,6 +953,10 @@ export class Shell implements WindowShell {
   /** The login item as last applied, so a changed setting applies at the next refresh (DK-L2). */
   private loginOn: boolean | null = null;
   private hotkey: string | null = null;
+  /** What the desktop says it is, and what the windows were last told; undefined before the first. */
+  private desktopScheme: Scheme | null = null;
+  private scheme: Scheme | null | undefined;
+  private unwatchScheme: (() => void) | undefined;
   private quitting = false;
   /** The app has quit, so the process may end: until then every quit request is held. */
   private exiting = false;
@@ -1017,6 +1029,11 @@ export class Shell implements WindowShell {
   /** The tray, the hotkey, the login item and the quit path. The window opens on `show`. */
   async start(): Promise<void> {
     const s = this.app.config().settings;
+    this.syncTheme();
+    this.unwatchScheme = this.o.watchScheme?.((scheme) => {
+      this.desktopScheme = scheme;
+      this.syncTheme();
+    });
     this.tray = this.ui.createTray({ title: "", ...trayImage(this.o.platform) });
     this.tray.onAction((a) => void this.onTray(a));
     const menu = appMenu(this.o.platform);
@@ -1353,6 +1370,7 @@ export class Shell implements WindowShell {
     if (menu !== this.trayShown.menu) this.tray.setMenu(items);
     this.trayShown = { title, menu };
     this.nextMinute(s.live, now);
+    this.syncTheme();
     await this.syncLogin();
   }
 
@@ -1367,6 +1385,15 @@ export class Shell implements WindowShell {
       void this.refresh();
     }, nextMinuteIn(live.startedAt, now) + 50);
     this.minute.unref?.();
+  }
+
+  /** Applies `app.theme`, or the desktop's own scheme under System, when either changed (W15.7). */
+  private syncTheme(): void {
+    const set = this.app.config().settings["app.theme"];
+    const scheme = set === "light" || set === "dark" ? set : this.desktopScheme;
+    if (scheme === this.scheme) return;
+    this.scheme = scheme;
+    this.ui.setTheme(scheme);
   }
 
   /**
@@ -1800,6 +1827,7 @@ export class Shell implements WindowShell {
     this.rpc?.close();
     this.window?.close();
     this.window = null;
+    this.unwatchScheme?.();
     if (this.hotkey) this.ui.unregisterShortcut(this.hotkey);
     if (this.minute) clearTimeout(this.minute);
     this.minute = null;

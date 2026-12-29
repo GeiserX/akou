@@ -103,7 +103,7 @@ function contrast(a: string, b: string): number {
 
 /** The value of `--name` in the first `:root` block of `css`. */
 function rootVar(css: string, name: string): string {
-  const root = css.slice(css.indexOf(":root {"));
+  const root = css.slice(css.search(/:root[^{,]* \{/));
   const m = root.slice(0, root.indexOf("}")).match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]+);`));
   return m?.[1] ?? "";
 }
@@ -121,6 +121,19 @@ describe("the accent button is readable (WCAG AA)", () => {
     }
     // Positive control: white on the dark theme's accent, as it was, fails.
     expect(contrast("#fff", rootVar(css, "--accent"))).toBeLessThan(4.5);
+  });
+});
+
+describe("a choice can be read, light and dark (WCAG AA)", () => {
+  test("the chosen segment's text is at least 4.5:1 on its fill", () => {
+    const css = readFileSync(join(UI_DIR, "theme.css"), "utf8");
+    const light = css.slice(css.indexOf("@media (prefers-color-scheme: light)"));
+    for (const scheme of [css, light])
+      expect(contrast(rootVar(scheme, "--fg"), rootVar(scheme, "--chosen"))).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    // Positive control: the dark fill under light's text, as it was, fails.
+    expect(contrast(rootVar(light, "--fg"), rootVar(css, "--chosen"))).toBeLessThan(4.5);
   });
 });
 

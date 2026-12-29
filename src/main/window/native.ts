@@ -26,6 +26,7 @@ import {
   raiseSteps,
   type TrayMenuItem,
 } from "./shell.ts";
+import { type Scheme, themeScript } from "./theme.ts";
 
 /** A streamed answer or a long follow can outlive the SDK's default request timeout. */
 const MAX_REQUEST_MS = 600_000;
@@ -72,13 +73,29 @@ function restoreNoActivate(hwnd: Pointer | null): void {
 }
 
 export function electrobunUi(): NativeUi {
+  let theme: Scheme | null = null;
+  const windows = new Set<BrowserWindow>();
+  /** A window that has the theme before its first paint, and hears of each change (W15.7). */
+  const themed = (o: ConstructorParameters<typeof BrowserWindow>[0]): BrowserWindow => {
+    const win = new BrowserWindow({ ...o, ...(theme ? { preload: themeScript(theme) } : {}) });
+    windows.add(win);
+    // A change while the page still loads reaches no page, so the loaded one is told again.
+    win.webview?.on("dom-ready", () => win.webview?.executeJavascript(themeScript(theme)));
+    win.on("close", () => windows.delete(win));
+    return win;
+  };
   return {
+    setTheme(scheme) {
+      theme = scheme;
+      for (const win of windows) win.webview?.executeJavascript(themeScript(scheme));
+    },
+
     openWindow({ hidden, title, url, rpc, frame, titleBarStyle }) {
       const defined = BrowserView.defineRPC<AkouRpc>({
         maxRequestTime: MAX_REQUEST_MS,
         handlers: { requests: rpc.handlers, messages: {} },
       });
-      const win = new BrowserWindow({
+      const win = themed({
         title,
         url,
         rpc: defined,
@@ -143,7 +160,7 @@ export function electrobunUi(): NativeUi {
       // Hidden until the shell shows it, and never activated: it must not take the focus from
       // the meeting app. The page paints only its rounded pill (indicator.css) and the shell sizes
       // the window to it; the corners around it show what is behind.
-      const win = new BrowserWindow({
+      const win = themed({
         title: "akou",
         url,
         rpc: defined,
@@ -180,7 +197,7 @@ export function electrobunUi(): NativeUi {
       });
       // Hidden until a session, never activated, and on macOS a non-activating panel, so neither
       // showing it nor clicking Stop takes the keyboard from the app the text goes to.
-      const win = new BrowserWindow({
+      const win = themed({
         title: "akou dictation",
         url,
         rpc: defined,
@@ -230,7 +247,7 @@ export function electrobunUi(): NativeUi {
       // Hidden until a draft opens, and never activated by being shown: an automatic open must
       // not take the keyboard from the app the user is typing in. The page draws its own island
       // and sheet (drag regions) and Discard; the rest of the window is transparent.
-      const win = new BrowserWindow({
+      const win = themed({
         title: "akou draft",
         url,
         rpc: defined,

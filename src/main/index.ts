@@ -2376,8 +2376,11 @@ export class AkouApp implements ApiApp {
     // Overflow on: a job waiting for a busy remote may run here now, not at the next job event.
     if (before["server.remotes_overflow"] !== after["server.remotes_overflow"])
       this.jobService?.reroute();
-    // The desktop shell applies the login item at its next refresh (DK-L2).
-    if (before["app.openAtLogin"] !== after["app.openAtLogin"]) {
+    // The desktop shell applies the login item and the theme at its next refresh (DK-L2, W15.7).
+    if (
+      before["app.openAtLogin"] !== after["app.openAtLogin"] ||
+      before["app.theme"] !== after["app.theme"]
+    ) {
       for (const fn of this.statusWatchers) fn();
     }
     if (before["dictation.enabled"] !== after["dictation.enabled"]) this.applyDictation();

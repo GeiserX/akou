@@ -272,6 +272,7 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
     },
     onReopen: () => {},
     workAreas: () => [{ x: 0, y: 0, width: 1440, height: 875 }],
+    setTheme: () => {},
   };
 
   const shell = new Shell(appForShell(rig.app), new Bridge(rig.app), ui, {

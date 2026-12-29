@@ -92,7 +92,13 @@ declare module "electrobun/main" {
        * `NSPanel` that a click never activates (the dictation pill, DC-O1).
        */
       styleMask?: { NonactivatingPanel?: boolean; Resizable?: boolean; Miniaturizable?: boolean };
+      /** A script each page runs before its own. */
+      preload?: string;
     });
+    /** The window's page; undefined once closed. */
+    readonly webview:
+      | { executeJavascript(js: string): void; on(event: "dom-ready", fn: () => void): void }
+      | undefined;
     readonly id: number;
     /** The native window: `NSWindow*` on macOS, the `HWND` on Windows; null once closed. */
     readonly ptr: import("bun:ffi").Pointer | null;

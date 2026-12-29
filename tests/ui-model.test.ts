@@ -97,9 +97,10 @@ describe("speaker hues (hark-viewer parity)", () => {
 
   test("no speaker hue sits within 30 degrees of the accent, in dark or light", () => {
     const css = readFileSync(new URL("../src/ui/theme.css", import.meta.url), "utf8");
-    const accents = [...css.matchAll(/--accent:\s*#([0-9a-f]{6})/gi)].map((m) =>
-      hexHue(m[1] ?? ""),
-    );
+    // The light one is there twice: for the system's scheme and for the Appearance setting.
+    const accents = [
+      ...new Set([...css.matchAll(/--accent:\s*#([0-9a-f]{6})/gi)].map((m) => hexHue(m[1] ?? ""))),
+    ];
     expect(accents.length).toBe(2);
     const far = (hues: readonly number[]) =>
       hues.every((h) =>

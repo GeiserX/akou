@@ -197,6 +197,12 @@ export const SETTINGS = {
     default: false,
     doc: "Start akou, with no window, when you log in, so the hotkey and the tray are always there.",
   },
+  "app.theme": {
+    type: "string",
+    values: ["system", "light", "dark"],
+    default: "system",
+    doc: "Whether the akou window is light or dark: `system` follows the desktop, `light` and `dark` stay that way.",
+  },
   "share.bind": {
     type: "string",
     min: 1,

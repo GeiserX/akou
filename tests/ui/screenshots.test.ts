@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import { themeScript } from "../../src/main/window/theme.ts";
 import { tempDir } from "../helpers.ts";
 import { screenshots, seedCall, settle, standardCall, UI_TIMEOUT, uiRig } from "./rig.ts";
 
@@ -27,6 +28,45 @@ const fading = (page: Page) =>
 
 /** The PNG's width and height, from its IHDR chunk. */
 const size = (png: Buffer) => [png.readUInt32BE(16), png.readUInt32BE(20)];
+
+describe("[DK-A1] the Appearance setting", () => {
+  test(
+    "the page looks as it does under the system's scheme, whatever the system says",
+    async () => {
+      const t = tempDir("akou-ui-");
+      const id = seedCall(t.dir, (b) => standardCall(b, "01J8Z6Q4M2VX0K7B3D4E5THEME")).id;
+      const rig = await uiRig({ home: t.dir });
+      try {
+        const page = await rig.open(id);
+        await page.waitForSelector("#lines .row >> nth=3");
+        const colours = async () => {
+          await settle(page);
+          return page.evaluate(() =>
+            [...document.querySelectorAll("body, body *")].map((e) => {
+              const c = getComputedStyle(e);
+              return [c.color, c.backgroundColor, c.borderTopColor, c.boxShadow].join(" ");
+            }),
+          );
+        };
+        const at = async (system: "light" | "dark", set: "light" | "dark" | null) => {
+          await page.emulateMedia({ colorScheme: system });
+          await page.evaluate(themeScript(set));
+          return colours();
+        };
+        const dark = await at("dark", null);
+        const light = await at("light", null);
+        expect(await at("light", "dark")).toEqual(dark);
+        expect(await at("dark", "light")).toEqual(light);
+        // Positive control: the two schemes are different colours.
+        expect(light).not.toEqual(dark);
+      } finally {
+        await rig.close();
+        t.cleanup();
+      }
+    },
+    UI_TIMEOUT,
+  );
+});
 
 describe("[TS-15c] every UI run saves screenshots for review", () => {
   test(

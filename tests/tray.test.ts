@@ -338,4 +338,17 @@ describe("over a whole app", () => {
     await until(() => logins.length === 3, 2000, "the login item off");
     expect(logins).toEqual([false, true, false]);
   }, 30_000);
+
+  test("[DK-A1] PATCH /config app.theme changes the windows at once, from Settings or the CLI", async () => {
+    const rig = await appRig();
+    cleanups.push(() => rig.close());
+    const { shell, f } = await shellOn(rig);
+    cleanups.push(() => shell.close());
+    expect(f.themes).toEqual([null]);
+    expect((await rig.api("PATCH", "/config", { "app.theme": "dark" })).status).toBe(200);
+    await until(() => f.themes.length === 2, 2000, "the dark theme");
+    expect((await rig.api("PATCH", "/config", { "app.theme": null })).status).toBe(200);
+    await until(() => f.themes.length === 3, 2000, "the system's again");
+    expect(f.themes).toEqual([null, "dark", null]);
+  }, 30_000);
 });
