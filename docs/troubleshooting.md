@@ -120,7 +120,7 @@ On Linux, this shows whether the system closed akou for lack of memory:
 journalctl -k | grep -i "out of memory"
 ```
 
-If it did, close other programs before a call, or add swap.
+If it did, close other programs before a call, or use a computer with more memory. More swap may not help: akou was closed in a test with free swap left.
 
 ## akou does not answer
 
