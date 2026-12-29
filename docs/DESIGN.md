@@ -448,6 +448,7 @@ Folder names are unique by construction. akou never writes into an existing call
 | `speaker.voice` | `spk`, `name`, `status: named \| offered \| refused`, `score?`, `by` | A name akou found by voice (`named`, `offered`), or the user's refusal of one (`refused`). The latest per (`spk`, `name`) wins, and a `refused` cancels that name. Any `speaker.name` beats it, written before or after. Never in the decode list |
 | `speaker.map` / `speaker.suggest` | `final`, `live`, `overlap` | Final-to-live identity |
 | `note` / `note.del` | `id`, `rev`, `text`, `w`, `afterSeq`, `by: user \| agent:<client>` | Notepad lines |
+| `note.done` | `id`, `done`, `by: user \| agent:<client>` | Ticks an action or unticks it. The latest per note wins; the note keeps its text, its `rev` and its author. It does nothing to a note that is not an action. A reworded action keeps its tick, and a note that stops being an action loses it. A reader older than the event skips it and shows the action open |
 | `remember` | `id`, `rev`, `text`, `by` | Agent memory, included in every pack. Same id with a higher `rev` corrects it; `text: null` retracts it |
 | `memo` | `rev`, `body`, `coversSeq`, `by`, `model` | Rolling memo (covers `seq` 1 to `coversSeq`) |
 | `chunk.summary` | `from`, `to`, `body`, `model` | Cached map-step summary of one enhancement chunk. Never read as the memo |
@@ -494,9 +495,9 @@ Rendering rules, enforced in code:
 
 ### 5.1 Notepad
 
-A plain-text pane beside the transcript. What the user types becomes a `note` event when they press Enter, and not before; Shift+Enter starts a new line in the same note. `w` is the wall time of the first keystroke and `afterSeq` the last segment visible then, so the model can tie "build -> new box?" to the transcript around that moment. A note left untouched for more than a minute is timed again at the next keystroke or at the Enter that sends it, so a note begun, left and sent minutes later sits where it was sent. Edits are `rev+1`. Markdown-lite markers on a note's first line: `- `, `[] ` (action), `? ` (open question), `# ` (section). Clicking a note's time gutter scrolls the transcript there and plays audio from it.
+A plain-text pane beside the transcript. What the user types becomes a `note` event when they press Enter, and not before; Shift+Enter starts a new line in the same note. `w` is the wall time of the first keystroke and `afterSeq` the last segment visible then, so the model can tie "build -> new box?" to the transcript around that moment. A note left untouched for more than a minute is timed again at the next keystroke or at the Enter that sends it, so a note begun, left and sent minutes later sits where it was sent. Edits are `rev+1`. Markdown-lite markers on a note's first line: `- `, `[] ` (action), `? ` (open question), `# ` (section). An action can be ticked: a `note.done`, never a new revision, written out as `[x] ` in exports and in what a model reads. Clicking a note's time gutter scrolls the transcript there and plays audio from it.
 
-Agents add notes too (`akou note`, MCP `akou_add_note`). Those carry `by: agent:<client>` and render in a different colour, so the human and the agent are two visible authors of the same notepad.
+Agents add notes too (`akou note`, MCP `akou_add_note`). Those carry `by: agent:<client>` and render with a line of that agent's own at the left, so the human and the agent are two visible authors of the same notepad.
 
 ### 5.2 Templates and enhanced notes
 
@@ -663,7 +664,7 @@ The table below is the design sketch and may lag behind the code. For what the b
 | `akou search "Q" [--call ID] [-k N]` | BM25 hits |
 | `akou name <spk> <Name>` · `akou name --clear <spk>` · `akou name --merge <a> <b>` · `akou name --unmerge <spk>` | Speakers |
 | `akou voices` · `akou voices rename OLD NEW` · `akou voices forget NAME [--call ID] \| --call ID \| --all` · `akou voices refuse SPK [-c CALL]` | Voices across calls (3.5). `--call` is a call id, `live` or `last`; an unknown call exits 3 |
-| `akou note "text"` · `akou remember "text"` · `akou remember --del ID` | Notepad line, agent memory, retract a remembered line |
+| `akou note "text"` · `akou note --done ID` · `akou note --undone ID` · `akou remember "text"` · `akou remember --del ID` | Notepad line, tick or untick an action, agent memory, retract a remembered line |
 | `akou vocab list\|add\|fix\|remove\|approve\|reject\|suggest\|check\|import\|pass` | The custom vocabulary: entries in force, add a word (mid-call with `--call`), a stated fix applied to the whole call (`fix`), proposals, ranked candidates from a call or text, decode safety of a word, import of older list formats, the post-call pass. |
 | `akou enhance [--template T] [--call ID]` · `akou finalize [CALL] [--force] [--model qwen\|parakeet\|fusion]` | Post-call |
 | `akou wait [CALL] --for final.done\|enhanced\|exported [--timeout 30m]` | Blocks until the call reaches the stage: exit 0, 69 when the final pass cannot run (`final.failed {step: unavailable}`), 70 when it failed, 124 at the timeout. A stage reached before a new part, or notes and an export made before a new final layer, do not count |
@@ -709,7 +710,7 @@ Exit codes: 0 ok, 3 nothing live, 64 usage, 65 a vocabulary term fails validatio
 | `GET /calls/{id}/search?q=&k=` | Hits |
 | `POST /calls/{id}/speakers` `{spk, name}` · `POST …/speakers/unname` · `POST …/speakers/merge` · `POST …/speakers/unmerge` | Speakers |
 | `GET /voices` · `POST /voices/rename` `{from, to}` · `POST /voices/forget` `{name?, call?, all?}` · `POST /calls/{id}/speakers/refuse` `{spk}` | Voices across calls (3.5): the user on this computer only, 403 `local_only` for a key; rename and refuse answer 409 `voices_off` when off, list and forget work always; app mode only |
-| `POST /calls/{id}/notes` · `PATCH /calls/{id}/notes/{nid}` · `DELETE /calls/{id}/notes/{nid}` · `POST /calls/{id}/remember` · `DELETE /calls/{id}/remember/{rid}` | Notes, memory |
+| `POST /calls/{id}/notes` · `PATCH /calls/{id}/notes/{nid}` · `DELETE /calls/{id}/notes/{nid}` · `PUT /calls/{id}/notes/{nid}/done` `{done}` · `POST /calls/{id}/remember` · `DELETE /calls/{id}/remember/{rid}` | Notes, memory |
 | `GET /calls/{id}/memo` · `PUT /calls/{id}/memo` `{text, coversSeq}` | Memo |
 | `GET /calls/{id}/vocab` · `POST /calls/{id}/vocab` `{term, heard[], segs?, decode?}` · `DELETE /calls/{id}/vocab/{vid}` · `POST /calls/{id}/vocab/pass` · `POST /calls/{id}/fix` `{line, text}` or `{term, heard[]}` · `POST /calls/{id}/fix/undo` · `POST /calls/{id}/fix/forget` `{learned}` | The list in force for the call, a call-scoped add (`vocab.add`), its retraction, the post-call pass, a fix applied to the whole call (section 5.4), its undo, and forgetting a term a fix learned |
 | `GET /vocab` · `POST /vocab` · `DELETE /vocab/{term}` · `POST /vocab/{approve,reject,suggest,check,import}` | The vocabulary files |
@@ -757,7 +758,7 @@ The CI security job starts the app headless with a fake helper, loads a page on 
 | `akou_answer {ask, text, call = "live", model?}` | Answer a question the user typed in the ask box, as the agent following the call (section 5.5). Returns the ask id, the line ids it cites and `others`: what else answered it. 409 `already_answered` when this agent already did |
 | `akou_name_speaker {speaker, name}` · `akou_merge_speakers {a, b}` · `akou_unmerge_speaker {speaker}` | Speakers. A name given here does not teach akou the voice (3.5) |
 | `akou_voices_list` · `akou_voice_refuse {speaker}` · `akou_voice_forget {name?, call?, all?}` | Voices across calls (3.5). No rename tool: who akou names by voice in later calls is the user's to change |
-| `akou_add_note {text}` · `akou_get_notes` · `akou_edit_note {id, text, call = "live"}` · `akou_delete_note {id, call = "live"}` · `akou_remember {text}` · `akou_forget {id}` | Notepad, memory, retract a remembered line |
+| `akou_add_note {text}` · `akou_get_notes` · `akou_edit_note {id, text, call = "live"}` · `akou_note_done {id, done = true, call = "live"}` · `akou_delete_note {id, call = "live"}` · `akou_remember {text}` · `akou_forget {id}` | Notepad, memory, retract a remembered line |
 | `akou_memo_get` · `akou_memo_put {text, coversSeq}` | The agent writes the memo when no provider does |
 | `akou_vocab_add {term, heard?, scope = "call", workspace?, decode?, note?}` · `akou_vocab_propose {entries[], call?}` · `akou_vocab_approve {terms[], call?}` · `akou_vocab_reject {terms[], call?}` · `akou_vocab_list {workspace?, call?, unconfirmed?}` · `akou_vocab_suggest {text?, call?, k = 20}` · `akou_vocab_check {term}` | The custom vocabulary: a word the user just stated goes in mid-call with `scope: call`; anything the agent inferred is a proposal until the user says yes |
 | `akou_enhance_context {template?}` · `akou_enhanced_put {markdown, coversSeq}` · `akou_enhance {template?}` | The agent writes the enhancement, or asks akou's provider to |

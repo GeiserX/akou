@@ -207,37 +207,57 @@ Play is a round icon button. The readout is one "position / end of the part" pai
 
 ## 6. The side pane
 
-The side column has three parts, top to bottom. Ask is always on top, so asking never hides the notes. Notes sit under it, alone: there is no Enhanced tab (section 6.3). The note input is at the foot and stays on screen, because notes are the default action during a call. It wraps and grows with the note, up to twelve rows and then it scrolls, so a long note reads whole while it is written. Enter adds it and nothing is added before then; Shift+Enter starts a new line in the note. The list shows its newest note at the bottom: a call opens there, and a new note keeps it there; scrolled up to read, an agent's note leaves the user where they are until they scroll back down, while their own note brings the list back to the end, where it shows. A note that fails to save goes back in the input, with its time, to send again. Its scrollbar is thin and shows only while the pointer is over the list or it scrolls. A line akou wrote from a fix of a transcript line (`Fixed: versal -> Vercel`) says "from a fix".
+The side column has three parts, top to bottom. Ask is always on top, so asking never hides the notes. Notes sit under it, alone: there is no Enhanced tab (section 6.3). The note input is at the foot and stays on screen, because notes are the default action during a call. It wraps and grows with the note, up to twelve rows and then it scrolls, so a long note reads whole while it is written. Enter adds it and nothing is added before then; Shift+Enter starts a new line in the note. The answer folds and opens with a click on its question. The list shows its newest note at the bottom: a call opens there, and a new note keeps it there; scrolled up to read, an agent's note leaves the user where they are until they scroll back down, while their own note brings the list back to the end, where it shows. A note that fails to save goes back in the input, with its time, to send again. Its scrollbar is thin and shows only while the pointer is over the list or it scrolls. A line akou wrote from a fix of a transcript line (`Fixed: versal -> Vercel`) says "from a fix".
 
-Its text is 15 px, and two buttons beside the Notes heading make it 12 to 22 px. Everything in the column is sized from that one number: the ask box and its answer, times, tags, markers and the note input. It is kept across visits apart from the transcript's font, and `+` and `-` stay the transcript's keys. The column's left edge drags, from 256 px up to what leaves the transcript 704 px, the width its composer row needs. A window with no room for that has only the default width, and below 828 px that narrows too, to leave the transcript 384 px, until the column is at its 256 px (a window of 800 px). In a smaller one the transcript gets what is left: 64 px at 480 px, since both side columns stay open. The arrow keys move the focused edge, Home and End go to the limits, and Enter or a double click brings the default back. A smaller window narrows a wide column only while it is small.
+Its text is 15 px, and two buttons beside the names of the authors make it 12 to 22 px. Everything in the column is sized from that one number: the ask box and its answer, times, authors, markers and the note input. It is kept across visits apart from the transcript's font, and `+` and `-` stay the transcript's keys. The column's left edge drags, from 256 px up to what leaves the transcript 704 px, the width its composer row needs. A window with no room for that has only the default width, and below 828 px that narrows too, to leave the transcript 384 px, until the column is at its 256 px (a window of 800 px). In a smaller one the transcript gets what is left: 64 px at 480 px, since both side columns stay open. The arrow keys move the focused edge, Home and End go to the limits, and Enter or a double click brings the default back. A smaller window narrows a wide column only while it is small.
 
 ### 6.1 Notes
 
 ```
- Notes 4
- 15:38  •  budget review first
- 15:41  ☐  Ben: move build box
-            Action
- 15:44  ?  which region
-            Open question
- 15:47     Ben owns the migration   (agent colour)
-           agent claude-code
- ──────────────────────────────────────────────────────
- [ Enter to add, Shift+Enter for a new line         ]
+ What did Ben say about the box?          Hide
+ Ben wants to move the build [15:41].
+ ──────────────────────────────────────────────
+ You 4   │ claude-code 2   ┆ codex 1       A A
+ [All 7]  Actions 2  Questions 1
+
+ Launch                                15:38 ↗
+ ──────────────────────────────────────────────
+   •  budget review first
+   ☑  Ben: move the build box
+ │ •  the build moves on Friday
+                       ( codex  15:44 ↗  Edit  ✕ )
+ ┆ ☐  check the new box
+ Billing                               15:47 ↗
+ ──────────────────────────────────────────────
+   ?  which region
+ ──────────────────────────────────────────────
+ [ Enter to add, Shift+Enter for a new line   ]
  - bullet   [] action   ? question   # section
 ```
 
-A note's marker (`- `, `[] `, `? `, `# `) is drawn as a glyph before the text, and the note keeps it: an edit starts from the whole line. An action reads "Action" under its text and an open question "Open question". An agent's tag and "from a fix" are on that same line, so the text has the row's width. The time gutter is hours and minutes. The markers are listed as small hints under the input, never inside its placeholder.
+The notes read as one document in time order. A `# ` note is a heading with its time at its right; a call with no headings is a plain list. A note's marker is drawn as a glyph before the text, and the note keeps it: an edit starts from the whole line. A bullet has a dot, an open question a question mark, and an action a box to tick. A screen reader hears "Action", "Action, done" or "Question" before the text.
+
+Hover on a note, or focus in it, shows who wrote it, its time in hours and minutes, Edit and Delete. They float at the note's top edge, so they never cover its own first line. On a touch screen they are a row under the text. A click on a time scrolls the transcript there and plays from it.
+
+The user's own notes are in full strength. An agent's note is a step quieter with a thin line at the left, and each agent has its own colour and its own stroke. The line over the list names the authors with their counts beside the same strokes. A line akou wrote from a fix always says "from a fix" and is counted apart.
+
+All, Actions and Questions choose what the list shows, each with its count. A shown note keeps its heading. A button under the list counts the notes that are hidden, so a note that does not match is never lost, and shows them all again. All brings a reader back to where they were. Another call opens on All.
+
+The markers are listed as small hints under the input, never inside its placeholder.
 
 | ID | Feature | P | From | Accept | Today |
 |---|---|---|---|---|---|
-| W6.1 | Notepad with markers, time gutter, agent lines in their own colour | done | DESIGN 5.1 | Existing tests | has |
+| W6.1 | Notepad with markers, a time on every note, agent lines in their own colour | done | DESIGN 5.1 | Existing tests | has |
 | W6.2 | Editing a note saves on blur and after a 2 s pause, not only on Enter; Shift+Enter is a line break there too | P0 | Audit: clicking away drops the edit, which loses what the user typed | Type in an existing note, click the transcript: the log has `note rev+1` with the new text | has |
 | W6.26 | The notes list stays at its newest note: on open, on every new note and on a resize, unless the user scrolled up; its scrollbar shows only on hover or while scrolling ([at rest](design-explorations/built/notes-pane-after-rest-dark.png), [on hover](design-explorations/built/notes-pane-after-hover-dark.png), [before](design-explorations/built/notes-pane-before-rest-dark.png)) | done | Owner: scrolling down by hand on every note | `tests/ui/window.test.ts` "[W6.26]": a call with many notes opens at the end, a new note keeps it there, scrolled up it stays put, the thumb is transparent at rest | has |
 | W6.27 | A new note is added on Enter only, never on a pause; Shift+Enter is a line break and the note keeps it ([typing, 3 s in](design-explorations/built/notes-pane-after-typing-dark.png), [before](design-explorations/built/notes-pane-before-typing-dark.png)) | done | Owner: a half-written note showed up in the list | `tests/ui/window.test.ts` "[W6.27]": nothing is posted 3 s after typing, the text survives a redraw, Shift+Enter then Enter posts one note with its line break | has |
 | W6.28 | A new note is timed at its first keystroke, unless it sat untouched for more than a minute: then the next keystroke or the Enter that sends it times it, with the transcript position at that moment; a note that fails to save goes back in the box and keeps its time for a retry within the minute | done | Owner: a note begun, left for minutes and then sent showed at its first keystroke, minutes before it was sent | `tests/ui/window.test.ts` "[W6.28]": on a page clock, a note typed with two 40 s pauses keeps its first keystroke, Enter after 90 s untouched times it at the Enter with the newer transcript position, typing again after 90 s times it at that keystroke, and a note whose save failed keeps its time when sent again 50 s later | has |
 | W6.29 | The side column's text is 15 px, with a smaller and a larger button from 12 to 22 px that scale everything in it, remembered; the transcript's font and its keys are untouched | done | Owner: the notes were too small to read | `tests/ui/side-pane.test.ts` "[W6.29]": every kind of text in the column grows by the same factor, stops at both limits, fits the column at every size, and is back after a reload; the note input fits its rows again | has |
 | W6.30 | The side column's left edge drags, by mouse and by keys, within limits that leave the transcript 704 px where the window has room, remembered; a double click brings the default back. In a small window the column gives way first, down to 256 px | done | Owner: the column could not be made wider | `tests/ui/side-pane.test.ts` "[W6.30]": a drag, both limits, a reload, the keys, a window made small and large again, and both columns at 900, 820, 800 and 480 px | has |
+| W6.31 | The notes read as one document: headings with their time, and each other note's author, time, Edit and Delete on hover or focus; the authors named with their counts, each agent with its own colour and stroke | done | Owner: the notes read as a table of times and labels, hard to follow | `tests/ui/notes-document.test.ts` "[W6.31]": a time leads to its line by mouse and by keys, two agents differ by stroke and colour here and over the list, long links and words fit at 12 and 22 px and at 900 px, and a reader in 250 notes stays at the same note when an earlier one changes | has |
+| W6.32 | All, Actions and Questions over the notes, with counts: a shown note keeps its heading, the hidden ones are counted under the list, and another call opens on All | done | Owner: actions and questions were hard to find among the other notes | `tests/ui/notes-document.test.ts` "[W6.32]": the notes each choice shows, a new note that does not match raises the counts, Show all, an empty choice, and the way back to the place read before | has |
+| W6.33 | An action is ticked and unticked by its box, by the CLI, the API or MCP; exports, copied notes and the notes a model reads show it as `[x]`; a share's viewer sees it and cannot change it | done | Owner: an action could not be marked as done | `tests/ui/notes-document.test.ts` "[W6.33]": by keys with the focus kept, an agent's tick shown at once, a failed save puts the box back, and the viewer's boxes are disabled; `tests/fold.test.ts` and `tests/notes-api.e2e.test.ts` for the log | has |
+| W6.34 | The latest answer folds under its question | done | Owner: a long answer pushes the notes down | `tests/ui/notes-document.test.ts` "[W6.34]": it folds by mouse, opens by keys, and its time links still work | has |
 | W6.3 | Delete a note with a 10 s undo | P1 | Audit: no confirm and no undo | Delete shows "Note deleted · Undo"; Undo restores it as a new revision | partial |
 
 ### 6.2 Ask

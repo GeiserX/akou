@@ -68,9 +68,15 @@ The note input sits at the foot of the right column. Type a line and press Enter
 | `? ` | an open question |
 | `# ` | a section heading |
 
-A note added by your agent (`akou note`, `akou_add_note`) lands in the same list, with a tag saying where it came from.
+The notes read as one document in time order. Point at a note, or move to it with Tab, to see who wrote it and its time, and to edit or delete it. A click on a time shows that moment in the transcript and plays it.
 
-The two **A** buttons beside **Notes** make the text of the whole right column smaller or larger, the answers and the note input too. Drag the column's left edge to make it wider or narrower, or focus the edge and use the arrow keys; a double click brings the default width back. akou remembers both. In a small window the column gives way to the transcript first. `+` and `-` change the transcript's text only.
+Tick an action's box when it is done. Your agent can do it too (`akou note --done n0003`, `akou_note_done`). Exports and shared calls show it as done, and the people you share a call with cannot change it.
+
+**All**, **Actions** and **Questions** above the notes choose what the list shows. If a note is hidden, a line under the list says how many are, and shows them all again.
+
+A note added by your agent (`akou note`, `akou_add_note`) lands in the same list, with a coloured line at its left. The names above the list say whose line is whose, and how many notes each wrote.
+
+The two **A** buttons above the notes make the text of the whole right column smaller or larger, the answers and the note input too. Drag the column's left edge to make it wider or narrower, or focus the edge and use the arrow keys; a double click brings the default width back. akou remembers both. In a small window the column gives way to the transcript first. `+` and `-` change the transcript's text only.
 
 ## Ask
 

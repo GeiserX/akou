@@ -15,7 +15,11 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
 
 ### Notes
-- **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow. A note's author is now on the line under its text, so the text has the full width.
+- **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.
+- **Tick an action when it is done,** in the window, with `akou note --done n0003`, or from your agent. Exports, copied notes and shared calls show it as done. An older akou that reads the call shows the action as open.
+- **Show only the actions or only the questions.** Each keeps its heading, and akou says how many notes are hidden.
+- **Fold the last answer** with a click on its question, to give the notes more room.
+- **Notes are easier to read.** The text of the right column is larger, and two buttons above the notes make it smaller or larger. Answers, times and the note input follow, and the text of a note has the full width.
 - **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
 
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux
