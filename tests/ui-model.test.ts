@@ -1240,6 +1240,10 @@ describe("[W8.3] the people the name field offers", () => {
       { name: "Eva", from: "voice", spk: "c3" },
       { name: "Eva", from: "voice", spk: "c4" },
     ]);
+    // Saved voices that differ in case only are one offer of the speaker they match, not two.
+    expect(
+      knownPeople(fold(b.events), "c5", ["Eva", "eva"]).filter((p) => p.spk === "c3"),
+    ).toHaveLength(1);
     // Your own side takes the name alone, so one offer is enough.
     expect(knownPeople(fold(b.events), "you", ["Eva"])).toEqual([
       { name: "Ben", from: "call" },

@@ -1258,7 +1258,10 @@ button.icon.on {
    when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row). */
 body.shell:not(.server) {
   display: grid;
-  grid-template-columns: 13.75rem minmax(0, 1fr) var(--side-width, 21.25rem);
+  grid-template-columns: 13.75rem minmax(0, 1fr) var(
+      --side-width,
+      clamp(16rem, 100vw - 37.75rem, 21.25rem)
+    );
   grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) min-content;
 }
 body.shell:not(.server) > * {

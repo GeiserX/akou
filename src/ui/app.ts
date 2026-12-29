@@ -518,6 +518,7 @@ class App {
         if (speakers) {
           this.askPane.speakersChanged();
           this.closeStaleMenu();
+          this.menu?.relabel();
           this.refreshVoicePop();
           this.namePop?.refresh();
         }
@@ -1761,11 +1762,13 @@ class App {
       this.openPopover(anchor, label, h("p", { class: "pop-text" }, why));
       return;
     }
-    const menu = { call, spk, group: this.group(spk), acting: false };
-    const after = async (p: Promise<{ status: number; body: unknown }>, done?: string) => {
+    const menu = { call, spk, group: this.group(spk), acting: false, relabel: () => {} };
+    /** `null` from the request: it stopped because the menu went stale, which said so already. */
+    const after = async (p: Promise<{ status: number; body: unknown } | null>, done?: string) => {
       menu.acting = true;
-      const r = await p.catch(() => null);
+      const r = await p.catch(() => undefined);
       menu.acting = false;
+      if (r === null) return;
       if (!r) toast("That did not work: akou did not answer.");
       else if (r.status >= 400) toast(message(r.body, "that did not work"));
       else {
@@ -1788,10 +1791,17 @@ class App {
         const merge = () =>
           this.t.request("POST", `/calls/${call}/speakers/merge`, { from: spk, into: to });
         if (!name || now?.hasOwnName(to)) return void after(merge(), done);
+        const there = this.group(to);
         void after(
-          this.t
-            .request("POST", `/calls/${call}/speakers`, { spk: to, name })
-            .then((r) => (r.status >= 400 ? r : merge())),
+          this.t.request("POST", `/calls/${call}/speakers`, { spk: to, name }).then((r) => {
+            if (r.status >= 400) return r;
+            // Merged or split elsewhere meanwhile, either of the two is no longer who was picked.
+            const same = this.callId === call && this.group(spk) === menu.group;
+            if (same && this.group(to) === there) return merge();
+            if (this.menu === menu) this.closePopover();
+            toast("A speaker was merged or split elsewhere, so these two were not merged.", "info");
+            return null;
+          }),
           done,
         );
       });
@@ -1833,8 +1843,16 @@ class App {
     const into = h(
       "select",
       { attrs: { "aria-label": `Merge ${label} into` } },
-      ...others.map((s) => h("option", { value: s.spk }, `${s.label} (${s.spk})`)),
+      ...others.map((s) => h("option", { value: s.spk })),
     );
+    menu.relabel = () => {
+      const now = this.view();
+      for (const o of into.options) {
+        const said = `${now?.speakerLabel(o.value) ?? o.value} (${o.value})`;
+        if (o.textContent !== said) o.textContent = said;
+      }
+    };
+    menu.relabel();
     const merge =
       spk !== "you" && others.length > 0
         ? h(
@@ -1900,7 +1918,14 @@ class App {
   }
 
   /** The speaker menu while it is open: whom it was opened for, and the group they were in. */
-  private menu: { call: string; spk: string; group: string; acting: boolean } | null = null;
+  private menu: {
+    call: string;
+    spk: string;
+    group: string;
+    acting: boolean;
+    /** Names the speakers of "Merge into" as they are called now. */
+    relabel: () => void;
+  } | null = null;
 
   /** Who `spk` is now: the speaker it shows as, and everyone merged into that one. */
   private group(spk: string): string {

@@ -103,7 +103,7 @@ export function notesRoutes(r: Router<ApiApp>): void {
       ok: 200,
       errors: writes({
         400: ["bad_speaker"],
-        409: ["not_named", "voices_file_invalid"],
+        409: ["not_named", "speaker_changed", "voices_file_invalid"],
         500: ["voices_not_saved"],
       }),
     }),
@@ -133,11 +133,17 @@ export function notesRoutes(r: Router<ApiApp>): void {
           "the name was not cleared: the voice it taught could not be taken out of voices.yaml; try again",
         );
       }
-      const e = await c.app.write(id, (call) => ({
-        type: "speaker.unname",
-        spk: named(call),
-        by: c.by,
-      }));
+      const e = await c.app.write(id, (call) => {
+        // A merge or a split while the voice was taken out: the group is another one now, and its
+        // voiceprint is still there.
+        if (named(call) !== spk)
+          throw new HttpError(
+            409,
+            "speaker_changed",
+            `${b.spk} was merged or split while its name was being cleared; nothing was cleared, try again`,
+          );
+        return { type: "speaker.unname", spk, by: c.by };
+      });
       return json(200, { ok: true, call: id, spk: b.spk, seq: e.seq });
     },
   );

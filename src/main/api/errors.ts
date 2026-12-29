@@ -106,6 +106,7 @@ export const ERROR_CODES = {
   not_action: "The note is not an action, so it cannot be ticked.",
   not_merged: "The speaker is not merged into anyone.",
   not_named: "The speaker has no typed name to clear.",
+  speaker_changed: "The speaker was merged or split while the request ran. Try again.",
   not_paused: "The call is not paused.",
   not_ready: "akou is still starting.",
   not_recording: "The call is not recording.",
