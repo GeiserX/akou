@@ -1425,7 +1425,8 @@ export class AkouApp implements ApiApp {
       const path = modelFile(dir, m, f.name);
       bytes += existsSync(path) ? f.size : (pull.done.get(`${m}/${f.name}`) ?? 0);
     }
-    const base = { dir, bytes: Math.min(bytes, total), total };
+    const memoryGb = this.o.memoryGb ?? totalmem() / 1024 ** 3;
+    const base = { dir, bytes: Math.min(bytes, total), total, memoryGb };
     if (this.o.models !== undefined && !this.o.modelRegistry) return { state: "ready", ...base };
     if (pull.running) return { state: "downloading", ...base, file: pull.file };
     if (modelsPresent(dir, this.registry())) return { state: "ready", ...base, bytes: total };

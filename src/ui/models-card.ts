@@ -89,6 +89,7 @@ export class ModelsCard {
     byId("models-size").textContent = view.size;
     byId("models-where-text").textContent = view.where;
     byId("models-where").title = m?.dir ?? "";
+    this.memory(view.memory);
     const text = byId("models-text");
     text.textContent = view.text;
     text.classList.toggle("failed", view.failed);
@@ -111,11 +112,18 @@ export class ModelsCard {
     byId("models-size").textContent = view?.size ?? "";
     byId("models-where-text").textContent = view?.where ?? "";
     byId("models-where").title = m.dir;
+    this.memory(view?.memory ?? null);
     const text = byId("models-text");
     text.textContent = "Downloaded, ready to use.";
     text.classList.remove("failed");
     byId("models-pull").hidden = true;
     byId("models-progress").hidden = true;
+  }
+
+  /** The warning on a computer with too little memory, before the download is worth its time. */
+  private memory(text: string | null): void {
+    byId("models-memory").hidden = text === null;
+    byId("models-memory-text").textContent = text ?? "";
   }
 
   /** The setup's one download fetches `bytes` more than the speech set: its total says so. */

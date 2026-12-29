@@ -30,6 +30,8 @@
  */
 
 import { statSync } from "node:fs";
+import { totalmem } from "node:os";
+import { lowMemory } from "../../../core/memory.ts";
 import { ensureToken, tokenFileAccess } from "../../api/guard.ts";
 import type { DiarizerKind } from "../../asr/engine.ts";
 import { chosenModelsHere } from "../../asr/model-set.ts";
@@ -338,6 +340,16 @@ function grantCheck(g: GrantState): Check {
   return { name: g.name, state, detail: `${what} (${g.detail})` };
 }
 
+/** The machine's memory: too little is a warning, since a short call can still go through. */
+export function memoryCheck(memoryGb: number): Check {
+  const low = lowMemory(memoryGb);
+  return {
+    name: "memory",
+    state: low ? "warn" : "ok",
+    detail: low ?? `${Math.round(memoryGb)} GB`,
+  };
+}
+
 export async function doctor(
   ctx: Ctx,
   grant: boolean,
@@ -403,6 +415,8 @@ export async function doctor(
           detail: `${bad.map((s) => `${s.model}/${s.name} ${s.state === "missing" ? "missing" : s.state === "size" ? "has the wrong size" : "fails its checksum"}`).join("; ")}; run \`akou models pull\``,
         },
   );
+
+  checks.push(memoryCheck(totalmem() / 1024 ** 3));
 
   checks.push(
     helperCheck(
