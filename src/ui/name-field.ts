@@ -78,7 +78,7 @@ export function nameField(o: {
     h(
       "li",
       { role: "option", attrs: { "data-from": p.from, "data-key": key } },
-      h("span", { class: "known" }, p.name),
+      h("span", { class: "known" }, p.spk ? `${p.name} (${p.spk})` : p.name),
       h("span", { class: "pop-note" }, p.spk ? `${FROM.call}: merge the two` : FROM[p.from]),
     );
   const mark = () => {

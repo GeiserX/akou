@@ -1221,6 +1221,28 @@ describe("[W8.3] the people the name field offers", () => {
       { name: "Eva", from: "voice" },
     ]);
   });
+  test("two speakers with one name are two offers, each with its speaker", () => {
+    const b = new LogBuilder();
+    b.created();
+    b.partStarted(1, T0);
+    for (const n of [1, 2, 3, 4])
+      b.seg({ id: `l00000${n}`, ch: "call", spk: `c${n}`, w0: T0 + n * 1000, text: "hello" });
+    b.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+    b.add({ type: "speaker.name", spk: "c2", name: "ben", by: "user" });
+    for (const spk of ["c3", "c4"])
+      b.add({ type: "speaker.voice", spk, name: "Eva", status: "named", score: 0.9, by: "app" });
+    expect(knownPeople(fold(b.events), "c5", ["Ben", "Eva"])).toEqual([
+      { name: "Ben", from: "call", spk: "c1" },
+      { name: "ben", from: "call", spk: "c2" },
+      { name: "Eva", from: "voice", spk: "c3" },
+      { name: "Eva", from: "voice", spk: "c4" },
+    ]);
+    // Your own side takes the name alone, so one offer is enough.
+    expect(knownPeople(fold(b.events), "you", ["Eva"])).toEqual([
+      { name: "Ben", from: "call" },
+      { name: "Eva", from: "voice" },
+    ]);
+  });
   test("your own side only takes the name, since it cannot be merged", () => {
     expect(knownPeople(call(), "you", ["Ben"])).toEqual([{ name: "Ben", from: "voice" }]);
   });

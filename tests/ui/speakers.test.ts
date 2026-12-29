@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import type { LogEvent } from "../../src/core/log/events.ts";
+import { encodeVec } from "../../src/main/asr/speakers.ts";
 import { LIVE_EMBEDDER } from "../../src/main/voices/host.ts";
 import { VoiceStore, voicesPath } from "../../src/main/voices/store.ts";
 import type { LogBuilder } from "../helpers.ts";
@@ -31,7 +32,7 @@ const names = (page: Page) =>
 const focusedSpk = (page: Page) =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.spk ?? "");
 const chipText = async (page: Page, spk: string) =>
-  (await page.locator(chip(spk)).count()) ? page.locator(`${chip(spk)} .who`).textContent() : null;
+  page.evaluate((sel) => document.querySelector(sel)?.textContent ?? null, `${chip(spk)} .who`);
 
 async function speakerEvents(rig: UiRig, id: string): Promise<LogEvent[]> {
   const all: LogEvent[] = (await rig.api("GET", `/calls/${id}/events`)).body.events;
@@ -221,7 +222,7 @@ describe("[W8.3] the name field offers known people", () => {
           });
           await page.click(chip("c2"));
           await until(async () => (await names(page)).includes("Eva"), 5000, "the saved voice");
-          expect(await names(page)).toEqual(["Ben", "Eva"]);
+          expect(await names(page)).toEqual(["Ben (c1)", "Eva"]);
           await page.keyboard.type("Da");
           expect(await names(page)).toEqual(["Dana"]);
           // Free text and Enter: what was typed, never the offer above it.
@@ -287,6 +288,164 @@ describe("[W8.3] the name field offers known people", () => {
   );
 });
 
+describe("[W8.9] the menu acts on the speaker and the call it was opened for", () => {
+  const popover = (page: Page) => page.isVisible("#popover");
+
+  test(
+    "it closes when its speaker is merged or split elsewhere, so nothing in it reaches another speaker",
+    async () => {
+      await saved(
+        (b) => {
+          standardCall(b);
+          b.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+          b.add({ type: "speaker.name", spk: "c2", name: "Cy", by: "user" });
+        },
+        async (page, rig, id) => {
+          await page.click(chip("c2"));
+          await rig.api("POST", `/calls/${id}/speakers/merge`, { from: "c2", into: "c1" });
+          await until(async () => !(await popover(page)), 5000, "closed by the merge");
+          expect(await page.locator("#toast").textContent()).toContain("merged or split");
+          expect(await focusedSpk(page)).toBe("c1");
+          // The group's own menu closes when a member leaves it: "Split off" would be stale.
+          await page.click(chip("c1"));
+          await rig.api("POST", `/calls/${id}/speakers/unmerge`, { spk: "c2" });
+          await until(async () => !(await popover(page)), 5000, "closed by the split");
+          expect([await chipText(page, "c1"), await chipText(page, "c2")]).toEqual(["Ben", "Cy"]);
+          // Positive control: a name given elsewhere leaves the menu, and what is typed, open.
+          await page.click(chip("c2"));
+          await page.fill("#popover input", "Da");
+          await rig.api("POST", `/calls/${id}/speakers`, { spk: "c1", name: "Eva" });
+          await until(async () => (await chipText(page, "c1")) === "Eva", 5000, "renamed");
+          expect(await popover(page)).toBe(true);
+          expect(await page.inputValue("#popover input")).toBe("Da");
+        },
+      );
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "opening another call closes it, by the keyboard too, and the focus stays in the sidebar",
+    async () => {
+      const t = tempDir("akou-ui-");
+      const a = seedCall(t.dir, standardCall).id;
+      const b = seedCall(t.dir, (l) => {
+        standardCall(l);
+        (l.events[0] as { id: string }).id = `${a.slice(0, -1)}Z`;
+      }).id;
+      const rig = await uiRig({ home: t.dir });
+      try {
+        const page = await rig.open(a);
+        await page.click(chip("c1"));
+        await page.fill("#popover input", "Ben");
+        await page.focus(`#calls button[data-id="${b}"]`);
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(`#calls button[data-id="${b}"][aria-current="true"]`);
+        expect(await popover(page)).toBe(false);
+        expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.id)).toBe(
+          b,
+        );
+        await page.waitForSelector(chip("c1"));
+        expect([await speakerEvents(rig, a), await speakerEvents(rig, b)]).toEqual([[], []]);
+      } finally {
+        await rig.close();
+        t.cleanup();
+      }
+    },
+    UI_TIMEOUT,
+  );
+
+  // The user picks Ben from Cy's menu, whichever of the two has a typed name.
+  for (const [how, pick] of [
+    ["offer", (page: Page) => page.click("#name-options >> text=Ben")],
+    [
+      "Merge into",
+      async (page: Page) => {
+        await page.selectOption("#popover select", "c1");
+        await page.click("#popover >> text=Merge into");
+      },
+    ],
+  ] as const) {
+    test(
+      `the person picked by ${how} names the merged speaker and its voice, not the name typed before`,
+      async () => {
+        await saved(
+          (b) => {
+            standardCall(b);
+            const vec = (x: number[]) => encodeVec(Float32Array.from(x));
+            const c = { type: "speaker.centroid", n: 9, secs: 60, cons: 0.8 } as const;
+            b.add({ ...c, spk: "c1", vec: vec([1, 0, 0, 0]) });
+            b.add({ ...c, spk: "c2", vec: vec([0, 1, 0, 0]) });
+            b.add({
+              type: "speaker.voice",
+              spk: "c1",
+              name: "Ben",
+              status: "named",
+              score: 0.9,
+              by: "app",
+            });
+            b.add({ type: "speaker.name", spk: "c2", name: "Cy", by: "user" });
+          },
+          async (page, rig) => {
+            const store = new VoiceStore(voicesPath(rig.app.configDir), { log: () => {} });
+            await store.upsert("Ben", {
+              model: LIVE_EMBEDDER,
+              dim: 4,
+              vec: Float32Array.from([1, 0, 0, 0]),
+              secs: 40,
+              cons: 0.8,
+              call: "earlier",
+              spk: "c1",
+              at: new Date(T0).toISOString(),
+            });
+            await page.click(chip("c2"));
+            await until(async () => (await names(page)).length > 0, 5000, "the offers");
+            await pick(page);
+            await until(async () => (await chipText(page, "c2")) === null, 5000, "one chip");
+            await until(async () => (await chipText(page, "c1")) === "Ben", 5000, "Ben");
+            await rig.app.voices?.idle();
+            const kept = (await store.load(LIVE_EMBEDDER, 4)).people;
+            expect(kept.map((p) => [p.name, p.exemplars.map((e) => e.spk)])).toEqual([
+              ["Ben", ["c1", "c1"]],
+            ]);
+          },
+        );
+      },
+      UI_TIMEOUT,
+    );
+  }
+
+  test(
+    "a typed name on the person picked wins over a voice name on the speaker merged into them",
+    async () => {
+      await saved(
+        (b) => {
+          standardCall(b);
+          b.add({ type: "speaker.name", spk: "c1", name: "Ben", by: "user" });
+          b.add({
+            type: "speaker.voice",
+            spk: "c2",
+            name: "Cy",
+            status: "named",
+            score: 0.9,
+            by: "app",
+          });
+        },
+        async (page, rig, id) => {
+          await page.click(chip("c2"));
+          await page.click("#name-options >> text=Ben");
+          await until(async () => (await chipText(page, "c2")) === null, 5000, "one chip");
+          expect(await chipText(page, "c1")).toBe("Ben");
+          expect((await speakerEvents(rig, id)).slice(1)).toMatchObject([
+            { type: "speaker.merge" },
+          ]);
+        },
+      );
+    },
+    UI_TIMEOUT,
+  );
+});
+
 describe("[DK-W1] the list of people is drawn again while one is pressed", () => {
   test(
     "a speaker event between the press and the release keeps the person pressed",
@@ -306,7 +465,7 @@ describe("[DK-W1] the list of people is drawn again while one is pressed", () =>
             name: "Eva",
             by: "user",
           } as never);
-          await until(async () => (await names(page)).includes("Eva"), 5000, "the list again");
+          await until(async () => (await names(page)).includes("Eva (c9)"), 5000, "the list again");
           await page.mouse.up();
           await until(async () => (await chipText(page, "c2")) === null, 5000, "the merge");
         },
