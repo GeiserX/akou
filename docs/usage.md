@@ -49,7 +49,7 @@ Right-click a line, or press `Shift+F10` on it, for its menu: **Play from here**
 
 ## Speakers
 
-A new voice shows up as `c1?`, `c2?` and so on until you name it. Click a speaker's chip, under the call's title or on one of their lines, to name them, during the call or after it. Type any name, or pick one: the menu offers the people already named in this call and the voices akou knows, and, as you type, the words you gave this call. Picking someone who already speaks in the call merges the two speakers; from your own chip it only names your side. The same menu clears a wrong name (**Clear name**, which also forgets the voice it taught akou), merges two speakers who are really one person (**Merge into**) and splits them again.
+A new voice shows up as `c1?`, `c2?` and so on until you name it. Click a speaker's chip, under the call's title or on one of their lines, to name them, during the call or after it. Type any name, or pick one: the menu offers the people already named in this call and the voices akou knows, and, as you type, the words you gave this call. Picking someone who already speaks in the call, shown as `Ben (c1)`, merges the two speakers under that name; from your own chip it only names your side. The same menu clears a wrong name (**Clear name**, which also forgets the voice it taught akou), merges two speakers who are really one person (**Merge into**) and splits them again.
 
 `c?` holds the lines akou could not give to any voice. They may be from several people, so they cannot be named as one.
 
@@ -70,7 +70,7 @@ The note input sits at the foot of the right column. Type a line and press Enter
 
 A note added by your agent (`akou note`, `akou_add_note`) lands in the same list, with a tag saying where it came from.
 
-The two **A** buttons beside **Notes** make the text of the whole right column smaller or larger, the answers and the note input too. Drag the column's left edge to make it wider or narrower, or focus the edge and use the arrow keys; a double click brings the default width back. akou remembers both. `+` and `-` change the transcript's text only.
+The two **A** buttons beside **Notes** make the text of the whole right column smaller or larger, the answers and the note input too. Drag the column's left edge to make it wider or narrower, or focus the edge and use the arrow keys; a double click brings the default width back. akou remembers both. In a small window the column gives way to the transcript first. `+` and `-` change the transcript's text only.
 
 ## Ask
 

@@ -467,6 +467,8 @@ class App {
       this.paint();
       return;
     }
+    // A popover acts on the call it was opened for, so it goes with that call.
+    this.closePopover();
     // A title being edited is saved to its own call before another one is shown, and the field
     // closes, so it can never rename this call while another one is on screen.
     document.getElementById("title-input")?.blur();
@@ -515,6 +517,7 @@ class App {
         }
         if (speakers) {
           this.askPane.speakersChanged();
+          this.closeStaleMenu();
           this.refreshVoicePop();
           this.namePop?.refresh();
         }
@@ -1358,6 +1361,7 @@ class App {
 
   /** No call on screen: the empty window, which the status push no longer fills with the last call. */
   private closeCall(): void {
+    this.closePopover();
     document.getElementById("title-input")?.blur();
     this.closeTitle?.();
     this.follower?.stop();
@@ -1698,6 +1702,7 @@ class App {
     const pop = byId("popover");
     this.voicePop = null;
     this.namePop = null;
+    this.menu = null;
     delete pop.dataset.remember;
     replace(pop, h("h3", {}, label), ...children);
     pop.setAttribute("aria-label", label);
@@ -1727,11 +1732,17 @@ class App {
   }
 
   private closePopover(): void {
+    const pop = byId("popover");
+    // Closed by something else, such as another call picked in the sidebar, it takes no focus from it.
+    const at = document.activeElement;
+    const back = !at || at === document.body || pop.contains(at);
     this.voicePop = null;
     this.namePop = null;
-    byId("popover").hidden = true;
+    this.menu = null;
+    pop.hidden = true;
     const from = this.popoverFrom;
     this.popoverFrom = null;
+    if (!back) return;
     // The chip that opened it went with a merge: the focus goes to the speaker it is now.
     if (from?.isConnected) from.focus();
     else if (from?.dataset.spk) this.chipOf(from.dataset.spk)?.focus();
@@ -1750,19 +1761,43 @@ class App {
       this.openPopover(anchor, label, h("p", { class: "pop-text" }, why));
       return;
     }
+    const menu = { call, spk, group: this.group(spk), acting: false };
     const after = async (p: Promise<{ status: number; body: unknown }>, done?: string) => {
+      menu.acting = true;
       const r = await p.catch(() => null);
+      menu.acting = false;
       if (!r) toast("That did not work: akou did not answer.");
       else if (r.status >= 400) toast(message(r.body, "that did not work"));
       else {
-        this.closePopover();
+        if (this.menu === menu) this.closePopover();
         if (done) toast(done, "info");
       }
     };
+    /** Runs one of the menu's actions, unless its speaker is no longer the one it was opened for. */
+    const act = (run: () => void) => {
+      this.closeStaleMenu();
+      if (this.menu === menu && !menu.acting) run();
+    };
+    const post = (path: string, body: object) => void after(this.t.request("POST", path, body));
+    // The person picked names the merged speaker. A name that is not typed on that speaker itself
+    // would give way to one typed on this one, and teach akou their voice under it: it is typed first.
+    const mergeInto = (to: string, done?: string) =>
+      act(() => {
+        const now = this.view();
+        const name = now?.roster().find((s) => s.spk === to)?.name;
+        const merge = () =>
+          this.t.request("POST", `/calls/${call}/speakers/merge`, { from: spk, into: to });
+        if (!name || now?.hasOwnName(to)) return void after(merge(), done);
+        void after(
+          this.t
+            .request("POST", `/calls/${call}/speakers`, { spk: to, name })
+            .then((r) => (r.status >= 400 ? r : merge())),
+          done,
+        );
+      });
     const me = roster.find((s) => s.spk === spk);
     let voices: string[] = [];
-    const give = (name: string) =>
-      void after(this.t.request("POST", `/calls/${call}/speakers`, { spk, name }));
+    const give = (name: string) => act(() => post(`/calls/${call}/speakers`, { spk, name }));
     const field = nameField({
       label: `Name for ${label}`,
       value: me?.name ?? "",
@@ -1774,10 +1809,7 @@ class App {
       // Someone who already speaks in this call is one person, not two with one name.
       picked: (p: KnownPerson) => {
         if (!p.spk) return give(p.name);
-        void after(
-          this.t.request("POST", `/calls/${call}/speakers/merge`, { from: spk, into: p.spk }),
-          `Merged into ${p.name}. Split them again from that speaker's menu.`,
-        );
+        mergeInto(p.spk, `Merged into ${p.name}. Split them again from that speaker's menu.`);
       },
       resized: () => this.placePopover(),
     });
@@ -1789,8 +1821,7 @@ class App {
               type: "button",
               class: "name-clear",
               on: {
-                click: () =>
-                  void after(this.t.request("POST", `/calls/${call}/speakers/unname`, { spk })),
+                click: () => act(() => post(`/calls/${call}/speakers/unname`, { spk })),
               },
             },
             "Clear name",
@@ -1815,13 +1846,7 @@ class App {
               {
                 type: "button",
                 on: {
-                  click: () =>
-                    void after(
-                      this.t.request("POST", `/calls/${call}/speakers/merge`, {
-                        from: spk,
-                        into: into.value,
-                      }),
-                    ),
+                  click: () => mergeInto(into.value),
                 },
               },
               "Merge into",
@@ -1836,8 +1861,7 @@ class App {
           type: "button",
           class: "unmerge",
           on: {
-            click: () =>
-              void after(this.t.request("POST", `/calls/${call}/speakers/unmerge`, { spk: m.spk })),
+            click: () => act(() => post(`/calls/${call}/speakers/unmerge`, { spk: m.spk })),
           },
         },
         `Split off ${m.spk.replace(/^c(\d+)$/, "Speaker $1")} (${m.spk})`,
@@ -1855,6 +1879,7 @@ class App {
       ...(clear ? [clear] : []),
     );
     this.namePop = field;
+    this.menu = menu;
     // The saved voices come after the popover is open, into the list under what is being typed.
     void this.t
       .request<{ voices?: { name: string }[] }>("GET", "/voices")
@@ -1872,6 +1897,30 @@ class App {
       pop.dataset.remember = "reading";
       void this.rememberRow(call, spk, me.name, title, after);
     } else pop.dataset.remember = "no";
+  }
+
+  /** The speaker menu while it is open: whom it was opened for, and the group they were in. */
+  private menu: { call: string; spk: string; group: string; acting: boolean } | null = null;
+
+  /** Who `spk` is now: the speaker it shows as, and everyone merged into that one. */
+  private group(spk: string): string {
+    const v = this.view();
+    if (!v) return "";
+    const root = v.resolveSpeaker(spk);
+    const all = v.roster().filter((s) => s.spk === root || s.mergedInto === root);
+    return JSON.stringify([root, all.map((s) => s.spk)]);
+  }
+
+  /**
+   * Closes the speaker menu once its speaker is gone, merged or split: its name, Clear, Merge and
+   * Split off would act on someone else. One of the menu's own actions closes it with no word.
+   */
+  private closeStaleMenu(): void {
+    const m = this.menu;
+    if (!m || (this.callId === m.call && this.group(m.spk) === m.group)) return;
+    const own = m.acting;
+    this.closePopover();
+    if (!own) toast("This speaker was merged or split elsewhere, so its menu closed.", "info");
   }
 
   /** The speaker popover's name field while it is open, so its list follows the call. */
