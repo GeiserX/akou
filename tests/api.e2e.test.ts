@@ -368,6 +368,24 @@ describe("following and asking about a live call", () => {
     expect(await post("/unname", { spk: "c6" })).toEqual([200, undefined]);
   });
 
+  test("[W8.1] a speaker merged through another is split off its own merge, and the rest stays", async () => {
+    const post = (path: string, body: unknown) =>
+      rig.api("POST", `/calls/live/speakers/${path}`, body);
+    const into = async (spk: string) =>
+      (await rig.api("GET", "/calls/live")).body.roster.find((s: { spk: string }) => s.spk === spk)
+        ?.mergedInto;
+    await post("merge", { from: "c23", into: "c22" });
+    await post("merge", { from: "c22", into: "c21" });
+    expect([await into("c23"), await into("c22")]).toEqual(["c21", "c21"]);
+    // The group's shown root names the pair too: it is the same merge that ends.
+    const r = await post("unmerge", { spk: "c23", into: "c21" });
+    expect([r.status, r.body.unmerge]).toEqual([200, expect.objectContaining({ into: "c22" })]);
+    expect([await into("c23"), await into("c22")]).toEqual([undefined, "c21"]);
+    expect((await post("unmerge", { spk: "c23" })).status).toBe(409);
+    await post("unmerge", { spk: "c22" });
+    expect(await into("c22")).toBeUndefined();
+  });
+
   test("a typed name is cleared once, by its speaker or one merged into it; then there is none", async () => {
     const label = async (spk: string) =>
       (await rig.api("GET", "/calls/live")).body.roster.find((s: { spk: string }) => s.spk === spk)

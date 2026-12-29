@@ -3275,7 +3275,7 @@
         "tags": [
           "speakers"
         ],
-        "description": "Take the typed name off a speaker (after a merge, off the whole group): it shows its own label again, akou does not offer that name for it again in this call, and the voice learned from it here is forgotten.",
+        "description": "Take the typed name off a speaker (after a merge, off the whole group): it shows its own label again, akou does not offer that name for it again in this call, and the voice learned from it here is forgotten. When that voice cannot be removed, the name stays and the clear can be tried again.",
         "parameters": [
           {
             "name": "id",
@@ -3330,7 +3330,7 @@
             "$ref": "#/components/responses/404.no_live_call.not_found"
           },
           "409": {
-            "$ref": "#/components/responses/409.locked.log_closed.not_named"
+            "$ref": "#/components/responses/409.locked.log_closed.not_named.voices_file_invalid"
           },
           "413": {
             "$ref": "#/components/responses/413.body_too_large"
@@ -3339,7 +3339,7 @@
             "$ref": "#/components/responses/415.json_required"
           },
           "500": {
-            "$ref": "#/components/responses/500.internal"
+            "$ref": "#/components/responses/500.internal.voices_not_saved"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -10703,7 +10703,7 @@
           }
         }
       },
-      "409.locked.log_closed.not_named": {
+      "409.locked.log_closed.not_named.voices_file_invalid": {
         "description": "Conflict",
         "content": {
           "application/json": {
@@ -10718,7 +10718,8 @@
                       "enum": [
                         "locked",
                         "log_closed",
-                        "not_named"
+                        "not_named",
+                        "voices_file_invalid"
                       ]
                     }
                   }
@@ -12430,7 +12431,7 @@
           },
           {
             "const": "voices_not_saved",
-            "description": "What was forgotten or renamed could not be saved beside voices.yaml (its tombstones file); nothing was changed."
+            "description": "What was forgotten, renamed or cleared could not be saved in voices.yaml or beside it (its tombstones file); nothing was changed."
           },
           {
             "const": "voices_off",

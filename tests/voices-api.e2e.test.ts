@@ -6,7 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent } from "../src/core/log/events.ts";
 import { encodeVec } from "../src/main/asr/speakers.ts";
@@ -679,6 +679,36 @@ describe("[VO-12] a forget or a rename during a live call holds", () => {
         expect(await names()).toEqual([]);
       } finally {
         rmSync(file, { recursive: true, force: true });
+        await rig.api("POST", "/calls/live/stop");
+        await store(rig).forgetAll();
+      }
+    },
+    LONG,
+  );
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "[VO-13] a clear whose voiceprint cannot be removed says so and changes nothing; the retry works",
+    async () => {
+      const id = await taught();
+      const dir = rig.app.configDir;
+      const label = async () =>
+        (await rig.api("GET", `/calls/${id}`)).body.roster.find(
+          (s: { spk: string }) => s.spk === "c2",
+        )?.label;
+      try {
+        expect(await names()).toEqual(["Ben"]);
+        chmodSync(dir, 0o500);
+        const r = await rig.api("POST", `/calls/${id}/speakers/unname`, { spk: "c2" });
+        expect([r.status, r.body.error]).toEqual([500, "voices_not_saved"]);
+        expect(await label()).toBe("Ben");
+        chmodSync(dir, 0o700);
+        const again = await rig.api("POST", `/calls/${id}/speakers/unname`, { spk: "c2" });
+        expect(again.status).toBe(200);
+        await rig.app.voices?.idle();
+        expect(await names()).toEqual([]);
+        expect(await label()).toBe("Speaker 2");
+      } finally {
+        chmodSync(dir, 0o700);
         await rig.api("POST", "/calls/live/stop");
         await store(rig).forgetAll();
       }

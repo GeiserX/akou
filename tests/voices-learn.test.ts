@@ -710,6 +710,22 @@ describe("the Host keeps each rule", () => {
     }
   });
 
+  test("[VO-5] splitting off the named end of a chain takes its name from the group's voice", async () => {
+    const r = rig();
+    r.speakers("c1", "c2", "c3");
+    for (const [i, spk] of ["c1", "c2", "c3"].entries()) r.add(centroid(spk, at(i * 5), 30));
+    r.add({ type: "speaker.name", spk: "c3", name: "Ben", by: "user" });
+    r.add({ type: "speaker.merge", from: "c3", into: "c2" });
+    r.add({ type: "speaker.merge", from: "c2", into: "c1" });
+    await r.settle();
+    // Positive control: the whole chain is Ben, and its root holds the voice.
+    expect(await r.names()).toEqual({ Ben: [`${CALL}/c1`] });
+    r.add({ type: "speaker.unmerge", from: "c3", into: "c2" });
+    await r.settle();
+    expect(r.view.speakerLabel("c1")).toBe("Speaker 1");
+    expect(await r.names()).toEqual({ Ben: [`${CALL}/c3`] });
+  });
+
   test("a typed name takes its person off another label that shows it by voice, at once", async () => {
     for (const typed of ["Ben", "Bo"]) {
       const r = rig();

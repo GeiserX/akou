@@ -7,8 +7,10 @@
  */
 
 import type { EventDraft } from "../../../core/log/events.ts";
+import type { CallView } from "../../../core/log/fold.ts";
 import { NoteError, noteDeleteDraft, noteDraft, noteEditDraft } from "../../notes/notepad.ts";
 import { memoDraft } from "../../query/memo.ts";
+import { VoicesError } from "../../voices/store.ts";
 import type { Access } from "../access.ts";
 import { errorsOf, type RouteErrors } from "../errors.ts";
 import { HttpError, json, type RouteDoc, type Router } from "../http.ts";
@@ -89,23 +91,46 @@ export function notesRoutes(r: Router<ApiApp>): void {
     "/calls/:id/speakers/unname",
     doc({
       id: "speakers.unname",
-      doc: "Take the typed name off a speaker (after a merge, off the whole group): it shows its own label again, akou does not offer that name for it again in this call, and the voice learned from it here is forgotten.",
+      doc: "Take the typed name off a speaker (after a merge, off the whole group): it shows its own label again, akou does not offer that name for it again in this call, and the voice learned from it here is forgotten. When that voice cannot be removed, the name stays and the clear can be tried again.",
       body: { spk: "string" },
       ok: 200,
-      errors: writes({ 400: ["bad_speaker"], 409: ["not_named"] }),
+      errors: writes({
+        400: ["bad_speaker"],
+        409: ["not_named", "voices_file_invalid"],
+        500: ["voices_not_saved"],
+      }),
     }),
     async (c) => {
       const b = await c.body<{ spk: string }>();
       checkSpeaker(b.spk);
       const id = callId(c);
-      const e = await c.app.write(id, (call) => {
-        // The group's root holds the voiceprint, so the event names it.
+      // The group's root holds the voiceprint, so the event names it.
+      const named = (call: { view: CallView }): string => {
         const spk = call.view.resolveSpeaker(b.spk);
         const me = call.view.roster().find((s) => s.spk === spk);
         if (!me?.name || me.byVoice)
           throw new HttpError(409, "not_named", `${b.spk} has no typed name to clear`);
-        return { type: "speaker.unname", spk, by: c.by };
-      });
+        return spk;
+      };
+      // The voiceprint first: when it cannot be removed the name stays, and the user can try again.
+      // Cleared anyway, the wrong person would be named by that voice in every later call.
+      const spk = named(await callOf(c));
+      try {
+        await c.app.voiceHost?.()?.forgetLabel(id, spk);
+      } catch (err) {
+        if (err instanceof VoicesError)
+          throw new HttpError(409, "voices_file_invalid", err.message);
+        throw new HttpError(
+          500,
+          "voices_not_saved",
+          "the name was not cleared: the voice it taught could not be taken out of voices.yaml; try again",
+        );
+      }
+      const e = await c.app.write(id, (call) => ({
+        type: "speaker.unname",
+        spk: named(call),
+        by: c.by,
+      }));
       return json(200, { ok: true, call: id, spk: b.spk, seq: e.seq });
     },
   );
@@ -147,8 +172,13 @@ export function notesRoutes(r: Router<ApiApp>): void {
       checkSpeaker(b.spk);
       const id = callId(c);
       const e = await c.app.write(id, (call) => {
-        const into = b.into ?? call.view.roster().find((s) => s.spk === b.spk)?.mergedInto;
-        if (!into) throw new HttpError(409, "not_merged", `${b.spk} is not merged into anyone`);
+        // The merge of `spk` itself: in a chain, the group's root is not what it was merged into.
+        const into = call.view.mergedDirectly(b.spk);
+        const other =
+          b.into !== undefined &&
+          call.view.resolveSpeaker(b.into) !== call.view.resolveSpeaker(b.spk);
+        if (!into || other)
+          throw new HttpError(409, "not_merged", `${b.spk} is not merged into anyone`);
         return { type: "speaker.unmerge", from: b.spk, into };
       });
       return json(200, { ok: true, call: id, unmerge: e });
