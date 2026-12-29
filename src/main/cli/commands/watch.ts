@@ -271,7 +271,8 @@ export const watch: Command = {
       pulling = pulling.then(async () => {
         if (done) return;
         const r = await api(ctx, "GET", `/calls/${id}`).catch(() => null);
-        if (r?.status !== 200) return;
+        // An answer after the user left would draw over the shell's prompt.
+        if (done || r?.status !== 200) return;
         const roster = r.body.roster as Body[];
         const voices = shownVoices(roster as Parameters<typeof shownVoices>[0]);
         for (const s of roster)

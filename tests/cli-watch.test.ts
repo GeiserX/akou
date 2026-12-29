@@ -137,6 +137,8 @@ function watchCtx(o: {
   stream: (signal: AbortSignal | undefined) => Response;
   run?: Ctx["run"];
   color?: boolean;
+  /** Answers `GET /calls/c1`, the call with its roster. */
+  call?: () => Promise<ApiResponse>;
 }) {
   let screen = "";
   const io: Io = {
@@ -154,6 +156,7 @@ function watchCtx(o: {
   const client = {
     request: async (_m: string, path: string) => {
       if (path === "/calls/live") return res(200, CALL);
+      if (path === "/calls/c1" && o.call) return o.call();
       if (path === "/calls/c1/transcript") return res(200, { cursor: 0, lines: [] });
       return res(404, { error: "not_found", message: "no such route" });
     },
@@ -223,9 +226,12 @@ describe("[CLI-24] watch waits for a confirmed /stop before it leaves", () => {
 });
 
 /** A stream that sends `events` as the app's log events, then stays open until watch aborts it. */
-function streamOf(events: object[]) {
+function streamOf(events: object[], partial: object[] = []) {
   return (signal: AbortSignal | undefined): Response => {
-    const text = events.map((e) => `event: event\ndata: ${JSON.stringify(e)}\n\n`).join("");
+    const text = [
+      `event: partial\ndata: ${JSON.stringify(partial)}\n\n`,
+      ...events.map((e) => `event: event\ndata: ${JSON.stringify(e)}\n\n`),
+    ].join("");
     const body = new ReadableStream<Uint8Array>({
       start(c) {
         c.enqueue(new TextEncoder().encode(text));
@@ -235,6 +241,41 @@ function streamOf(events: object[]) {
     return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
   };
 }
+
+describe("[CLI-24] watch draws nothing after it left", () => {
+  test("a rename whose answer comes after the user quit leaves the shell's prompt alone", async () => {
+    const roster = { roster: [{ spk: "c2", label: "Dana" }] };
+    for (const quit of [false, true]) {
+      const keys = fakeKeys([], false);
+      const asked = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<ApiResponse>();
+      const { ctx, screen } = watchCtx({
+        keys,
+        stream: streamOf(
+          [{ type: "speaker.name", t: Date.now() }],
+          [{ ch: "call", spk: "c2", time: "15:41:07", text: "still talking" }],
+        ),
+        call: () => {
+          asked.resolve();
+          return answer.promise;
+        },
+      });
+      const running = watch.run(ctx, { flags: {}, positional: [] });
+      await asked.promise;
+      if (quit) {
+        keys.close();
+        await running;
+      }
+      const before = screen();
+      answer.resolve(res(200, roster));
+      await Bun.sleep(50);
+      // Positive control: with watch still there, the same answer draws the line again.
+      expect([quit, screen() === before]).toEqual([quit, quit]);
+      keys.close();
+      await running;
+    }
+  });
+});
 
 describe("[CLI-20] watch shows a health change in its colour and with its word", () => {
   const t = Date.now();
