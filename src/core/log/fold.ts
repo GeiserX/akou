@@ -1052,6 +1052,16 @@ export class CallView {
     return cur;
   }
 
+  /** The speaker `spk` was itself merged into: in a chain, the next one and not the group's root. */
+  mergedDirectly(spk: string): string | undefined {
+    return this.merges.get(spk);
+  }
+
+  /** Whether a name was typed on `spk` itself, so it stays the name of a group it is the root of. */
+  hasOwnName(spk: string): boolean {
+    return this.names.has(spk);
+  }
+
   /** A segment's speaker: final clusters go through `speaker.map` first, then merges. */
   private segSpeaker(s: SegState): string {
     if (s.ch === "mic") return "you";
