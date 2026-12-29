@@ -160,6 +160,64 @@ describe("[W6.29] the side pane's text size", () => {
   );
 });
 
+describe("the notes follow a new size", () => {
+  test(
+    "a note being edited has the note's own text size",
+    async () => {
+      await withPane(async (page) => {
+        await press(page, "#side-larger", 7);
+        await page.hover("#notes .note.human");
+        await page.click("#notes .note.human .edit");
+        const px = await page.$eval("#notes .note-edit", (el) => getComputedStyle(el).fontSize);
+        expect(px).toBe("22px");
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a draft keeps its rows when the window changes size behind Settings",
+    async () => {
+      await withPane(async (page) => {
+        await page.fill("#note-input", `${LONG}. ${LONG}`);
+        const box = () =>
+          page.$eval("#note-input", (el) => ({ h: el.clientHeight, all: el.scrollHeight }));
+        const before = await box();
+        await page.click("#settings-open");
+        await page.waitForSelector("#note-input", { state: "hidden" });
+        await page.setViewportSize({ width: 1400, height: 860 });
+        await page.waitForTimeout(100);
+        await page.click("#calls-open");
+        await page.waitForSelector("#note-input");
+        await until(async () => (await box()).h === before.h, 3000, "the draft's rows");
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "[W6.26] the note box growing right after a scroll does not lose the newest note",
+    async () => {
+      await withPane(async (page) => {
+        await page.setViewportSize({ width: 1440, height: 420 });
+        const gap = () =>
+          page.$eval("#pane-notes", (p) => p.scrollHeight - p.scrollTop - p.clientHeight);
+        await until(async () => (await gap()) <= 4, 3000, "the end");
+        // The scroll event comes only at the next frame, when the pane is already shorter.
+        await page.evaluate(() => {
+          const pane = document.querySelector("#pane-notes") as HTMLElement;
+          pane.scrollTop = 0;
+          pane.scrollTop = pane.scrollHeight;
+          (document.querySelector("#note-input") as HTMLElement).style.height = "110px";
+        });
+        await page.waitForTimeout(200);
+        expect(await gap()).toBeLessThanOrEqual(4);
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
 describe("[W6.30] the side pane's width", () => {
   test(
     "its edge drags, stops at both limits, is kept, and a double click brings the default back",
@@ -217,6 +275,12 @@ describe("[W6.30] the side pane's width", () => {
         expect(await width(page)).toBe(516);
         await page.setViewportSize({ width: 900, height: 860 });
         await until(async () => (await width(page)) === 288, 3000, "the narrow default");
+        // A press on the edge that only moves up or down is no drag, and keeps the width chosen.
+        const b = await page.locator("#side-edge").boundingBox();
+        await page.mouse.move((b?.x ?? 0) + 4, 300);
+        await page.mouse.down();
+        await page.mouse.move((b?.x ?? 0) + 4, 340);
+        await page.mouse.up();
         await page.setViewportSize({ width: 1440, height: 860 });
         await until(async () => (await width(page)) === 516, 3000, "the width chosen");
       });

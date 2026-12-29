@@ -2056,9 +2056,13 @@ describe("the note box and the fix box grow with their text", () => {
           await page.waitForSelector("#lines .row >> nth=3");
           const height = () => page.$eval("#note-input", (el) => el.getBoundingClientRect().height);
           await page.click("#note-input");
-          // Empty, one row of the side column's default text (15 px, W6.29).
+          // Empty, it shows its whole hint, in one row or two by the system's font. With a word in
+          // it, it is one row of the side column's default text (15 px, W6.29).
+          const empty = await height();
+          await page.keyboard.type("x");
           const row = await height();
           expect(Math.round(row)).toBe(40);
+          await page.fill("#note-input", "");
           // About eight rows of text in the 340 px column.
           const long = "we agreed to move the build to the new runners next sprint "
             .repeat(8)
@@ -2078,9 +2082,9 @@ describe("the note box and the fix box grow with their text", () => {
           await page.keyboard.press("Enter");
           await until(async () => (await text(page, "#notes-count")) === "1", 5000, "the note");
           expect(await text(page, "#notes .note-text")).toBe(long);
-          // Back to one row for the next note.
+          // Back to its empty height for the next note.
           expect(await page.inputValue("#note-input")).toBe("");
-          expect(await height()).toBe(row);
+          expect(await height()).toBe(empty);
           // Shift+Enter is a new line in the box, which grows a row; Enter adds the note.
           await page.keyboard.type("second note");
           await page.keyboard.press("Shift+Enter");

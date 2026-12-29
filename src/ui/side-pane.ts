@@ -42,7 +42,7 @@ export class SidePane {
   private readonly smaller = byId<HTMLButtonElement>("side-smaller");
   private readonly larger = byId<HTMLButtonElement>("side-larger");
 
-  /** `changed` runs after the text took a new size or the lines a new length. */
+  /** `changed` runs after the text took a new size; the notepad sees a new width by itself. */
   constructor(private readonly changed: () => void) {
     this.setSize(saved(SIZE_KEY, SIDE_SIZE.min, SIDE_SIZE.max) ?? SIDE_SIZE.default, false);
     this.smaller.addEventListener("click", () => this.setSize(this.size - 1));
@@ -63,8 +63,9 @@ export class SidePane {
     // aria-disabled, not disabled: the button at its limit keeps the keyboard's focus.
     this.smaller.setAttribute("aria-disabled", String(this.size === min));
     this.larger.setAttribute("aria-disabled", String(this.size === max));
-    if (keep) localStorage.setItem(SIZE_KEY, String(this.size));
     this.changed();
+    // Last, so a storage that refuses the write never leaves the pane half drawn.
+    if (keep) localStorage.setItem(SIZE_KEY, String(this.size));
   }
 
   /** The pane's default width and limits in this window. The defaults are theme.css's own. */
@@ -79,9 +80,9 @@ export class SidePane {
   private setWidth(px: number | null): void {
     const l = this.limits();
     this.width = px === null ? null : Math.round(Math.max(l.min, Math.min(l.max, px)));
+    this.draw();
     if (this.width === null) localStorage.removeItem(WIDTH_KEY);
     else localStorage.setItem(WIDTH_KEY, String(this.width));
-    this.draw();
   }
 
   /** The width on screen: the user's, held inside this window's limits. */
@@ -98,7 +99,6 @@ export class SidePane {
     this.edge.setAttribute("aria-valuemin", String(l.min));
     this.edge.setAttribute("aria-valuemax", String(l.max));
     this.edge.setAttribute("aria-valuenow", String(this.shown()));
-    this.changed();
   }
 
   /** The arrows move the edge the way they point, so left widens the pane. */
@@ -124,9 +124,12 @@ export class SidePane {
     const edge = this.edge;
     edge.setPointerCapture(e.pointerId);
     document.body.classList.add("side-dragging");
+    let moved = false;
     const move = (m: PointerEvent) => {
-      // A press with no movement is the start of a double click, and sets nothing.
-      if (m.clientX !== from || this.width !== null) this.setWidth(start + from - m.clientX);
+      // A press that never moves sideways sets nothing: it may start a double click, and in a small
+      // window it would replace the wider width the user chose.
+      moved ||= m.clientX !== from;
+      if (moved) this.setWidth(start + from - m.clientX);
     };
     const end = () => {
       edge.removeEventListener("pointermove", move);

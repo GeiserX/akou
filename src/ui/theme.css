@@ -2143,7 +2143,7 @@ main {
   outline: none;
 }
 #side-edge:focus-visible::after {
-  background: var(--accent);
+  background: var(--fg);
 }
 /* While dragging, no text is selected and the cursor stays the edge's own. */
 .side-dragging {
@@ -2492,6 +2492,7 @@ button.cite:hover {
 /* Editing a note: a field that wraps and grows with it (autosize in dom.ts), line breaks kept. */
 .note textarea.note-edit {
   display: block;
+  font-size: 1em;
   width: 100%;
   resize: none;
   overflow-y: hidden;

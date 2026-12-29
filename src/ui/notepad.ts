@@ -82,6 +82,9 @@ export class NotepadPane {
   /** Sizes the field of the note being edited; stale once it closed, when it measures nothing. */
   private fitEdit: (() => void) | null = null;
 
+  /** The pane's height when its end was last followed. */
+  private paneHeight = 0;
+
   constructor(private readonly d: NotepadDeps) {
     this.input.addEventListener("input", () => this.onInput());
     this.input.addEventListener("keydown", (e) => {
@@ -93,15 +96,22 @@ export class NotepadPane {
     });
     this.list.addEventListener("click", (e) => this.onClick(e));
     this.pane.addEventListener("scroll", () => {
-      this.pinned = this.atEnd();
+      // A scroll reported after the pane changed height, before the end is followed, is not the
+      // user leaving the end: the note box may have grown a row in between.
+      if (this.pane.clientHeight === this.paneHeight) this.pinned = this.atEnd();
     });
     // The pane or a note changing size (a resize, a note growing while edited) keeps the end in view.
-    const follow = new ResizeObserver(() => this.follow());
+    const follow = new ResizeObserver(() => {
+      this.paneHeight = this.pane.clientHeight;
+      this.follow();
+    });
     follow.observe(this.pane);
     follow.observe(this.list);
+    // A new width of the column wraps the note box anew, and so does its return after another page.
+    new ResizeObserver(() => this.refit()).observe(byId("side"));
   }
 
-  /** The pane's text or width changed: the note box, and a note being edited, take their rows again. */
+  /** The column's text or width changed: the note box, and a note being edited, take their rows again. */
   refit(): void {
     this.fit();
     this.fitEdit?.();
