@@ -27,6 +27,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -205,6 +206,26 @@ function openModes(dir: string): number {
   return bytes;
 }
 
+/** The file `main.js` imports first: it picks the window's display server (DK-W1). */
+export const PRELUDE = "linux-prelude.js";
+const BUILT = "// @bun\n";
+
+/** Adds the prelude to the unpacked app, as the first thing ElectroBun's `main.js` runs. */
+export async function addPrelude(app: string): Promise<void> {
+  const main = join(app, "Resources", "main.js");
+  const code = readFileSync(main, "utf8");
+  if (!code.startsWith(BUILT)) throw new Error("ElectroBun's main.js no longer starts as expected");
+  const built = await Bun.build({
+    entrypoints: [join(ROOT, "src", "main", "window", "linux-prelude.ts")],
+    target: "bun",
+  });
+  const out = built.outputs[0];
+  if (!built.success || !out)
+    throw new Error(`the prelude did not build: ${built.logs.join(", ")}`);
+  writeFileSync(join(app, "Resources", PRELUDE), await out.text());
+  writeFileSync(main, `${BUILT}import "./${PRELUDE}";\n${code.slice(BUILT.length)}`);
+}
+
 /** Lays the installed tree out under `root` from the unpacked app, and returns its size in bytes. */
 export function stage(root: string, app: string): number {
   const at = (path: string) => {
@@ -238,7 +259,7 @@ export function stage(root: string, app: string): number {
   return openModes(root);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   if (process.platform !== "linux") fail("the packages are made on Linux, from its own build");
   const arch = ARCHES[process.arch];
   if (!arch) fail(`no Linux package for ${process.arch}`);
@@ -251,6 +272,7 @@ function main(): void {
     if (typeof unpacked === "string") fail(unpacked);
     for (const f of LEFT_OUT)
       if (!existsSync(join(unpacked.app, f))) fail(`${f} is not in the app; update LEFT_OUT`);
+    await addPrelude(unpacked.app);
     const tree = join(work, "tree");
     const bytes = stage(tree, unpacked.app);
     mkdirSync(RELEASE_DIR, { recursive: true });
@@ -292,4 +314,4 @@ function main(): void {
   }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

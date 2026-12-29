@@ -15,7 +15,7 @@
 # 2. The control: with one library the app links hidden, the same start check must fail, and the
 #    app must name that library. A check that passes there would prove nothing.
 # 3. scripts/linux/check.ts as a normal user, over a virtual sound server: on an X11 display, then
-#    on a headless Wayland compositor.
+#    on a headless Wayland compositor, with the window on Wayland and then through XWayland.
 # 4. The package removes itself cleanly.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 prefix=/usr/lib/akou
 export XDG_RUNTIME_DIR=/tmp/akou-rig
 
-# As the user: one desktop session (x11 or wayland), then the check in it, run by the app's own Bun.
+# As the user: one desktop session (x11, wayland or xwayland), then the check in it, run by the app's own Bun.
 if [ "${1:-}" = --session ]; then
   kind=$2 mode=$3 out=$4
   if [ ! -f "$HOME/rig.txt" ]; then
@@ -44,6 +44,8 @@ if [ "${1:-}" = --session ]; then
     for _ in $(seq 1 300); do grep -q 'listening on display' "$HOME/weston.log" 2>/dev/null && break; sleep 0.1; done
     DISPLAY=$(sed -n 's/.*listening on display \(:[0-9]*\).*/\1/p' "$HOME/weston.log")
     export DISPLAY XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=akou-wayland
+    # On GNOME and KDE the window stays on XWayland (DK-W1).
+    if [ "$kind" = xwayland ]; then export XDG_CURRENT_DESKTOP=GNOME; fi
   fi
   code=0
   "$prefix/bin/bun" "$here/check.ts" "$mode" "$out" || code=$?
@@ -191,8 +193,10 @@ echo "ok: the start check fails without $lib"
 
 echo "== 3. X11"
 as_user x11 full "$out"
-echo "== 3. Wayland (headless Weston, the window through XWayland)"
-as_user wayland wayland "$out" || { tail -30 /home/tester/weston.log; exit 1; }
+for kind in wayland xwayland; do
+  echo "== 3. Wayland (headless Weston, the window on $kind)"
+  as_user "$kind" "$kind" "$out" || { tail -30 /home/tester/weston.log; exit 1; }
+done
 
 echo "== 4. remove"
 if command -v pacman >/dev/null; then
