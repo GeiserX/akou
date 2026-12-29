@@ -444,7 +444,7 @@ Folder names are unique by construction. akou never writes into an existing call
 | `speaker.centroid` | `spk`, `vec` (base64 float32), optional `secs` (seconds of speech, 1 decimal) and `cons` (0 to 1, how well the cluster's lines agree with their own direction, 3 decimals; a cluster holding two voices scores lower) | Live clustering state, and the speech and consistency of each cluster, restored with it; a cluster restored without `cons` scores only the lines heard after the restore |
 | `speaker.merge` / `speaker.unmerge` | `from`, `into` | Applied at read time |
 | `speaker.name` | `spk`, `name`, `by` | Latest wins |
-| `speaker.unname` | `spk`, `by` | Takes every typed name before it off the speaker's merge group, and counts each as refused for it, so no voice match brings it back. A reader older than the event skips it and shows the old name |
+| `speaker.unname` | `spk`, `by` | Takes every typed name before it off the speaker's merge group, and counts each, and a voice match it had replaced, as refused for every member, so none comes back. A reader older than the event skips it and shows the old name |
 | `speaker.voice` | `spk`, `name`, `status: named \| offered \| refused`, `score?`, `by` | A name akou found by voice (`named`, `offered`), or the user's refusal of one (`refused`). The latest per (`spk`, `name`) wins, and a `refused` cancels that name. Any `speaker.name` beats it, written before or after. Never in the decode list |
 | `speaker.map` / `speaker.suggest` | `final`, `live`, `overlap` | Final-to-live identity |
 | `note` / `note.del` | `id`, `rev`, `text`, `w`, `afterSeq`, `by: user \| agent:<client>` | Notepad lines |

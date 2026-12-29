@@ -1080,17 +1080,27 @@ export class CallView {
 
   /**
    * Takes every typed name off the speaker's merge group, so no member's name takes the cleared
-   * one's place. Each counts as refused for the group: a match by voice made before does not come
-   * back, and akou does not offer that name for it again in this call [VO-13].
+   * one's place. Those names, and a match by voice that the typed name had replaced, count as
+   * refused for every member, so none comes back in this call, after a split either [VO-13].
    */
   private unname(e: SpeakerUnname): void {
     const root = this.resolveSpeaker(e.spk);
+    const inGroup = (spk: string) => this.resolveSpeaker(spk) === root;
+    const refused = new Set<string>();
     for (const [spk, { name }] of [...this.names]) {
-      if (this.resolveSpeaker(spk) !== root) continue;
+      if (!inGroup(spk)) continue;
       this.names.delete(spk);
+      refused.add(name);
+    }
+    for (const [spk, byName] of this.voices) {
+      if (!inGroup(spk)) continue;
+      for (const v of byName.values()) if (v.status === "named") refused.add(v.name);
+    }
+    const { seq, t, by } = e;
+    for (const spk of [root, ...[...this.merges.keys()].filter(inGroup)]) {
       const byName = this.voices.get(spk) ?? new Map<string, SpeakerVoice>();
-      const { seq, t, by } = e;
-      byName.set(name, { type: "speaker.voice", spk, name, status: "refused", seq, t, by });
+      for (const name of refused)
+        byName.set(name, { type: "speaker.voice", spk, name, status: "refused", seq, t, by });
       this.voices.set(spk, byName);
     }
   }
