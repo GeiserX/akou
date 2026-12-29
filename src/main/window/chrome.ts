@@ -156,6 +156,7 @@ export function whenPainted(fallback: number): {
     run(step) {
       if (ready) return step();
       held.push(step);
+      // clock: a real page that never says it is ready must not keep the window hidden
       timer ??= setTimeout(painted, fallback);
     },
   };
