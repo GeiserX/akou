@@ -300,6 +300,72 @@ describe("DESIGN 7 parity with hark-viewer", () => {
   );
 
   test(
+    "[W3.22] in a small window no control of the recording row covers another or leaves the row",
+    async () => {
+      const t = tempDir("akou-wav-");
+      // An open call and a low window: the row must keep its lines when height is short too.
+      let id = "";
+      const seed = (home: string) => {
+        id = seedCall(home, standardCall).id;
+      };
+      await withRig({ seed, helperArgs: ["--wav", speechWav(t.dir)] }, async (rig) => {
+        const page = await rig.open(id);
+        /** The controls that stick out of the row or lie over another one. */
+        const wrong = () =>
+          page.evaluate(() => {
+            const row = (
+              document.getElementById("composer") as HTMLElement
+            ).getBoundingClientRect();
+            const shown = [
+              ...document.querySelectorAll<HTMLElement>(
+                "#state, #controls > *, #controls > * > button",
+              ),
+            ].filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 0);
+            const box = (e: HTMLElement) => e.getBoundingClientRect();
+            const out = shown
+              .filter((e) => {
+                const b = box(e);
+                return (
+                  b.left < row.left ||
+                  b.right > row.right + 0.5 ||
+                  b.top < row.top ||
+                  b.bottom > row.bottom + 0.5
+                );
+              })
+              .map((e) => `${e.id || e.className} leaves the row`);
+            for (const [i, a] of shown.entries())
+              for (const b of shown.slice(i + 1)) {
+                if (a.contains(b) || b.contains(a)) continue;
+                const [p, q] = [box(a), box(b)];
+                const w = Math.min(p.right, q.right) - Math.max(p.left, q.left);
+                const h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+                if (w > 0.5 && h > 0.5)
+                  out.push(`${a.id || a.className} covers ${b.id || b.className}`);
+              }
+            return out;
+          });
+        const widths = [1280, 1100, 1024, 900, 800, 700, 611];
+        const all = async () => {
+          const found: Record<number, string[]> = {};
+          for (const width of widths) {
+            await page.setViewportSize({ width, height: 480 });
+            const w = await wrong();
+            if (w.length) found[width] = w;
+          }
+          return found;
+        };
+        expect(await all()).toEqual({});
+        await page.click("#record");
+        await until(async () => (await text(page, "#state")) === "rec", 8000, "recording");
+        expect(await all()).toEqual({});
+        await page.click("#stop");
+      });
+      t.cleanup();
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "Record, Mute, Pause, Stop, Restart; toasts",
     async () => {
       const t = tempDir("akou-wav-");
