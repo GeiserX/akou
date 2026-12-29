@@ -158,6 +158,25 @@ describe("hooks (DESIGN 8.2)", () => {
     expect(p.enhancedMd).toBeNull();
   });
 
+  test("the payload says whether an action is ticked", () => {
+    const b = new LogBuilder();
+    b.created();
+    for (const n of [1, 2])
+      b.add({ type: "note", id: `n${n}`, rev: 1, text: `[] ${n}`, w: T0, afterSeq: 1, by: "user" });
+    b.add({ type: "note.done", id: "n2", done: true, by: "user" });
+    const p = buildPayload({
+      stage: "final.done",
+      view: fold(b.events),
+      dir,
+      version: "0.1.0",
+      exportMd: "/x.md",
+    });
+    expect(p.notes.map((n: { text: string; done?: boolean }) => [n.text, n.done])).toEqual([
+      ["[] 1", false],
+      ["[] 2", true],
+    ]);
+  });
+
   test("a hook gets the JSON on stdin and the call in its environment; output goes to the log", async () => {
     const out = join(scripts, "got-1.json");
     const payload = JSON.stringify({ hello: "world" });

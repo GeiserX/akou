@@ -700,9 +700,10 @@ describe("the notepad (DESIGN 5.1)", () => {
           expect(await page.locator("#notes li.note.action").count()).toBe(1);
           // The marker is drawn as a glyph, not as text; an edit starts from the whole line.
           expect(await text(page, "#notes li.note.action .note-text")).toBe("move the build");
-          // [akou-dzm.9] The gutter is HH:MM, and an action says so under its text.
+          // [akou-dzm.9] The gutter is HH:MM, and an action says so to a screen reader.
           expect(await text(page, "#notes li.note.action .gutter")).toMatch(/^\d{2}:\d{2}$/);
-          expect(await text(page, "#notes li.note.action .tag")).toBe("Action");
+          expect(await text(page, "#notes li.note.action .vh")).toBe("Action: ");
+          await page.hover("#notes li.note.action");
           await page.click("#notes li.note.action .edit");
           expect(await page.inputValue("#notes li.note.action .note-edit")).toBe(
             "[] move the build",
@@ -713,14 +714,14 @@ describe("the notepad (DESIGN 5.1)", () => {
           // Edit and delete hidden until hover take no width: the text runs to the row's edge.
           const gap = await page.evaluate(() => {
             const row = document.querySelector("#notes li.note.action") as HTMLElement;
-            const t = row.querySelector(".note-text") as HTMLElement;
+            const t = row.querySelector(".note-body") as HTMLElement;
             return row.getBoundingClientRect().right - t.getBoundingClientRect().right;
           });
           expect(gap).toBeLessThan(16);
           await page.keyboard.type("? who owns it now");
           await page.keyboard.press("Enter");
-          await page.waitForSelector("#notes li.note.question .tag");
-          expect(await text(page, "#notes li.note.question .tag")).toBe("Open question");
+          await page.waitForSelector("#notes li.note.question .mark");
+          expect(await text(page, "#notes li.note.question .vh")).toBe("Question: ");
           // An agent's note is marked as the agent's.
           await rig.api(
             "POST",
@@ -729,8 +730,9 @@ describe("the notepad (DESIGN 5.1)", () => {
             { "x-akou-client": "claude-code" },
           );
           await page.waitForSelector("#notes li.note.agent");
-          expect(await text(page, "#notes li.note.agent .author")).toBe("agent claude-code");
+          expect(await text(page, "#notes li.note.agent .author")).toBe("claude-code");
           // The time gutter scrolls to the transcript there.
+          await page.hover("#notes li.note.human");
           await page.click("#notes li.note.human .gutter");
           await page.waitForSelector("#lines .row.flash");
         },
@@ -932,6 +934,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           const page = await rig.open(id);
           await page.waitForSelector("#lines .row >> nth=3");
           const row = `#notes li.note[data-id="${nid}"]`;
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
@@ -1078,6 +1081,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           const row = `#notes li.note[data-id="${nid}"]`;
           await page.waitForSelector(row);
           const edit = async (typed: string) => {
+            await page.hover(row);
             await page.click(`${row} .edit`);
             await page.waitForSelector(`${row} .note-edit`);
             await page.keyboard.press("End");
@@ -1161,6 +1165,7 @@ describe("the notepad (DESIGN 5.1)", () => {
             until(async () => (await text(page, "#toast")) === msg, 5000, `the toast "${msg}"`);
 
           // A transport error on the save when focus leaves: a toast, and the text stays to retry.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
@@ -1179,6 +1184,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           await page.waitForSelector(`${row} .note-edit`, { state: "detached", timeout: 5000 });
 
           // A refused save on Enter: the app's message, and the editor stays open with its text.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
@@ -1196,11 +1202,13 @@ describe("the notepad (DESIGN 5.1)", () => {
 
           // Edit on another note while this edit's save fails: this edit stays open and tracked,
           // the other waits until this one is saved.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
           await page.keyboard.type(" third");
           fail = "net";
+          await page.hover(otherRow);
           await page.click(`${otherRow} .edit`);
           await toastSays("the note was not saved");
           await page.waitForTimeout(300);
@@ -1217,10 +1225,12 @@ describe("the notepad (DESIGN 5.1)", () => {
           );
           await page.waitForSelector(`${row} .note-edit`, { state: "detached", timeout: 5000 });
           // Once it is saved, Edit on the other note opens it as usual, even straight from an edit.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
           await page.keyboard.type(" fourth");
+          await page.hover(otherRow);
           await page.click(`${otherRow} .edit`);
           await page.waitForSelector(`${otherRow} .note-edit`, { timeout: 5000 });
           await until(
@@ -1264,6 +1274,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           );
 
           // Deleted through another door while it is being edited: the row goes, edit and all.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           expect((await rig.api("DELETE", `/calls/${id}/notes/${nid}`, {})).status).toBe(200);

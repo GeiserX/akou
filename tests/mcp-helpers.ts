@@ -115,6 +115,7 @@ export const TOOL_ARGS: Record<string, Record<string, unknown>> = {
   akou_voice_forget: { name: "Ben" },
   akou_add_note: { text: "ship it friday" },
   akou_edit_note: { id: "n0001", text: "ship it thursday" },
+  akou_note_done: { id: "n0001" },
   akou_delete_note: { id: "n0001" },
   akou_get_notes: {},
   akou_remember: { text: "Ben owns the deploy" },

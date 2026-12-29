@@ -294,6 +294,7 @@ const OTHER_TOOLS: Record<string, string> = {
   akou_list_calls: "titles, dates and states, no content",
   akou_export: "file paths",
   akou_edit_note: "the note's id and revision",
+  akou_note_done: "an id and a yes or no",
   akou_delete_note: "an id",
   akou_template_list: "the templates' names, sections and title keywords",
   akou_template_get: "a template file the user or akou wrote, never the call",

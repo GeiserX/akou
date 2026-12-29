@@ -2608,6 +2608,8 @@ button.cite:hover {
 }
 .note.section {
   margin-top: 18px;
+  /* The time ends where the search field and the note box end. */
+  padding-right: 16px;
   padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
   border-radius: 0;

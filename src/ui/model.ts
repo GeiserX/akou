@@ -562,7 +562,7 @@ export function noteAuthors(
     else mine++;
   }
   return [
-    { name: "Your notes", count: mine, agent: null },
+    { name: "You", count: mine, agent: null },
     ...[...agents].map(([name, count], agent) => ({ name, count, agent })),
     { name: "Fixes", count: fixes, agent: null },
   ].filter((a) => a.count > 0);

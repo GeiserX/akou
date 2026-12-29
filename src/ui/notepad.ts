@@ -104,8 +104,8 @@ export class NotepadPane {
   /** Sizes the field of the note being edited; stale once it closed, when it measures nothing. */
   private fitEdit: (() => void) | null = null;
 
-  /** The pane's height when its end was last followed. */
-  private paneHeight = 0;
+  /** Where the pane was at the last scroll seen or made, to tell a scroll up from a resize. */
+  private lastTop = 0;
 
   constructor(private readonly d: NotepadDeps) {
     this.input.addEventListener("input", () => {
@@ -132,15 +132,14 @@ export class NotepadPane {
       this.filters.querySelector<HTMLElement>("button")?.focus();
     });
     this.pane.addEventListener("scroll", () => {
-      // A scroll reported after the pane changed height, before the end is followed, is not the
-      // user leaving the end: the note box may have grown a row in between.
-      if (this.pane.clientHeight === this.paneHeight) this.pinned = this.atEnd();
+      // Only a move up leaves the newest note. A pane that got taller is moved up too, but by the
+      // browser and to its end; one that got shorter is off its end without having moved.
+      if (this.atEnd()) this.pinned = true;
+      else if (this.pane.scrollTop < this.lastTop) this.pinned = false;
+      this.lastTop = this.pane.scrollTop;
     });
     // The pane or a note changing size (a resize, a note growing while edited) keeps the end in view.
-    const follow = new ResizeObserver(() => {
-      this.paneHeight = this.pane.clientHeight;
-      this.follow();
-    });
+    const follow = new ResizeObserver(() => this.follow());
     follow.observe(this.pane);
     follow.observe(this.list);
     // A new width of the column wraps the note box anew, and so does its return after another page.
@@ -163,6 +162,7 @@ export class NotepadPane {
   private follow(): void {
     if (!this.pinned || this.atEnd()) return;
     this.pane.scrollTop = this.pane.scrollHeight;
+    this.lastTop = this.pane.scrollTop;
   }
 
   reset(): void {

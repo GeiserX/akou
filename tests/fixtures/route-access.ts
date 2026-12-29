@@ -84,6 +84,7 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "POST /v1/calls/{id}/notes": "admin",
   "PATCH /v1/calls/{id}/notes/{nid}": "admin",
   "DELETE /v1/calls/{id}/notes/{nid}": "admin",
+  "PUT /v1/calls/{id}/notes/{nid}/done": "admin",
   "POST /v1/calls/{id}/remember": "admin",
   "DELETE /v1/calls/{id}/remember/{rid}": "admin",
   "GET /v1/calls/{id}/memo": "read",

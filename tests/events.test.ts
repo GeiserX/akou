@@ -72,6 +72,7 @@ export const EXAMPLES: Record<string, Record<string, unknown>> = {
     by: "user",
   },
   "note.del": { id: "n0004", by: "user" },
+  "note.done": { id: "n0004", done: true, by: "user" },
   remember: { id: "r1", rev: 1, text: "Ben owns the build box", by: "agent:claude-code" },
   memo: { rev: 1, body: "Topics: build box", coversSeq: 60, by: "user", model: "claude-code/2" },
   "chunk.summary": { from: 1, to: 60, body: "chunk", model: "claude-code/2" },
@@ -345,7 +346,7 @@ describe("schema v1 (DESIGN 4.3)", () => {
     expect(carriers.length).toBeGreaterThanOrEqual(10);
     for (const type of carriers) {
       const body = { ...env, type, ...EXAMPLES[type] };
-      const isNote = type === "note" || type === "note.del";
+      const isNote = type === "note" || type.startsWith("note.");
       for (const by of ["user", "agent:codex"]) {
         expect([type, by, validateEvent({ ...body, by }).ok]).toEqual([type, by, true]);
       }

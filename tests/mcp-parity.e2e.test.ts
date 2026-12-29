@@ -202,6 +202,39 @@ describe("[PG-M4] MCP matches the CLI", () => {
     LONG,
   );
 
+  test(
+    "akou_note_done ticks and unticks an action, twice without harm, and refuses a plain note",
+    async () => {
+      await stopAll();
+      await rig.startCall();
+      const c = await mcp();
+      try {
+        const add = async (text: string) =>
+          (await rig.api("POST", "/calls/live/notes", { text })).body.note.id as string;
+        const nid = await add("[] send the list");
+        const plain = await add("a plain line");
+        const listed = async () => {
+          const { text } = await c.call("akou_get_notes");
+          return [...text.matchAll(/"done": ?(true|false)/g)].map((m) => m[1]);
+        };
+        expect(await listed()).toEqual(["false"]);
+        for (const _ of [1, 2]) {
+          const r = await c.call("akou_note_done", { id: nid });
+          expect([r.isError, r.structured]).toEqual([false, { id: nid, done: true }]);
+        }
+        expect(await listed()).toEqual(["true"]);
+        const back = await c.call("akou_note_done", { id: nid, done: false });
+        expect(back.structured).toEqual({ id: nid, done: false });
+        expect(await listed()).toEqual(["false"]);
+        expect((await c.call("akou_note_done", { id: plain })).isError).toBe(true);
+      } finally {
+        await c.close();
+        await stopAll();
+      }
+    },
+    LONG,
+  );
+
   test("akou_config_get reads settings with secrets redacted, and nothing writes them", async () => {
     const c = await mcp();
     try {

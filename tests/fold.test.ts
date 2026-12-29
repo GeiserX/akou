@@ -871,6 +871,39 @@ describe("the fold: notes, memory, memo, Q&A, enhanced", () => {
     ]);
   });
 
+  test("only an action is done or open: a tick keeps its text and author, survives a rewording, and goes with the marker", () => {
+    const b = basicCall();
+    const note = (id: string, rev: number, text: string, by = "user") =>
+      b.add({ type: "note", id, rev, text, w: T0 + 2 * S, afterSeq: 4, by } as never);
+    const tick = (id: string, done: boolean) =>
+      b.add({ type: "note.done", id, done, by: "agent:codex" });
+    const state = () =>
+      fold(b.events)
+        .notes()
+        .map((n) => [n.id, n.rev, n.text, n.author, n.done]);
+    note("n1", 1, "[] send the list");
+    note("n2", 1, "just a line");
+    // A tick on a line that is no action, and one on a note that is not there, do nothing.
+    tick("n2", true);
+    tick("n9", true);
+    expect(state()).toEqual([
+      ["n1", 1, "[] send the list", "human", false],
+      ["n2", 1, "just a line", "human", undefined],
+    ]);
+    tick("n1", true);
+    expect(state()[0]).toEqual(["n1", 1, "[] send the list", "human", true]);
+    note("n1", 2, "[ ] send the list to Ben");
+    expect(state()[0]).toEqual(["n1", 2, "[ ] send the list to Ben", "human", true]);
+    tick("n1", false);
+    expect(state()[0]?.[4]).toBe(false);
+    // Made a plain line and an action again, it starts open.
+    tick("n1", true);
+    note("n1", 3, "send the list to Ben");
+    expect(state()[0]?.[4]).toBeUndefined();
+    note("n1", 4, "[] send the list to Ben");
+    expect(state()[0]?.[4]).toBe(false);
+  });
+
   test("remember items are corrected by rev and retracted by text: null", () => {
     const b = basicCall();
     b.add({ type: "remember", id: "r1", rev: 1, text: "Ben owns the box", by: "agent:codex" });

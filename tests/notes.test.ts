@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LogEvent } from "../src/core/log/events.ts";
-import { type CallView, fold } from "../src/core/log/fold.ts";
+import { type CallView, fold, type NoteView } from "../src/core/log/fold.ts";
 import type { CompleteRequest, CompleteResult, Provider } from "../src/main/llm/provider.ts";
 import { citeCheck, contentWords, stripMarker } from "../src/main/notes/cite-check.ts";
 import {
@@ -24,9 +24,12 @@ import {
 import {
   NoteError,
   noteDeleteDraft,
+  noteDoneDraft,
   noteDraft,
   noteEditDraft,
   noteKind,
+  noteText,
+  renderNote,
 } from "../src/main/notes/notepad.ts";
 import {
   chooseTemplate,
@@ -121,6 +124,28 @@ describe("[5.1] the notepad", () => {
     expect(() => noteDraft(v, { text: "x".repeat(4001), by: "user", now: 0 })).toThrow(/4000/);
     expect(() => noteEditDraft(v, "n9999", "x", "user")).toThrow(/no note n9999/);
     expect(() => noteDeleteDraft(v, "n9999", "user")).toThrow(NoteError);
+  });
+
+  test("a ticked action is written out as done, to a person and to a model", () => {
+    const b = shortCall();
+    const id = "n0020";
+    const w = T0 + 30 * S;
+    b.add({ type: "note", id, rev: 1, text: "[] send the list", w, afterSeq: 5, by: "user" });
+    const last = () => fold(b.events).notes().at(-1) as NoteView;
+    expect(noteText(last())).toBe("[] send the list");
+    expect(noteDoneDraft(fold(b.events), id, true, "user")).toEqual({
+      type: "note.done",
+      id,
+      done: true,
+      by: "user",
+    });
+    b.add(noteDoneDraft(fold(b.events), id, true, "user"));
+    expect(noteText(last())).toBe("[x] send the list");
+    expect(renderNote(last(), "UTC")).toEndWith("[x] send the list");
+    expect(userLine(last(), "UTC")).toStartWith("- [x] send the list _(your note,");
+    const v = fold(b.events);
+    expect(() => noteDoneDraft(v, "n0007", true, "user")).toThrow(/n0007 is not an action/);
+    expect(() => noteDoneDraft(v, "n9999", true, "user")).toThrow(/no note n9999/);
   });
 
   test("markers", () => {

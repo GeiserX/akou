@@ -60,11 +60,12 @@ const TEXTS = [
   "#ask-out .answer",
   "#ask-out .lbl",
   "#ask-out button.cite",
-  "#notes-title",
+  "#ask-out .fold-word",
+  "#note-authors span",
+  "#note-filter button",
   "#notes-count",
   "#notes .note-text",
   "#notes .gutter",
-  "#notes .tag",
   "#notes .author",
   "#note-input",
   "#note-hints",
@@ -165,44 +166,26 @@ describe("[W6.29] the side pane's text size", () => {
 
 describe("the text of a note has the row's width", () => {
   test(
-    "an agent's note and a fix's are as wide as yours, in a normal and a narrow window, with their tags on the line under the text",
+    "an agent's note, a fix's and an action take the row's whole width, in a normal and a narrow window",
     async () => {
       await withPane(async (page) => {
         for (const width of [1440, 900]) {
           await page.setViewportSize({ width, height: 860 });
           const rows = await page.$$eval("#notes .note", (all) =>
             all.map((n) => {
-              const text = (n.querySelector(".note-text") as HTMLElement).getBoundingClientRect();
-              const tags = [...n.querySelectorAll(".tag, .author")].map((t) => {
-                const b = t.getBoundingClientRect();
-                return {
-                  text: t.textContent,
-                  below: b.top >= text.bottom,
-                  mid: b.top + b.height / 2,
-                };
-              });
-              return {
-                left: text.left,
-                right: text.right,
-                edge: n.getBoundingClientRect().right,
-                tags,
-              };
+              const box = n.getBoundingClientRect();
+              const text = n.querySelector(".note-body") as HTMLElement;
+              const lead = n.querySelector(".tick, .mark")?.getBoundingClientRect().width ?? 0;
+              const t = text.getBoundingClientRect();
+              return { left: t.left - box.left - lead, right: box.right - t.right };
             }),
           );
-          expect(rows.map((r) => r.tags.map((t) => t.text))).toEqual([
-            ["Action"],
-            ["agent claude-code"],
-            ["Action", "agent claude-code"],
-            ["from a fix"],
-          ]);
+          expect(rows).toHaveLength(4);
+          // Only the box and its gap stand before the text, and nothing after it.
           for (const r of rows) {
-            expect(r.right - r.left).toBe((rows[0]?.right ?? 0) - (rows[0]?.left ?? 0));
-            expect(r.edge - r.right).toBeLessThanOrEqual(12);
-            expect(r.tags.every((t) => t.below)).toBe(true);
+            expect(r.left).toBeLessThanOrEqual(22);
+            expect(r.right).toBeLessThanOrEqual(12);
           }
-          // The kind and the author share one line.
-          const [kind, author] = rows[2]?.tags ?? [];
-          expect(Math.abs((kind?.mid ?? 0) - (author?.mid ?? 99))).toBeLessThanOrEqual(1);
         }
       });
     },
@@ -262,6 +245,24 @@ describe("the notes follow a new size", () => {
         });
         await page.waitForTimeout(200);
         expect(await gap()).toBeLessThanOrEqual(4);
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "[W6.26] a scroll up in the same frame as the note box growing still leaves the newest note",
+    async () => {
+      await withPane(async (page) => {
+        await page.setViewportSize({ width: 1440, height: 420 });
+        const top = () => page.$eval("#pane-notes", (p) => p.scrollTop);
+        await until(async () => (await top()) > 60, 3000, "the end");
+        await page.evaluate(() => {
+          (document.querySelector("#pane-notes") as HTMLElement).scrollTop = 20;
+          (document.querySelector("#note-input") as HTMLElement).style.height = "110px";
+        });
+        await page.waitForTimeout(200);
+        expect(await top()).toBe(20);
       });
     },
     UI_TIMEOUT,
