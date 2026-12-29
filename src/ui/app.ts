@@ -73,6 +73,7 @@ import {
 import { ReviewPane } from "./review.ts";
 import { SettingsPage } from "./settings-page.ts";
 import { SetupWizard } from "./setup-wizard.ts";
+import { SidePane } from "./side-pane.ts";
 import { fillWho, jumpText, TranscriptPane } from "./transcript.ts";
 import { WorkspacePicker } from "./workspaces.ts";
 
@@ -195,7 +196,7 @@ function dragRegions(): void {
   const regions = "#sidebar .brand, #composer, #ask-row, #pages > .pg-bar, #pages .pg-top";
   for (const el of document.querySelectorAll(regions)) el.classList.toggle(DRAG, inset);
   const controls =
-    "#controls > *, #ask-form, #pages .pg-top :is(button, input, select, a, .pg-find)";
+    "#controls > *, #ask-form, #side-edge, #pages .pg-top :is(button, input, select, a, .pg-find)";
   for (const el of document.querySelectorAll(controls)) el.classList.toggle(NO_DRAG, inset);
 }
 
@@ -296,6 +297,7 @@ class App {
         if (id) this.cite(id);
       },
     });
+    new SidePane(() => this.notepad.refit());
     const cite = (id: string) => this.cite(id);
     this.askPane = new AskPane({ t, call, view, cite });
     this.workspace = new WorkspacePicker({
