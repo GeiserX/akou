@@ -1295,6 +1295,9 @@ describe("[W6.31] the notes as one document", () => {
       { name: "claude-code", count: 1, agent: 1 },
       { name: "Fixes", count: 1, agent: null },
     ]);
+    // The list is by time, but an agent keeps its line when another writes a note timed earlier.
+    const late = [...all.slice(2), ...all.slice(0, 2)];
+    expect(noteAuthors(late)).toEqual(noteAuthors(all));
     expect(noteAuthors([])).toEqual([]);
   });
 

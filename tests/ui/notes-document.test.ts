@@ -10,7 +10,7 @@ import { tempDir } from "../helpers.ts";
 import { launch, seedCall, standardCall, T0, UI_TIMEOUT, type UiRig, uiRig, until } from "./rig.ts";
 
 const OTHER = "01J8Z6Q4M2VX0K7B3D4E5F6G7J";
-const LINK = `https://example.com/${"a-long-path-without-a-break".repeat(8)}`;
+const LINK = `https://example.com/${"onelongwordthatneverbreaks".repeat(8)}`;
 
 type Seed = [text: string, by?: string, from?: "fix"];
 
@@ -209,6 +209,8 @@ describe("[W6.31] the notes read as one document", () => {
       await withNotes(many, async (page, rig, id) => {
         expect(await gap(page)).toBeLessThanOrEqual(4);
         await page.$eval("#pane-notes", (p) => {
+          // A browser may hold the place by itself; the WebKit of an older macOS does not.
+          (p as HTMLElement).style.setProperty("overflow-anchor", "none");
           p.scrollTop = 2000;
         });
         await page.waitForTimeout(150);
