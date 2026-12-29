@@ -381,7 +381,8 @@ describe("[W6.30] the side pane's width", () => {
           [480, 256, 64],
         ] as const) {
           await page.setViewportSize({ width: window, height: 860 });
-          await until(async () => (await width(page)) === pane, 3000, `${pane} px at ${window}`);
+          // At once: the default is the stylesheet's, so no frame shows the old width.
+          expect(await width(page), `pane at ${window}`).toBe(pane);
           expect(await width(page, "#scroller"), `transcript at ${window}`).toBe(transcript);
         }
         await page.setViewportSize({ width: 1440, height: 860 });

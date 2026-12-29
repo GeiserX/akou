@@ -1335,7 +1335,10 @@ body.shell:not(.server) > #pages {
    itself needs the room. A page opened over the welcome is still a page. */
 @media (max-width: 1247px) {
   body.shell:not(.server) {
-    grid-template-columns: 10rem minmax(0, 1fr) var(--side-width, 18rem);
+    /* The pane gives way down to 16rem before the transcript has under 24rem (side-pane.ts). */
+    grid-template-columns:
+      10rem minmax(0, 1fr)
+      var(--side-width, clamp(16rem, 100vw - 34rem, 18rem));
   }
   body.shell.welcoming:not(.paged):not(.server) {
     grid-template-columns: 10rem minmax(0, 1fr);

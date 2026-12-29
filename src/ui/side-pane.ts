@@ -99,7 +99,9 @@ export class SidePane {
   private draw(): void {
     const l = this.limits();
     const root = document.documentElement.style;
-    root.setProperty("--side-width", `${this.shown()}px`);
+    // Only a width the user chose: theme.css's own default follows a resize in the same frame.
+    if (this.width === null) root.removeProperty("--side-width");
+    else root.setProperty("--side-width", `${this.shown()}px`);
     this.edge.setAttribute("aria-valuemin", String(l.min));
     this.edge.setAttribute("aria-valuemax", String(l.max));
     this.edge.setAttribute("aria-valuenow", String(this.shown()));
