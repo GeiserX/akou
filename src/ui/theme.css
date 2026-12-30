@@ -246,12 +246,12 @@ body:not(.busy) #composer .busy {
    field, the live model, two thin meters and the round red Record. While a call records, the same
    spot holds the elapsed time, Stop in the same round form, and Mute and Pause as quiet icons.
    Record is the one strong colour on the idle screen. */
+/* In a window too narrow for one line, the controls take more lines (W3.22). */
 #composer {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
-  height: 56px;
   min-height: 56px;
-  padding: 0 16px;
+  padding: 8px 16px;
 }
 #composer #state {
   font-size: 10px;
@@ -261,9 +261,9 @@ body.welcoming #composer #controls {
   display: none;
 }
 #composer #controls {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-left: 8px;
 }
@@ -475,8 +475,10 @@ body.welcoming #composer #controls {
 #live-pick,
 #call-source {
   position: relative;
-  flex: 0 1 auto;
+  /* As wide as its words where there is room; it shortens them before the row takes a new line. */
+  flex: 1 1 6.5rem;
   min-width: 6.5rem;
+  max-width: max-content;
   display: flex;
 }
 #live-pick[hidden] {
@@ -924,7 +926,18 @@ button.rec.on .disc i::after {
   border-radius: 2px;
   background: var(--stop);
 }
+/* A long shortcut shortens before the button leaves a narrow row. */
+#record {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
 button.rec kbd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font:
     12px -apple-system,
     "SF Pro Text",
@@ -1208,14 +1221,15 @@ button.icon.on {
    A side pane the user dragged has its width in --side-width (side-pane.ts, which knows both
    defaults here and holds it inside the window's limits).
    The player bar's row is min-content, not auto: WebKit kept an auto row at the bar's old height
-   when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row). */
+   when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row).
+   The composer's is too: in a low window an auto row shrinks to its min-height, one line. */
 body.shell:not(.server) {
   display: grid;
   grid-template-columns: 13.75rem minmax(0, 1fr) var(
       --side-width,
       clamp(16rem, 100vw - 37.75rem, 21.25rem)
     );
-  grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) min-content;
+  grid-template-rows: min-content auto auto auto auto auto auto minmax(0, 1fr) min-content;
 }
 body.shell:not(.server) > * {
   grid-column: 2;
@@ -1332,9 +1346,8 @@ body.inset #sidebar .brand {
   margin: 0 -8px 16px;
 }
 body.inset #composer {
-  height: calc(56px + var(--titlebar));
   min-height: calc(56px + var(--titlebar));
-  padding-top: var(--titlebar);
+  padding-top: calc(8px + var(--titlebar));
 }
 body.inset #ask-row {
   min-height: calc(56px + var(--titlebar));

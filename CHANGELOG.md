@@ -15,6 +15,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **`c?` can no longer look like one person to name.** It holds the lines akou could not give to any voice, maybe from several people, and its menu now says so.
 
 ### Fixes
+- **The recording controls no longer cover each other in a small window.** They take more lines when one is too short, and a long shortcut on the Record button shortens.
 - **Splitting off a speaker works after a chain of merges.** With c3 merged into c2 and c2 into c1, splitting off c3 did nothing.
 - **A call that "ended unexpectedly" says why it ended and what is safe.** akou stopped during the call, and it kept the audio it had saved. `app.log` has a line about it, and [troubleshooting](docs/troubleshooting.md) says what to do.
 - **After Restart, the window shows the recording and Stop at once,** also when the call's events arrive late.
