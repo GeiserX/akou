@@ -613,7 +613,7 @@ class App {
     const empty = byId("empty");
     const shown = this.transcript.count > 0 || !byId("partial").hidden;
     empty.hidden = shown;
-    empty.textContent = v?.live
+    empty.textContent = this.doing().mine
       ? "Listening. A line appears each time someone pauses."
       : v?.call
         ? "No transcript lines in this call."
@@ -643,7 +643,7 @@ class App {
     // The player exists only when the open call has a recording to play (WINDOW section 5). A bar
     // that goes away takes its audio with it: Restart on a saved call must not leave it playing.
     const bar = byId("player-bar");
-    const noBar = on || !hasRecording(this.view());
+    const noBar = on || this.doing().mine || !hasRecording(this.view());
     if (noBar && !bar.hidden) this.player.stop();
     bar.hidden = noBar;
     document.body.classList.toggle("welcoming", on);
@@ -679,7 +679,7 @@ class App {
       meta.title = "";
       return;
     }
-    const seconds = v.live
+    const seconds = this.doing().mine
       ? null
       : v.parts().reduce((sum, p) => sum + (p.ended?.fileSeconds ?? 0), 0);
     meta.textContent = callHeadMeta({
@@ -968,6 +968,7 @@ class App {
       ? { kind: "lag", text: "akou is not running. Open it with `akou open`." }
       : banner({
           view: v,
+          resumed: this.resumed() !== null,
           now,
           lastLineAt: this.lastLineAt,
           callHeardAt: this.callHeardAt,
@@ -1004,7 +1005,7 @@ class App {
     if (n?.progress !== undefined) bar.value = n.progress;
     // A failed pass is said aloud and offers Retry (WINDOW 17); never while the call records or a
     // pass runs, which the app refuses (409).
-    const failed = n?.state === "failed" && !v?.live && !run;
+    const failed = n?.state === "failed" && !this.doing().mine && !run;
     if (failed) el.setAttribute("role", "alert");
     else el.removeAttribute("role");
     byId("final-retry").hidden = !failed;
@@ -1050,7 +1051,8 @@ class App {
    */
   private drawHealth(v: CallView | null): void {
     for (const ch of ["mic", "call"] as const) {
-      const hState = healthDot(v, ch, this.levelAt !== null);
+      // While the events lag behind a restart, the health they tell is the stopped helper's.
+      const hState = healthDot(this.resumed() ? null : v, ch, this.levelAt !== null);
       const dot = byId(`health-${ch}`);
       dot.dataset.state = hState;
       dot.title = `${ch}: ${hState}`;
@@ -1640,7 +1642,7 @@ class App {
   }
 
   private mayPlay(): boolean {
-    if (this.view()?.live) {
+    if (this.doing().mine) {
       // A recording call has no player (WINDOW section 5), so nothing may start audio it could not
       // pause. On Linux there is a second reason: PipeWire cannot keep the window's audio out of
       // the recording (DESIGN 2.3).

@@ -258,6 +258,8 @@ export interface Banner {
 
 export interface BannerInput {
   view: CallView | null;
+  /** The call records again and its events have not said so yet (`resumedCall`). */
+  resumed?: boolean;
   now: number;
   lastLineAt: number | null;
   /** When the call channel's level last rose above -60 dBFS (null: never while shown). */
@@ -319,7 +321,7 @@ export function lostChannels(v: CallView): ("mic" | "call")[] {
 
 export function banner(i: BannerInput): Banner | null {
   const v = i.view;
-  if (!v?.call) return null;
+  if (!v?.call || i.resumed) return null;
   if (v.state === "interrupted") {
     return {
       kind: "dead",
