@@ -33,7 +33,7 @@ const ROOT = join(import.meta.dir, "..");
 describe("the check in a container", () => {
   // Bash and the tools a Linux container has; the desktop's programs are stand-ins.
   test.skipIf(process.platform === "win32")(
-    "each Wayland session reads its own Weston's display, once the one before it is gone",
+    "each Wayland session reads its own Weston's display, once the one before it is gone (not on Windows: it runs a Bash script)",
     () => {
       const t = tempDir();
       try {

@@ -13,7 +13,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **Sharp text on Hyprland, sway and similar desktops at 125% or 150%.** There akou's windows now open on Wayland itself, not through XWayland. On GNOME and KDE they stay on XWayland, where the text was sharp already. If you set `GDK_BACKEND`, akou follows your list in its order.
 - **The recording bar floats on Hyprland and sway.** It took half the screen as a window of its own and moved the meeting aside. This also holds with `GDK_BACKEND=x11`.
 - **akou opens in a Wayland session that does not set `WAYLAND_DISPLAY`,** when the desktop listens on the default `wayland-0`.
-- **Links open with `gio` where `xdg-open` is missing.** With neither installed, akou says that it found nothing to open the link with.
+- **Links open with `gio` where `xdg-open` is missing.** When neither opens it, akou says so and shows the address.
 
 ### Speakers
 - **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.

@@ -21,7 +21,7 @@ import type { AkouRpc } from "../../ui/protocol.ts";
 import type { ThemeId } from "../../ui/themes.ts";
 import { dressedAtOpen, dressWindow, whenPainted } from "./chrome.ts";
 import { askBarWidth } from "./linux-display.ts";
-import { openLink } from "./open-link.ts";
+import { openLink, startOpener } from "./open-link.ts";
 import {
   FLOATING_MASK,
   type NativeTray,
@@ -388,13 +388,7 @@ export function electrobunUi(): NativeUi {
     openExternal: (url) =>
       openLink(url, {
         platform: process.platform,
-        start: (cmd) =>
-          Bun.spawn(cmd, {
-            env: process.env,
-            stdin: "ignore",
-            stdout: "ignore",
-            stderr: "ignore",
-          }).unref(),
+        start: (cmd) => startOpener(cmd),
         native: (u) => Utils.openExternal(u),
       }),
 

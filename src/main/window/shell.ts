@@ -301,7 +301,7 @@ export interface NativeUi {
   onBeforeQuit(fn: (e: { cancel(): void }) => void): void;
   /** Asks the process to exit (runs `before-quit` again). */
   quit(): void;
-  openExternal(url: string): boolean;
+  openExternal(url: string): boolean | Promise<boolean>;
   /** The Dock icon was clicked (macOS `reopen`). */
   onReopen(fn: () => void): void;
   /** Every display's work area (the screen less the menu bar and Dock), the primary first. */

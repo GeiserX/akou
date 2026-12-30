@@ -9,7 +9,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { addPrelude, PRELUDE } from "../scripts/package-linux.ts";
 import { BAR, barLimits, gtkBackends, startDisplay } from "../src/main/window/linux-display.ts";
-import { openLink } from "../src/main/window/open-link.ts";
+import { openLink, startOpener } from "../src/main/window/open-link.ts";
 import {
   INDICATOR_MAX_WIDTH,
   INDICATOR_MIN_WIDTH,
@@ -81,24 +81,27 @@ describe("[DK-W1] a Wayland display that WAYLAND_DISPLAY does not name", () => {
     expect(gtkBackends({ WAYLAND_SOCKET: "" }, there(0))).toBeNull();
   });
 
-  test.skipIf(process.platform === "win32")("the socket is looked for on the disk", async () => {
-    // Short: a socket's path has a limit of about 100 characters.
-    const dir = mkdtempSync("/tmp/akou-wl-");
-    const env = { XDG_SESSION_TYPE: "wayland", XDG_RUNTIME_DIR: dir };
-    const at = join(dir, "wayland-0");
-    try {
-      expect(gtkBackends(env)).toBeNull();
-      writeFileSync(at, "");
-      expect(gtkBackends(env)).toBeNull();
-      rmSync(at);
-      const server = createServer();
-      await new Promise<void>((r) => server.listen(at, r));
-      expect(gtkBackends(env)).toBe("wayland");
-      await new Promise((r) => server.close(r));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  test.skipIf(process.platform === "win32")(
+    "the socket is looked for on the disk (not on Windows: Wayland is Linux's)",
+    async () => {
+      // Short: a socket's path has a limit of about 100 characters.
+      const dir = mkdtempSync("/tmp/akou-wl-");
+      const env = { XDG_SESSION_TYPE: "wayland", XDG_RUNTIME_DIR: dir };
+      const at = join(dir, "wayland-0");
+      try {
+        expect(gtkBackends(env)).toBeNull();
+        writeFileSync(at, "");
+        expect(gtkBackends(env)).toBeNull();
+        rmSync(at);
+        const server = createServer();
+        await new Promise<void>((r) => server.listen(at, r));
+        expect(gtkBackends(env)).toBe("wayland");
+        await new Promise((r) => server.close(r));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("the package runs the choice before ElectroBun starts GTK", () => {
@@ -254,19 +257,22 @@ describe("[DK-W1] what akou starts gets the user's GDK_BACKEND, not the window's
       expect([call, bare(call)]).toEqual([call, []]);
   });
 
-  test("a link on Linux is opened by a program akou starts, not from inside ElectroBun", () => {
+  test("a link on Linux is opened by a program akou starts, not from inside ElectroBun", async () => {
     const started: string[][] = [];
     const native: string[] = [];
-    const open = (platform: string, start: (cmd: string[]) => void) =>
+    const open = (platform: string, start: (cmd: string[]) => void, exits = 0) =>
       openLink("https://example.com/a?b=1&c=2", {
         platform,
-        start,
+        start: async (cmd) => {
+          start(cmd);
+          return exits;
+        },
         native: (url) => {
           native.push(url);
           return true;
         },
       });
-    expect(open("linux", (cmd) => void started.push(cmd))).toBe(true);
+    expect(await open("linux", (cmd) => void started.push(cmd))).toBe(true);
     expect(started).toEqual([["xdg-open", "https://example.com/a?b=1&c=2"]]);
     expect(native).toEqual([]);
     // Without xdg-open, GLib's own opener, started the same way.
@@ -274,14 +280,51 @@ describe("[DK-W1] what akou starts gets the user's GDK_BACKEND, not the window's
       if (cmd[0] !== program) throw new Error("ENOENT");
       started.push(cmd);
     };
-    expect(open("linux", only("gio"))).toBe(true);
+    expect(await open("linux", only("gio"))).toBe(true);
     expect(started.slice(1)).toEqual([["gio", "open", "https://example.com/a?b=1&c=2"]]);
     // With neither, nothing opened, and akou says so.
-    expect(open("linux", only("nothing"))).toBe(false);
+    expect(await open("linux", only("nothing"))).toBe(false);
     expect(native).toEqual([]);
     // On macOS and Windows, ElectroBun opens it as before.
     expect(open("darwin", only("nothing"))).toBe(true);
     expect(native.length).toBe(1);
+  });
+
+  test("a program that starts and fails opened nothing: the next is tried, then the answer is false", async () => {
+    const codes: Record<string, number | Promise<number>> = {};
+    const started: (string | undefined)[] = [];
+    const open = () => {
+      started.length = 0;
+      return openLink("https://example.com", {
+        platform: "linux",
+        start: async (cmd) => {
+          started.push(cmd[0]);
+          return codes[cmd[0] as string] as number;
+        },
+        native: () => true,
+        waitMs: 50,
+      });
+    };
+    Object.assign(codes, { "xdg-open": 3, gio: 0 });
+    expect([await open(), started]).toEqual([true, ["xdg-open", "gio"]]);
+    codes.gio = 2;
+    expect([await open(), started]).toEqual([false, ["xdg-open", "gio"]]);
+    // One that lives as long as the browser it opened has opened it, and is not waited for.
+    codes["xdg-open"] = new Promise<number>(() => {});
+    expect([await open(), started]).toEqual([true, ["xdg-open"]]);
+  });
+
+  test("a program that opens a link gets no WAYLAND_SOCKET, which GTK has used, and its exit code comes back", async () => {
+    const t = tempDir();
+    try {
+      const out = join(t.dir, "env.json");
+      const code = `require("fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify([process.env.WAYLAND_SOCKET ?? null, process.env.WAYLAND_DISPLAY])); process.exit(3)`;
+      const env = { ...process.env, WAYLAND_SOCKET: "7", WAYLAND_DISPLAY: "wayland-1" };
+      expect(await startOpener([process.execPath, "-e", code], env)).toBe(3);
+      expect(JSON.parse(readFileSync(out, "utf8"))).toEqual([null, "wayland-1"]);
+    } finally {
+      t.cleanup();
+    }
   });
 });
 
@@ -307,16 +350,24 @@ describe("[DK-W2] A recording bar tiled as a window", () => {
   });
 
   test("once GTK started on the user's display, the prelude keeps the bar out of the tiles", () => {
-    const run = (env: Record<string, string>, starts: boolean) => {
+    const run = (
+      env: Record<string, string>,
+      starts: boolean,
+      sockets: (string | number)[] = [],
+    ) => {
       const did: string[] = [];
-      startDisplay(env, {
-        startGtk: (b) => {
-          did.push(`gtk ${b}`);
-          return starts;
+      startDisplay(
+        env,
+        {
+          startGtk: (b) => {
+            did.push(`gtk ${b}`);
+            return starts;
+          },
+          floatTheBar: () => void did.push("float"),
+          say: () => void did.push("say"),
         },
-        floatTheBar: () => void did.push("float"),
-        say: () => void did.push("say"),
-      });
+        (at) => sockets.includes(at),
+      );
       return did;
     };
     expect(run(session("Hyprland"), true)).toEqual(["gtk wayland", "float"]);
@@ -334,5 +385,25 @@ describe("[DK-W2] A recording bar tiled as a window", () => {
       { WAYLAND_DISPLAY: "wayland-1", ...x11 },
     ])
       expect(run(env, true)).toEqual([]);
+    // The same where the session does not name its display, with XWayland's DISPLAY beside it.
+    const unnamed = {
+      XDG_SESSION_TYPE: "wayland",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      DISPLAY: ":0",
+      XDG_CURRENT_DESKTOP: "sway",
+      ...x11,
+    };
+    const listening = ["/run/user/1000/wayland-0"];
+    expect(run(unnamed, true, listening)).toEqual(["gtk x11", "float"]);
+    expect(
+      run({ ...session("sway", x11), WAYLAND_DISPLAY: "", WAYLAND_SOCKET: "7" }, true, [7]),
+    ).toEqual(["gtk x11", "float"]);
+    for (const [env, sockets] of [
+      [unnamed, []],
+      [{ ...unnamed, XDG_CURRENT_DESKTOP: "GNOME" }, listening],
+      [{ ...unnamed, XDG_SESSION_TYPE: "x11" }, listening],
+      [{ ...unnamed, DISPLAY: "" }, listening],
+    ] as const)
+      expect(run(env, true, [...sockets])).toEqual([]);
   });
 });

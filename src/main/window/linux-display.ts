@@ -43,8 +43,14 @@ const sharpX11 = (env: Env) =>
  * Whether the user asked for X11 where the compositor may tile it (sway, Hyprland). The bar needs
  * its limits there too (`floatTheBar`), so the prelude starts GTK, on the X11 they asked for.
  */
-const x11OnTiles = (env: Env) =>
-  env.GDK_BACKEND === "x11" && !!env.DISPLAY && !!env.WAYLAND_DISPLAY && !sharpX11(env);
+const x11OnTiles = (env: Env, socket?: (at: string | number) => boolean) =>
+  env.GDK_BACKEND === "x11" && !!env.DISPLAY && onWayland(env, socket) && !sharpX11(env);
+
+/** `DISPLAY` is XWayland's here, so it does not say that the session has no Wayland. */
+const onWayland = (env: Env, socket?: (at: string | number) => boolean) =>
+  !!env.WAYLAND_DISPLAY ||
+  waylandHandedOver(env, socket) ||
+  defaultWayland({ ...env, DISPLAY: undefined }, socket);
 
 /**
  * Starts GTK on the first of `backends` that opens, under the name the desktop entry has (its icon).
@@ -73,8 +79,12 @@ export function startGtk(backends: string): boolean {
  * What the prelude runs: GTK on the user's display, and the recording bar kept out of the tiles
  * there, also on XWayland where `GDK_BACKEND` asks for it. Any failure leaves the window to ElectroBun's own start, on X11.
  */
-export function startDisplay(env: Env, o = { startGtk, floatTheBar, say: console.error }): void {
-  const backends = gtkBackends(env) ?? (x11OnTiles(env) ? "x11" : null);
+export function startDisplay(
+  env: Env,
+  o = { startGtk, floatTheBar, say: console.error },
+  socket?: (at: string | number) => boolean,
+): void {
+  const backends = gtkBackends(env, socket) ?? (x11OnTiles(env, socket) ? "x11" : null);
   if (!backends) return;
   try {
     if (o.startGtk(backends)) o.floatTheBar();
