@@ -20,7 +20,8 @@
  * Where the system zooms the page inside its window, it says by how much (`page-scale.ts`).
  *
  * A window that stays narrower than the pill cuts nothing but the state word: Open transcript
- * becomes its icon, then the word, the level bars and Open transcript go, in that order.
+ * becomes its icon, then the word, the level bars and Open transcript go, in that order. Then the
+ * space between the parts gets smaller, and last the time goes: the grip, Mute and Stop stay.
  */
 
 import { elapsedText, recordedMs } from "./indicator-clock.ts";
@@ -52,7 +53,7 @@ export interface IndicatorHost {
 type Health = Record<"mic" | "call", string>;
 
 /** What a pill with too little room does without, first to last; indicator.css has each one. */
-const SHORTER = ["icon", "word", "levels", "show"] as const;
+const SHORTER = ["icon", "word", "levels", "show", "space", "time"] as const;
 
 const WARN_WORD: Record<"mic" | "call", string> = { call: "call side silent", mic: "mic silent" };
 
@@ -83,15 +84,20 @@ export function mountIndicator(
   let asking = "";
   let asks = 0;
   /**
-   * Whether the pill fits its window: what does not goes past its left edge. A state word cut to a
+   * Whether the pill fits its window: what does not goes into its left padding, then past its edge. A state word cut to a
    * letter or two does not count as one that fits.
    */
   const fits = () => {
     const word = el("state");
     const letters = 3 * Number.parseFloat(getComputedStyle(word).fontSize);
     const known = Math.min(letters, word.scrollWidth) <= word.clientWidth;
+    // Half the padding, or a rounded pixel would count as one too few.
+    const padding = Number.parseFloat(getComputedStyle(bar).paddingLeft) / 2;
     const { left } = el("grip").getBoundingClientRect();
-    return left >= bar.getBoundingClientRect().left && (known || bar.matches("[data-short~=word]"));
+    return (
+      left >= bar.getBoundingClientRect().left + padding &&
+      (known || bar.matches("[data-short~=word]"))
+    );
   };
   /** The pill as whole as its window allows. */
   const shorten = () => {
