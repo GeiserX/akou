@@ -459,6 +459,8 @@ export class NotepadPane {
     if (e.defaultPrevented || !v || !sel || sel.isCollapsed || !e.clipboardData) return;
     if ((e.target as Element | null)?.closest?.("input, textarea")) return;
     const range = sel.getRangeAt(0);
+    // One that reaches outside the notes, an answer above them, is the browser's to copy whole.
+    if (!this.list.contains(range.commonAncestorContainer)) return;
     const rows = [...this.list.querySelectorAll<HTMLElement>("li.note")].filter((li) => {
       const text = li.querySelector(".note-text");
       return text !== null && holdsText(range, text);

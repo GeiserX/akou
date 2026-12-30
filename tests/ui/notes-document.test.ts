@@ -361,6 +361,20 @@ describe("[W6.31] the notes read as one document", () => {
         expect(await copy(8, 9)).toBe(lines.slice(7, 9).join("\n"));
         // Left to the browser, which copies the words selected.
         expect(await copy(4, 4)).toBeNull();
+        // One that began above the notes is the browser's too: akou would leave out that part.
+        const across = await page.evaluate((to) => {
+          const from = document.querySelector("#note-authors") as HTMLElement;
+          const end = document.querySelector(`${to} .note-text`)?.firstChild as Text;
+          getSelection()?.setBaseAndExtent(from, 0, end, 3);
+          const e = new ClipboardEvent("copy", {
+            clipboardData: new DataTransfer(),
+            bubbles: true,
+            cancelable: true,
+          });
+          from.dispatchEvent(e);
+          return [String(getSelection()).length > 3, e.defaultPrevented];
+        }, row(2));
+        expect(across).toEqual([true, false]);
       });
     },
     UI_TIMEOUT,
