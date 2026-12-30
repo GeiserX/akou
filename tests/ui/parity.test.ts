@@ -376,7 +376,10 @@ describe("DESIGN 7 parity with hark-viewer", () => {
         // Shown whole where there is room.
         await page.setViewportSize({ width: 1280, height: 480 });
         expect(
-          await page.$eval("#record-key", (e) => e.scrollWidth <= e.clientWidth && e.clientWidth > 0),
+          await page.$eval(
+            "#record-key",
+            (e) => e.scrollWidth <= e.clientWidth && e.clientWidth > 0,
+          ),
         ).toBe(true);
         await page.click("#record");
         await until(async () => (await text(page, "#state")) === "rec", 8000, "recording");
