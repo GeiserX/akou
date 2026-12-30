@@ -121,6 +121,8 @@ describe("[W15.7] the gallery of themes", () => {
             await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),
           ).toBe(THEMES[id].scheme);
           expect(loadConfig(rig.env).settings["app.theme"]).toBe(id);
+          // It is on every window already, so nothing says that it waits for a restart.
+          expect(await page.textContent("#toast")).toBe("Saved.");
         };
         await pick("nord");
         await pick("solarized-light");
