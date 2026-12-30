@@ -10,6 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import config, {
+  BUILT,
   MAIN_OUT,
   SHERPA_LIBS,
   sherpaCopies,
@@ -955,7 +956,9 @@ describe("the ElectroBun build", () => {
       expect(existsSync(join(ROOT, p as string))).toBe(true);
     }
     for (const src of Object.keys(config.build?.copy ?? {})) {
-      if (!src.startsWith("node_modules/")) expect(existsSync(join(ROOT, src))).toBe(true);
+      // The stylesheets are copied as the build writes them, each from its own file in src/ui.
+      const from = src.replace(`${BUILT.css}/`, "src/ui/");
+      if (!src.startsWith("node_modules/")) expect(existsSync(join(ROOT, from))).toBe(true);
     }
     expect(config.build?.mac?.bundleCEF).toBe(false);
     expect(config.build?.mac?.entitlements?.["com.apple.security.device.audio-input"]).toBe(true);

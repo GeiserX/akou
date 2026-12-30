@@ -1086,6 +1086,52 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: t
 
 </details>
 
+## akou_note_done
+
+**Tick an action**
+
+Tick an action in the notepad, or untick it with `done: false`, by its id from akou_get_notes. Only actions have `done` there.
+
+Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | The action's id from akou_get_notes, such as "n0003". |
+| `done` | `boolean` | no | False unticks it. |
+| `call` | `string` | no | Which call: "live" (the one recording now), "last", or a call id. Use the live call unless the user names another one. |
+
+<details markdown>
+<summary>Input schema</summary>
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The action's id from akou_get_notes, such as \"n0003\"."
+    },
+    "done": {
+      "default": true,
+      "description": "False unticks it.",
+      "type": "boolean"
+    },
+    "call": {
+      "default": "live",
+      "description": "Which call: \"live\" (the one recording now), \"last\", or a call id. Use the live call unless the user names another one.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+</details>
+
 ## akou_open_window
 
 **Show the window**

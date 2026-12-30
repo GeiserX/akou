@@ -22,11 +22,12 @@
 import { formatWall } from "../core/log/clock.ts";
 import { type CallView, type Line, PROVISIONAL_TTL_MS } from "../core/log/fold.ts";
 import type { ShownVoice } from "../main/query/render.ts";
-import { byId, h, replace } from "./dom.ts";
+import { byId, h, holdsText, replace } from "./dom.ts";
 import {
   callVoices,
   formatDuration,
   speakerChip,
+  speakerColour,
   speakerText,
   UNKNOWN_SPEAKER,
   voiceWords,
@@ -128,7 +129,7 @@ export function fillRow(
   row.dataset.id = l.id;
   row.dataset.spk = l.spk;
   row.dataset.h = String(hue);
-  row.style.setProperty("--h", String(hue));
+  row.style.setProperty("--spk", speakerColour(hue));
   row.classList.toggle("mine", l.ch === "mic");
   const [time, body] = row.children as unknown as [HTMLElement, HTMLElement];
   time.textContent = l.time;
@@ -461,18 +462,9 @@ export class TranscriptPane {
     const sel = document.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !e.clipboardData) return;
     const range = sel.getRangeAt(0);
-    // A row counts when the selection holds some of its text: Chromium also reports a row whose
-    // edge the selection only touches.
-    const rows = [...this.list.querySelectorAll<HTMLElement>(".row")].filter((r) => {
-      if (!range.intersectsNode(r)) return false;
-      const part = document.createRange();
-      part.selectNodeContents(r);
-      if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
-        part.setStart(range.startContainer, range.startOffset);
-      if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0)
-        part.setEnd(range.endContainer, range.endOffset);
-      return part.toString().trim() !== "";
-    });
+    const rows = [...this.list.querySelectorAll<HTMLElement>(".row")].filter((r) =>
+      holdsText(range, r),
+    );
     if (rows.length === 0) return;
     const only = rows.length === 1 ? rows[0]?.querySelector(".text") : null;
     if (only?.contains(range.startContainer) && only.contains(range.endContainer)) return;

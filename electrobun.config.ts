@@ -63,6 +63,8 @@ export const SHERPA_LIBS: Readonly<Record<string, readonly string[]>> = {
 /** Where the build steps before Hutch leave their output (`scripts/build-app.ts`). */
 export const BUILT = {
   ui: "dist/ui",
+  /** The windows' stylesheets, with the themes' colours put before each. */
+  css: "dist/css",
   workers: ["dist/workers/live-worker.js", "dist/workers/finalize-worker.js"],
   /** The `akou` command the app carries, for "Install Command-Line Tool…" (DK-M6). */
   cli: "dist/app-cli/akou",
@@ -206,13 +208,13 @@ export default {
     },
     copy: {
       "src/ui/index.html": "views/main/index.html",
-      "src/ui/theme.css": "views/main/theme.css",
+      [`${BUILT.css}/theme.css`]: "views/main/theme.css",
       "src/ui/indicator.html": "views/indicator/index.html",
-      "src/ui/indicator.css": "views/indicator/indicator.css",
+      [`${BUILT.css}/indicator.css`]: "views/indicator/indicator.css",
       "src/ui/pill.html": "views/pill/index.html",
-      "src/ui/pill.css": "views/pill/pill.css",
+      [`${BUILT.css}/pill.css`]: "views/pill/pill.css",
       "src/ui/draft.html": "views/draft/index.html",
-      "src/ui/draft.css": "views/draft/draft.css",
+      [`${BUILT.css}/draft.css`]: "views/draft/draft.css",
       "src/main/notes/templates": `${MAIN_OUT}/templates`,
       "src/main/notes/presets": `${MAIN_OUT}/presets`,
       "src/main/vocab/dictionaries": `${MAIN_OUT}/dictionaries`,

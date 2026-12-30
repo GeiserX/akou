@@ -58,7 +58,17 @@ export interface HandoffPayload {
     text: string;
     heard?: string;
   }[];
-  notes: { id: string; text: string; w: number; clock: string; by: string }[];
+  notes: {
+    id: string;
+    text: string;
+    w: number;
+    clock: string;
+    by: string;
+    /** `fix`: akou wrote it from a fix of a transcript line. */
+    from?: "fix";
+    /** Actions only: whether it is ticked. */
+    done?: boolean;
+  }[];
   remember: { id: string; text: string; by: string }[];
   enhancedMd: string | null;
 }
@@ -115,6 +125,7 @@ export function buildPayload(o: {
       clock: formatWall(n.w, tz),
       by: n.by,
       ...(n.from ? { from: n.from } : {}),
+      ...(n.done !== undefined ? { done: n.done } : {}),
     })),
     remember: v.remembered().map((r) => ({ id: r.id, text: r.text, by: r.by })),
     enhancedMd,

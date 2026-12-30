@@ -1,46 +1,13 @@
-/* akou's window and share viewer. Dark and light follow the system (prefers-color-scheme), with a
-   22 px base that + and - move between 14 and 44 px. Speaker hues come from --h on each row. */
+/* akou's window and share viewer. Every colour is a token of the theme (src/ui/themes.ts), which the
+   build puts before this file: no colour is written here, and no rule is for one theme alone.
+   A 22 px base that + and - move between 14 and 44 px. Each row carries its speaker's colour. */
 
 :root {
-  color-scheme: dark light;
-  --bg: #0d0e10;
-  --panel: #15171a;
-  --fg: #f2f3f5;
-  --dim: #8b9099;
-  --faint: #565b64;
-  --line: #1f2226;
-  --rec: #ff453a;
-  --ok: #32d74b;
-  --warn: #ffb340;
-  --accent: #6aa8ff;
-  /* Text on the accent fill: dark on the light dark-theme blue, white on the deep light-theme one
-     (both at least 4.5:1). */
-  --on-accent: #06101f;
-  --agent: #c792ea;
-  /* Information, never the accent: the glyph before a dim sentence. */
-  --info: #5ad1c8;
-  /* You, in the transcript and the speaker chips: a neutral grey, never a hue near the accent. */
-  --you: #b7bdc6;
-  --raised: #1b1e22;
-  --line2: #2a2e34;
+  --offer: var(--dim);
+  --card: 6%;
+  --card-line: 20%;
+  --hover: color-mix(in srgb, var(--fg) 3%, transparent);
   --size: 22px;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #fbfbfa;
-    --panel: #f1f1ef;
-    --fg: #15171a;
-    --dim: #6b7079;
-    --faint: #a3a7ae;
-    --line: #e4e4e1;
-    --accent: #1f5fd6;
-    --on-accent: #fff;
-    --agent: #7b3fb0;
-    --info: #0f8a82;
-    --you: #4f555d;
-    --raised: #ffffff;
-    --line2: #d6d6d2;
-  }
 }
 
 * {
@@ -164,17 +131,17 @@ button.pill {
   color: var(--dim);
 }
 .pill.shared {
-  background: var(--rec);
-  border-color: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  border-color: var(--rec-fill);
+  color: var(--on-rec);
   font-weight: 700;
 }
 .pill.shared button {
   padding: 2px 8px;
   font-size: 11px;
-  color: #fff;
+  color: var(--on-rec);
   background: transparent;
-  border-color: #fff;
+  border-color: var(--on-rec);
 }
 #controls {
   margin-left: auto;
@@ -203,6 +170,10 @@ input,
 textarea {
   font-weight: 400;
 }
+:where(input, textarea)::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
 button {
   cursor: pointer;
   white-space: nowrap;
@@ -215,14 +186,14 @@ button:disabled {
   cursor: default;
 }
 button.on {
-  background: var(--warn);
-  border-color: var(--warn);
-  color: #1a1300;
+  background: var(--warn-fill);
+  border-color: var(--warn-fill);
+  color: var(--on-warn);
 }
 button.stop {
-  background: var(--rec);
-  border-color: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  border-color: var(--rec-fill);
+  color: var(--on-rec);
 }
 /* One accent per screen (the design's rules): a primary action is a neutral fill in the text colour,
    and the accent fill is the welcome's alone: its Download, or the setup's Continue. */
@@ -275,12 +246,12 @@ body:not(.busy) #composer .busy {
    field, the live model, two thin meters and the round red Record. While a call records, the same
    spot holds the elapsed time, Stop in the same round form, and Mute and Pause as quiet icons.
    Record is the one strong colour on the idle screen. */
+/* In a window too narrow for one line, the controls take more lines (W3.22). */
 #composer {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
-  height: 56px;
   min-height: 56px;
-  padding: 0 16px;
+  padding: 8px 16px;
 }
 #composer #state {
   font-size: 10px;
@@ -290,9 +261,9 @@ body.welcoming #composer #controls {
   display: none;
 }
 #composer #controls {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-left: 8px;
 }
@@ -375,7 +346,7 @@ body.welcoming #composer #controls {
   border: 1px solid var(--line2);
   border-radius: 8px;
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 #workspace-menu[hidden] {
   display: none;
@@ -504,8 +475,10 @@ body.welcoming #composer #controls {
 #live-pick,
 #call-source {
   position: relative;
-  flex: 0 1 auto;
+  /* As wide as its words where there is room; it shortens them before the row takes a new line. */
+  flex: 1 1 6.5rem;
   min-width: 6.5rem;
+  max-width: max-content;
   display: flex;
 }
 #live-pick[hidden] {
@@ -612,7 +585,7 @@ body.welcoming #composer #controls {
   border: 1px solid var(--line2);
   border-radius: 10px;
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 #live-menu[hidden],
 #call-menu[hidden] {
@@ -933,7 +906,7 @@ button.rec .disc {
   display: flex;
   padding: 2px;
   border-radius: 50%;
-  border: 2px solid #6b1d19;
+  border: 2px solid var(--disc);
 }
 button.rec .disc i {
   flex: 1;
@@ -951,9 +924,20 @@ button.rec.on .disc i::after {
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: #fff;
+  background: var(--stop);
+}
+/* A long shortcut shortens before the button leaves a narrow row. */
+#record {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 button.rec kbd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font:
     12px -apple-system,
     "SF Pro Text",
@@ -1110,19 +1094,11 @@ button.icon.on {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: hsl(var(--h) 85% 70%);
+  background: var(--spk);
 }
 #people .len {
   color: var(--faint);
   font-size: 11px;
-}
-@media (prefers-color-scheme: light) {
-  button.rec .disc {
-    border-color: #f3b4ae;
-  }
-  #people i {
-    background: hsl(var(--h) 70% 36%);
-  }
 }
 #people li[data-spk="you"] i {
   background: var(--you);
@@ -1186,13 +1162,13 @@ button.icon.on {
 #banner.guess,
 #banner.lag,
 #banner.permission {
-  background: var(--warn);
-  color: #1a1300;
+  background: var(--warn-fill);
+  color: var(--on-warn);
   font-weight: 600;
 }
 #banner.dead {
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-weight: 700;
   font-size: 16px;
   padding: 14px 24px;
@@ -1223,17 +1199,17 @@ button.icon.on {
   flex-direction: column;
 }
 #final.failed {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #final.done {
   color: var(--ok);
 }
 #login-error {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #fatal {
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-weight: 700;
 }
 
@@ -1245,14 +1221,15 @@ button.icon.on {
    A side pane the user dragged has its width in --side-width (side-pane.ts, which knows both
    defaults here and holds it inside the window's limits).
    The player bar's row is min-content, not auto: WebKit kept an auto row at the bar's old height
-   when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row). */
+   when a resize changed how many rows the bar wraps to (a blank strip, or a clipped second row).
+   The composer's is too: in a low window an auto row shrinks to its min-height, one line. */
 body.shell:not(.server) {
   display: grid;
   grid-template-columns: 13.75rem minmax(0, 1fr) var(
       --side-width,
       clamp(16rem, 100vw - 37.75rem, 21.25rem)
     );
-  grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) min-content;
+  grid-template-rows: min-content auto auto auto auto auto auto minmax(0, 1fr) min-content;
 }
 body.shell:not(.server) > * {
   grid-column: 2;
@@ -1369,9 +1346,8 @@ body.inset #sidebar .brand {
   margin: 0 -8px 16px;
 }
 body.inset #composer {
-  height: calc(56px + var(--titlebar));
   min-height: calc(56px + var(--titlebar));
-  padding-top: var(--titlebar);
+  padding-top: calc(8px + var(--titlebar));
 }
 body.inset #ask-row {
   min-height: calc(56px + var(--titlebar));
@@ -1546,7 +1522,7 @@ body.inset #ask-row {
   font-variant-numeric: tabular-nums;
 }
 #welcome .actions .step-note.failed {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #models-progress {
   appearance: none;
@@ -1603,7 +1579,7 @@ body.inset #ask-row {
 
 #welcome .setup-issue {
   margin: 12px 0 0;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 #welcome .setup-bar {
@@ -1896,7 +1872,7 @@ body.inset #ask-row {
   vertical-align: 1px;
 }
 #calls li.failed .when {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #calls .none {
   margin: 4px 8px 0;
@@ -1930,11 +1906,11 @@ body.inset #ask-row {
 }
 #readiness[data-state="ready"] .dot {
   background: var(--ok);
-  box-shadow: 0 0 0 3px rgba(50, 215, 75, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
 }
 #readiness[data-state="missing"] .dot {
   background: var(--warn);
-  box-shadow: 0 0 0 3px rgba(255, 179, 64, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent);
 }
 #readiness-text {
   font-weight: 500;
@@ -2002,12 +1978,7 @@ main {
   --c: var(--faint);
 }
 .row[data-h] {
-  --c: hsl(var(--h) 85% 70%);
-}
-@media (prefers-color-scheme: light) {
-  .row[data-h] {
-    --c: hsl(var(--h) 70% 36%);
-  }
+  --c: var(--spk);
 }
 /* You are a neutral grey in both appearances (--you): the accent's blue is for the primary action. */
 .row[data-h][data-spk="you"] {
@@ -2255,7 +2226,7 @@ main {
   border: 1px solid var(--line2);
   border-radius: 8px;
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 8px 24px var(--menu-shadow);
 }
 #ask-presets .preset {
   text-align: left;
@@ -2279,18 +2250,46 @@ main {
   padding: 16px;
   border-bottom: 1px solid var(--line);
 }
-.qa .question {
-  margin: 0;
+/* The question folds its answer; folded, a long one stays on one line. */
+.qa .fold {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
   font-size: 1em;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+.qa .question {
+  flex: 1;
+  min-width: 0;
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.qa .fold[aria-expanded="false"] .question {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.qa .fold-word {
+  color: var(--dim);
+  font-size: 0.87em;
+  font-weight: 400;
+}
+.qa .fold:hover .fold-word {
+  color: var(--fg);
 }
 /* The answer card is the agent's colour, as the agent's notes are; never the accent. */
 .a-card {
   margin-top: 8px;
   padding: 12px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--agent) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--agent) 18%, transparent);
+  background: color-mix(in srgb, var(--agent) var(--card), transparent);
+  border: 1px solid color-mix(in srgb, var(--agent) var(--card-line), transparent);
 }
 .a-card .lbl {
   display: flex;
@@ -2330,7 +2329,7 @@ main {
 .a-card .more-answer {
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+  border-top: 1px solid var(--line);
 }
 .a-card .more-answer .ask-status {
   display: block;
@@ -2409,18 +2408,62 @@ button.cite:hover {
 .cite.missing {
   color: var(--faint);
 }
+/* Who wrote the notes, with the text size buttons at its end; the filter is the row under it. */
 #notes-head {
   flex: none;
-  min-height: 48px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 0 16px;
+  padding: 8px 12px 0 16px;
 }
-#notes-head h2 {
+#note-authors {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
   margin: 0;
-  font-size: 1.04em;
-  font-weight: 600;
+  padding-top: 4px;
+  font-size: 0.87em;
+  line-height: 1.4;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#note-authors .agent {
+  padding-left: 7px;
+}
+#note-filter {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 16px 8px 12px;
+  border: none;
+}
+#note-filter button {
+  padding: 0.25em 0.6em;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 0.87em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#note-filter button:hover {
+  color: var(--fg);
+}
+#note-filter button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--raised);
+  border-color: var(--line2);
+}
+#note-filter span {
+  margin-left: 2px;
+  color: var(--dim);
+  font-weight: 400;
 }
 #side-text {
   margin-left: auto;
@@ -2451,49 +2494,112 @@ button.cite:hover {
   opacity: 0.5;
   cursor: default;
 }
-#notes-count {
-  color: var(--faint);
-  font-size: 0.93em;
-  font-variant-numeric: tabular-nums;
-}
-/* The notes pane, between the Notes heading and the note input. It keeps the newest note in view
+/* The notes pane, between the filter and the note input. It keeps the newest note in view
    (notepad.ts); its scrollbar is the shared `.scrolls` one, in the right padding's place. */
 #pane-notes {
   flex: 1;
   min-height: 0;
-  padding: 0 0 8px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 0 0 12px 8px;
 }
+/* Room over the first note for the tools that float at its top edge. */
 #notes {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0.6em 0 0;
 }
+#notes-empty {
+  padding: 28px 24px;
+  color: var(--dim);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+#notes-hidden {
+  margin: 8px 0 0 4px;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 0.87em;
+  font-weight: 400;
+  white-space: normal;
+  text-align: left;
+}
+#notes-hidden:hover {
+  color: var(--fg);
+}
+/* One note of the document. The user's own are in full strength with no line at the left. */
 .note {
   position: relative;
   display: flex;
-  gap: 8px;
+  gap: 0.6em;
   align-items: baseline;
-  padding: 6px 8px;
-  border-radius: 6px;
+  margin: 2px 0;
+  /* The room between two notes holds the tools of the lower one (.note-tools): keep it in em. */
+  padding: 0.45em 8px 0.45em 9px;
+  border-left: 3px none transparent;
+  border-radius: 0 6px 6px 0;
   font-size: 1em;
   line-height: 1.5;
+}
+.note:not([data-line]) {
+  padding-left: 12px;
 }
 .note:hover,
 .note:focus-within {
   background: var(--raised);
+}
+/* An agent's line. Each agent has its own colour and its own stroke, here and by its name. */
+[data-line] {
+  border-left: 2px solid var(--agent);
+}
+.note[data-line] {
+  padding-left: 10px;
+}
+[data-line="1"] {
+  border-left: 2px dashed var(--agent2);
+}
+[data-line="2"] {
+  border-left: 3px double var(--agent3);
+}
+[data-line="3"] {
+  border-left: 3px dotted var(--agent4);
+}
+.note.agent {
+  color: var(--agent-text);
+}
+.note.fix {
+  color: var(--dim);
+}
+.note.section {
+  margin-top: 1.2em;
+  /* The time ends where the search field and the note box end. */
+  padding-right: 16px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--fg);
+}
+#notes .note.section:first-child {
+  margin-top: 0;
 }
 .note .note-body {
   flex: 1;
   min-width: 0;
 }
 .note .note-text {
-  display: block;
   /* A note of several lines (Shift+Enter) keeps its line breaks. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.note h3.note-text {
+  margin: 0;
+  font-size: 1.1em;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.note.done .note-text {
+  color: var(--dim);
+  text-decoration: line-through;
 }
 /* Editing a note: a field that wraps and grows with it (autosize in dom.ts), line breaks kept. */
 .note textarea.note-edit {
@@ -2503,114 +2609,165 @@ button.cite:hover {
   resize: none;
   overflow-y: hidden;
 }
-/* The line under a note's text: "Action" or "Open question" (b2), then who wrote the note. */
-.note .note-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-top: 4px;
-}
-.note .tag {
-  font-size: 0.85em;
-  color: var(--faint);
-}
 .note .gutter {
   flex: none;
-  min-width: 44px;
-  text-align: left;
   font-size: 0.87em;
   font-weight: 400;
-  color: var(--faint);
+  color: var(--dim);
   background: none;
   border: none;
   padding: 0;
   font-variant-numeric: tabular-nums;
 }
-.note.agent {
-  color: var(--agent);
+.note button.gutter::after {
+  content: " ↗" / "";
+}
+.note button.gutter:hover {
+  color: var(--info);
 }
 .note .author {
   font-size: 0.85em;
-  border: 1px solid var(--agent);
-  border-radius: 999px;
-  padding: 0 6px;
-}
-/* A line akou wrote from a fix is the user's, not an agent's: its tag is neutral. */
-.note.fix .author {
-  border-color: var(--line2);
   color: var(--dim);
 }
-/* The marker's glyph: a dot for a bullet, a box for an action, a ? for an open question. */
-.note .mark {
+.note.fix .note-body .author {
+  margin-left: 0.6em;
+}
+/* The marker's glyph: a dot for a bullet, a ? for an open question. An action has a box to tick.
+   Each is one text line high, so it stays by the first line at every size. */
+.note .mark,
+.note .tick {
   flex: none;
   align-self: flex-start;
-  width: 0.8em;
-  height: 1.5em;
+  width: 1.1em;
+  height: 1.1em;
+  margin: 0.2em 0 0;
+}
+.note .mark {
   display: flex;
   align-items: center;
   justify-content: center;
 }
+.note.bullet .mark {
+  width: 0.5em;
+}
 .note.bullet .mark::after {
   content: "";
-  width: 0.27em;
-  height: 0.27em;
+  width: 0.33em;
+  height: 0.33em;
   border-radius: 50%;
-  background: var(--dim);
+  background: currentColor;
 }
-.note.action .mark::after {
-  content: "";
-  width: 0.6em;
-  height: 0.6em;
-  border-radius: 0.2em;
-  border: 0.1em solid var(--dim);
+.note.question .mark {
+  border-radius: 0.25em;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
 }
 .note.question .mark::after {
   content: "?";
   color: var(--warn);
+  font-size: 0.8em;
   font-weight: 700;
+  line-height: 1;
 }
-.note.section .mark::after {
-  content: "#";
-  color: var(--dim);
+.note .tick {
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid var(--dim);
+  border-radius: 0.25em;
+  background: none;
+  font-size: 1em;
+  cursor: pointer;
 }
-.note.section {
-  font-weight: 700;
+.note .tick:disabled {
+  cursor: default;
+}
+.note .tick:hover:enabled {
+  border-color: var(--fg);
+}
+.note .tick:checked {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+.note .tick:checked::after {
+  content: "";
+  width: 0.3em;
+  height: 0.55em;
+  margin-top: -0.12em;
+  border: solid var(--on-ok);
+  border-width: 0 0.13em 0.13em 0;
+  transform: rotate(45deg);
+}
+/* What a note offers: who wrote it, its time, Edit and Delete. */
+.note .note-tools {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .note .edit,
 .note .del {
   font-size: 0.85em;
   font-weight: 500;
   padding: 1px 6px;
-  opacity: 0.8;
 }
-/* With a pointer that hovers, edit and delete float over the row's top right corner and show on
-   hover or focus, so the text runs to the column edge and the list reads clean. They stay in the
-   tab order. A touch screen has no hover: there they sit in the row, visible, so a tap never lands
-   on a button it cannot see. */
+/* A touch screen has no hover: there the tools are a row under the text, visible, so a tap never
+   lands on a button it cannot see. */
+@media (hover: none) {
+  .note {
+    flex-wrap: wrap;
+  }
+}
+/* With a pointer that hovers, they show on hover or focus, in the room between the note and the one
+   above: 0.95em high, which is less than that room at every text size, so they cover no text of either
+   (WINDOW W6.31). They stay in the tab order. */
 @media (hover: hover) {
-  .note .edit,
-  .note .del {
+  .note .note-tools {
     position: absolute;
-    top: 5px;
+    z-index: 1;
+    top: -0.46em;
+    right: 4px;
+    max-width: calc(100% - 8px);
+    height: 0.95em;
+    padding: 0 2px 0 8px;
+    border-radius: 0.5em;
     background: var(--raised);
+    line-height: 1;
+    white-space: nowrap;
     opacity: 0;
+    pointer-events: none;
   }
-  .note .del {
-    right: 6px;
+  .note .note-tools > * {
+    flex: none;
+    font-size: 0.8em;
+    line-height: 1;
   }
-  .note .edit {
-    right: 32px;
+  .note .note-tools .author {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  /* A note being edited keeps its field clear of the two buttons. */
-  .note:has(.note-edit) {
-    padding-right: 64px;
+  .note .note-tools button {
+    position: relative;
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+    outline-offset: -1px;
   }
-  .note:hover .edit,
-  .note:hover .del,
-  .note:focus-within .edit,
-  .note:focus-within .del {
+  /* Easier to hit than they are high. */
+  .note .note-tools button::before {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+  .note:hover .note-tools,
+  .note:focus-within .note-tools {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 #compose {
@@ -2649,15 +2806,6 @@ button.cite:hover {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 0 4px;
-}
-@media (prefers-color-scheme: light) {
-  #ask-presets {
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-  }
-  .a-card {
-    background: color-mix(in srgb, var(--agent) 5%, transparent);
-    border-color: color-mix(in srgb, var(--agent) 22%, transparent);
-  }
 }
 .hint {
   font-size: 12px;
@@ -2787,8 +2935,8 @@ button.cite:hover {
   left: 50%;
   top: 66px;
   transform: translateX(-50%);
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-size: 13px;
   padding: 9px 16px;
   border-radius: 8px;
@@ -2816,8 +2964,8 @@ button.cite:hover {
   display: none;
 }
 #toast-held > div {
-  background: var(--rec);
-  color: #fff;
+  background: var(--rec-fill);
+  color: var(--on-rec);
   font-size: 13px;
   padding: 9px 16px;
   border-radius: 8px;
@@ -2839,7 +2987,7 @@ button.cite:hover {
   bottom: 26px;
   transform: translateX(-50%);
   border-radius: 999px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 24px var(--menu-shadow);
   display: none;
 }
 .scrolled #jump {
@@ -2861,7 +3009,7 @@ body:has(#player-bar:not([hidden])) #jump {
   border-radius: 10px;
   padding: 10px;
   font-size: 13px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 30px var(--menu-shadow);
   display: grid;
   gap: 8px;
 }
@@ -3041,6 +3189,18 @@ dialog {
   overflow-y: auto;
   font-size: 14px;
 }
+#share-notes .gutter {
+  min-width: 4.5em;
+}
+#share-notes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#share-notes .note.agent {
+  border-left: 2px solid var(--agent);
+  padding-left: 10px;
+}
 
 /* A live speaker label is a guess until it is named or the final pass is done (W4.2): dashed, and
    it reads `c3?`, so it is never told by colour alone. */
@@ -3092,14 +3252,10 @@ dialog {
 p.pop-note {
   color: var(--dim);
 }
-/* In light, --dim is 4.4:1 on the panel and 4.3:1 on the played line's fill. One shade darker
-   passes 4.5:1 on every surface an offer or a popover note sits on. */
-@media (prefers-color-scheme: light) {
-  .who .offer,
-  .pop-voice .pop-note,
-  p.pop-note {
-    color: #5c6169;
-  }
+.who .offer,
+.pop-voice .pop-note,
+p.pop-note {
+  color: var(--offer);
 }
 
 /* The line being played (W5.6): a neutral fill, never the accent. */
@@ -3119,7 +3275,7 @@ p.pop-note {
   border-radius: 8px;
   padding: 4px;
   font-size: 13px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 30px var(--menu-shadow);
 }
 #line-menu [role="menuitem"],
 #calls-menu [role="menuitem"] {
@@ -3137,7 +3293,7 @@ p.pop-note {
   background: var(--line2);
 }
 #calls-menu [role="menuitem"].danger {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 #calls-menu [role="menuitem"][aria-disabled="true"] {
   color: var(--faint);
@@ -3443,7 +3599,7 @@ p.pop-note {
 .pg-row .issue {
   display: block;
   margin-top: 2px;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 .pg-ctl {
@@ -3471,7 +3627,7 @@ button.pg-link {
 }
 button.pg-link:hover,
 .pg-row.pg-flash {
-  background: rgba(242, 243, 245, 0.03);
+  background: var(--hover);
 }
 .pg-row.pg-flash {
   box-shadow: inset 2px 0 0 var(--dim);
@@ -3487,7 +3643,7 @@ input.pg-switch {
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: #3a3f46;
+  background: var(--off);
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -3499,16 +3655,16 @@ input.pg-switch::after {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #e9ebee;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: var(--knob);
+  box-shadow: 0 1px 2px var(--menu-shadow);
   transition: left 0.15s;
 }
 input.pg-switch:checked {
-  background: #2fb34a;
+  background: var(--on);
 }
 input.pg-switch:checked::after {
   left: 16px;
-  background: #fff;
+  background: var(--knob-on);
 }
 input.pg-switch:disabled {
   opacity: 0.45;
@@ -3542,7 +3698,7 @@ input.pg-switch:disabled {
   pointer-events: none;
 }
 .pg-seg label:has(input:checked) {
-  background: #3a3f46;
+  background: var(--chosen);
   color: var(--fg);
 }
 .pg-seg label:has(input:focus-visible) {
@@ -3556,16 +3712,147 @@ input.pg-switch:disabled {
 .pg-seg label:has(input:disabled:checked) {
   color: var(--dim);
 }
+/* The themes: a radio group of small pictures of the window, each painted by its own theme
+   (theme-gallery.ts). The chosen one has a ring and a check, so it is not told by colour alone. */
+.pg-row[data-key="app.theme"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+.pg-row[data-key="app.theme"] .pg-ctl {
+  max-width: none;
+}
+.pg-themes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 14px 12px;
+}
+.pg-themes label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pg-themes label:hover,
+.pg-themes label:has(input:checked) {
+  color: var(--fg);
+}
+.pg-themes input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.pg-themes label:has(input:checked) > span::before {
+  content: "✓ " / "";
+}
+:where(.tp, .tp i) {
+  display: block;
+  font-style: normal;
+}
+.tp {
+  display: flex;
+  height: 78px;
+  overflow: hidden;
+  border-radius: 8px;
+  outline: 1px solid var(--faint);
+}
+.pg-themes label:has(input:checked) .tp {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.pg-themes label:has(input:focus-visible) .tp {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.tp-win {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  background: var(--bg);
+}
+.tp-win:not(:only-child) .tp-side {
+  display: none;
+}
+.tp-side {
+  width: 30px;
+  padding: 10px 6px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.tp-side i {
+  height: 3px;
+  margin-bottom: 5px;
+  border-radius: 2px;
+  background: var(--faint);
+}
+.tp-side i:first-child {
+  background: var(--fg);
+}
+.tp-main {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 8px;
+}
+.tp-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.tp-rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rec);
+}
+.tp-go {
+  width: 18px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.tp-line {
+  margin-bottom: 5px;
+  padding-left: 5px;
+  border-left: 2px solid var(--spk1);
+}
+.tp-line b {
+  display: block;
+  color: var(--spk1);
+  font-size: 9px;
+  line-height: 11px;
+}
+.tp-two {
+  border-color: var(--spk2);
+}
+.tp-two b {
+  color: var(--spk2);
+}
+.tp-line i {
+  height: 3px;
+  margin-top: 1px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+.tp-line i:last-child {
+  width: 60%;
+  margin-top: 2px;
+  background: var(--dim);
+}
 select.pg-select,
 .pg-row .language-chips + select,
 .pg-row .dictation-languages select {
   height: 28px;
   padding: 0 26px 0 10px;
   border-radius: 6px;
-  background:
-    var(--panel)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m5 6 3-3 3 3M5 10l3 3 3-3' fill='none' stroke='%238b9099' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    no-repeat right 8px center / 12px 12px;
+  background: var(--panel) var(--caret) no-repeat right 8px center / 12px 12px;
   border: 1px solid var(--line2);
   appearance: none;
   font-size: 12px;
@@ -3636,7 +3923,7 @@ textarea.pg-input.pg-lines {
     "SF Pro Text",
     system-ui,
     sans-serif;
-  color: #c3c7cd;
+  color: var(--fg);
   white-space: nowrap;
 }
 .pg-row .recorder {
@@ -3658,7 +3945,7 @@ textarea.pg-input.pg-lines {
   white-space: normal;
 }
 .pg-row .recorder-note.issue {
-  color: var(--rec);
+  color: var(--rec-text);
 }
 .pg-row .recorder-note:empty {
   display: none;
@@ -3767,9 +4054,9 @@ select.pg-chip.add,
   width: 420px;
   padding: 4px;
   border-radius: 8px;
-  background: #212429;
-  border: 1px solid #33373e;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  background: var(--raised);
+  border: 1px solid var(--line2);
+  box-shadow: 0 12px 32px var(--menu-shadow);
 }
 .pg-menu > div {
   display: flex;
@@ -3840,7 +4127,7 @@ input.pg-radio {
   margin: 2px 0 0;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid #4a4f57;
+  border: 1.5px solid var(--faint);
   background: none;
   cursor: inherit;
 }
@@ -3891,7 +4178,7 @@ input.pg-radio:focus-visible {
 }
 /* The press that forgets or joins, once the first one asked (the Voices list). */
 #settings-voices .pg-btn.armed {
-  color: var(--rec);
+  color: var(--rec-text);
   border-color: var(--rec);
 }
 #settings-voices .voice-rename .pg-input {
@@ -3918,7 +4205,7 @@ input.pg-radio:focus-visible {
   opacity: 0.5;
 }
 .pg-row:has(.pg-remove):hover {
-  background: rgba(242, 243, 245, 0.03);
+  background: var(--hover);
 }
 .pg-progress {
   display: flex;
@@ -3970,7 +4257,7 @@ input.pg-radio:focus-visible {
 .pg-state.ok .ico {
   width: 12px;
   height: 12px;
-  color: #2fb34a;
+  color: var(--ok);
 }
 .pg-keys {
   display: inline-flex;
@@ -4016,7 +4303,7 @@ meter.pg-lvl::-webkit-meter-bar {
 meter.pg-lvl::-webkit-meter-optimum-value,
 meter.pg-lvl::-webkit-meter-suboptimum-value,
 meter.pg-lvl::-webkit-meter-even-less-good-value {
-  background: #2fb34a;
+  background: var(--ok);
 }
 #page-dictation .pg-row[hidden],
 #page-dictation .apps-body[hidden] {
@@ -4075,7 +4362,7 @@ meter.pg-lvl::-webkit-meter-even-less-good-value {
 }
 .apps-body {
   border-top: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.12);
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
 }
 .apps-body .pg-row {
   padding-left: 46px;
@@ -4089,7 +4376,7 @@ meter.pg-lvl::-webkit-meter-even-less-good-value {
 .pg-apps > .issue {
   display: block;
   padding: 0 14px 10px;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 .pg-setup {
@@ -4195,7 +4482,7 @@ ul.pg-list {
 #dictionary-issue {
   display: block;
   margin: 6px 4px 0;
-  color: var(--rec);
+  color: var(--rec-text);
   font-size: 12px;
 }
 .pg-ro .pg-name,
@@ -4253,7 +4540,7 @@ ul.pg-list {
 }
 .hist-row:hover,
 .hist-row.menu-open {
-  background: rgba(242, 243, 245, 0.03);
+  background: var(--hover);
 }
 /* Out of the row's way until it is under the pointer or the keyboard, so the text runs the
    row's width; then over the row's right end, on the row's own colour, so no row changes height
@@ -4267,7 +4554,7 @@ ul.pg-list {
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--panel), #f2f3f5 3%) 28px
+    color-mix(in srgb, var(--panel), var(--fg) 3%) 28px
   );
   opacity: 0;
 }
@@ -4316,11 +4603,11 @@ ul.pg-list {
 /* The press that deletes, once the first one asked. */
 .pg-textlink.armed,
 .hist-menu > button.armed {
-  color: var(--rec);
+  color: var(--rec-text);
   font-weight: 500;
 }
 .hist-menu hr {
   border: 0;
-  border-top: 1px solid #33373e;
+  border-top: 1px solid var(--line2);
   margin: 4px 2px;
 }

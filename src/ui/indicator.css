@@ -1,23 +1,11 @@
 /*
- * The floating indicator (DK-F1): one row, readable over any desktop, in dark and light. Only the
- * pill is painted: the window is transparent and the shell makes it exactly as wide as #bar, which
- * takes the width of what it holds, never the window's. The pill sits at the window's right edge,
+ * The floating indicator (DK-F1): one row, readable over any desktop, in the colours of the
+ * theme (themes.ts). Only the pill is painted: the window is transparent and the shell makes it
+ * exactly as wide as #bar, which takes the width of what it holds, never the window's. The pill sits at the window's right edge,
  * which a fit keeps, so it does not move when the window first shrinks to it.
  */
 :root {
-  color-scheme: light dark;
-  --bg: #fdfdfd;
-  --fg: #1a1a1a;
-  --line: #c9c9c9;
-  --warn: #8a4b00;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1f1f1f;
-    --fg: #f2f2f2;
-    --line: #555;
-    --warn: #ffb35c;
-  }
+  --edge: color-mix(in srgb, var(--fg) 26%, var(--panel));
 }
 html,
 body {
@@ -41,13 +29,13 @@ body {
   display: flex;
   flex-shrink: 0;
   width: max-content;
-  background: var(--bg);
+  background: var(--panel);
   align-items: center;
   gap: 6px;
   height: 100%;
   padding: 0 8px;
   box-sizing: border-box;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 10px;
 }
 #grip {
@@ -59,7 +47,7 @@ button {
   font: inherit;
   color: inherit;
   background: transparent;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   padding: 3px 8px;
   cursor: pointer;
@@ -69,7 +57,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 #open {
@@ -80,7 +68,7 @@ button:focus-visible {
   padding: 3px 4px;
 }
 #dot[data-state="recording"] {
-  color: #c62828;
+  color: var(--rec);
 }
 #dot[data-state="warn"],
 #dot[data-state="warn"] ~ #state {
@@ -94,9 +82,24 @@ button:focus-visible {
   flex-direction: column;
   gap: 2px;
 }
+/* The composer's meters (theme.css), in the colours of the theme: the native ones are the system's. */
 #levels meter {
   width: 40px;
-  height: 5px;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--line2);
+}
+#levels meter::-webkit-meter-bar {
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--line2);
+}
+#levels meter::-webkit-meter-optimum-value {
+  border-radius: 2px;
+  background: var(--ok);
 }
 #mute[aria-pressed="true"] {
   border-color: var(--fg);

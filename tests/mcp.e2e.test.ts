@@ -46,6 +46,7 @@ const DESIGN_TOOLS = [
   "akou_add_note",
   "akou_get_notes",
   "akou_edit_note",
+  "akou_note_done",
   "akou_delete_note",
   "akou_remember",
   "akou_forget",

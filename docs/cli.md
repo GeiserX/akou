@@ -476,13 +476,15 @@ example: akou name --merge c3 c2
 ## note
 
 ```text
-akou note: Add a line to the call's notepad, or edit or delete one
+akou note: Add a line to the call's notepad, edit or delete one, or tick an action
 
-usage: akou note "TEXT" | akou note --edit ID "TEXT" | akou note --del ID   [-c CALL] [--json]
+usage: akou note "TEXT" | akou note --edit ID "TEXT" | akou note --del ID | akou note --done ID | akou note --undone ID   [-c CALL] [--json]
 
   -c, --call CALL  live, last or a call id (default: live)
       --edit ID    replace the text of this note
       --del ID     delete this note
+      --done ID    tick this action
+      --undone ID  untick this action
       --json       print the answer as JSON, errors included
   -h, --help       show this help
       --restart    if akou takes the connection and never answers, restart it first, even for a command that only reads
@@ -969,6 +971,7 @@ example: akou serve
 | Refuse a name found by voice | `voices` | `POST /calls/:id/speakers/refuse` | `akou_voice_refuse` | `src/ui/app.ts` |
 | Add and read notes | `note` | `POST /calls/:id/notes`, `GET /calls/:id/notes` | `akou_add_note`, `akou_get_notes` | `src/ui/notepad.ts` |
 | Edit and delete a note | `note` | `PATCH /calls/:id/notes/:nid`, `DELETE /calls/:id/notes/:nid` | `akou_edit_note`, `akou_delete_note` | `src/ui/notepad.ts` |
+| Tick an action | `note` | `PUT /calls/:id/notes/:nid/done` | `akou_note_done` | `src/ui/notepad.ts` |
 | Memory | `remember` | `POST /calls/:id/remember`, `DELETE /calls/:id/remember/:rid` | `akou_remember`, `akou_forget` | none: no row for it in docs/ux/WINDOW.md yet |
 | Memo | none: CLI-28 designs it | `GET /calls/:id/memo`, `PUT /calls/:id/memo` | `akou_memo_get`, `akou_memo_put` | none: no memo pane is built |
 | Vocabulary: add, propose, approve, reject, list | `vocab` | `GET /vocab`, `POST /vocab`, `POST /vocab/approve`, `POST /vocab/reject`, `GET /calls/:id/vocab`, `POST /calls/:id/vocab` | `akou_vocab_add`, `akou_vocab_propose`, `akou_vocab_approve`, `akou_vocab_reject`, `akou_vocab_list` | `src/ui/review.ts`, `src/ui/dictation-dictionary.ts` |

@@ -36,6 +36,7 @@ import type {
   ProviderErrorKind,
 } from "../../src/main/llm/provider.ts";
 import { Bridge } from "../../src/main/window/bridge.ts";
+import { stylesheet } from "../../src/main/window/bundle.ts";
 import type { DictionaryEntry } from "../../src/ui/dictation-dictionary.ts";
 import type { DictationRow } from "../../src/ui/dictation-history.ts";
 import type { CaptureInput } from "../../src/ui/dictation-mic.ts";
@@ -903,7 +904,7 @@ export async function viewPage(
   const ui = join(import.meta.dir, "..", "..", "src", "ui");
   const files: Record<string, { body: string; type: string }> = {
     "index.html": { body: readFileSync(join(ui, f.html), "utf8"), type: "text/html" },
-    [f.css]: { body: readFileSync(join(ui, f.css), "utf8"), type: "text/css" },
+    [f.css]: { body: stylesheet(f.css), type: "text/css" },
     "index.js": { body: await buildEntry(f.entry), type: "text/javascript" },
   };
   const b = await launch();
@@ -1081,4 +1082,49 @@ export async function windowPage(
   });
   await v.page.waitForFunction(() => document.body.dataset.transport === "window");
   return { ...v, patches, configPatches, quits: () => quits };
+}
+
+/**
+ * The WCAG contrast of an element's text on what is drawn behind it: the backgrounds from the
+ * root down, see-through ones (the played line's 6% fill) blended on a 1-pixel canvas, as the
+ * page paints them.
+ */
+export async function textContrast(
+  page: Page,
+  selector: string,
+  pseudo?: "::after",
+): Promise<number> {
+  return page.evaluate(
+    ([sel, pseudo]) => {
+      const el = document.querySelector(sel as string);
+      if (!el) throw new Error(`nothing matches ${sel}`);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
+      const paint = (colour: string) => {
+        ctx.fillStyle = "#010203";
+        ctx.fillStyle = colour;
+        // A colour the canvas cannot read leaves the old one: never measure that silently.
+        if (ctx.fillStyle === "#010203") throw new Error(`the canvas cannot read ${colour}`);
+        ctx.fillRect(0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const layers: string[] = [];
+      for (let e: Element | null = el; e; e = e.parentElement)
+        layers.unshift(getComputedStyle(e).backgroundColor);
+      let bg = paint("#ffffff");
+      for (const b of layers) bg = paint(b);
+      const fg = paint(getComputedStyle(el, pseudo).color);
+      const lum = (p: number[]) => {
+        const [r, g, b] = p.map((v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        }) as [number, number, number];
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a) as [number, number];
+      return (hi + 0.05) / (lo + 0.05);
+    },
+    [selector, pseudo] as const,
+  );
 }

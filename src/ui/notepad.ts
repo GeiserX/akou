@@ -6,18 +6,27 @@
  * NOTE_IDLE_MS takes the time of the next keystroke or of the Enter that sends it instead. The list
  * keeps its newest note in view unless the user has scrolled up to read.
  *
- * Each line has a time gutter: clicking it scrolls the transcript there and plays from it. Lines an
- * agent wrote (`by: agent:<client>`) are drawn in another colour and say which agent, so the user
- * and the agent are two visible authors of one notepad (TRAPS "Agent-authored notes
- * indistinguishable from the user's"). A line akou wrote from a fix of a transcript line
- * ("Fixed: versal -> Vercel", `from: fix`) says so. Markers: `- `, `[] ` (action), `? ` (question),
- * `# `, on the note's first line.
+ * The notes read as one document in time order (WINDOW section 6.1). A `# ` note is a heading with
+ * its time; any other note shows its time, its author, Edit and Delete on hover or focus. A click on
+ * a time scrolls the transcript there and plays from it. The user's own notes are in full strength;
+ * an agent's have a coloured line at the left, one line per agent, and the authors are named with
+ * their counts over the list (TRAPS "Agent-authored notes indistinguishable from the user's"). A
+ * line akou wrote from a fix of a transcript line ("Fixed: versal -> Vercel", `from: fix`) says so.
+ * Markers: `- `, `[] ` (action, with a box to tick), `? ` (question), `# `, on the note's first line.
  */
 
 import { formatWall } from "../core/log/clock.ts";
 import type { CallView, NoteView } from "../core/log/fold.ts";
-import { autosize, byId, h, replace, toast } from "./dom.ts";
-import { noteKind } from "./model.ts";
+import { noteLine } from "../core/log/notes.ts";
+import { autosize, byId, h, holdsText, replace, toast } from "./dom.ts";
+import {
+  filterNotes,
+  type NoteFilter,
+  noteAgent,
+  noteAuthors,
+  noteKind,
+  noteWords,
+} from "./model.ts";
 import type { Transport } from "./protocol.ts";
 
 export const PAUSE_SAVES_MS = 2000;
@@ -37,18 +46,19 @@ function sends(e: KeyboardEvent): boolean {
 /** How close to the end of the list, in pixels, still counts as at the newest note. */
 const AT_END_PX = 4;
 
-/** The markers a note may start with, and what a screen reader says for the glyph drawn instead. */
-const MARKER: Partial<Record<ReturnType<typeof noteKind>, { prefix: RegExp; said: string }>> = {
-  bullet: { prefix: /^- /, said: "" },
-  action: { prefix: /^\[ ?\] /, said: "Action: " },
-  question: { prefix: /^\? /, said: "Question: " },
-  section: { prefix: /^# /, said: "Section: " },
+/** What a screen reader hears, and a copy of the notes has, for the glyph drawn instead. */
+const SAID: Partial<Record<ReturnType<typeof noteKind>, string>> = {
+  action: "Action: ",
+  question: "Question: ",
 };
 
-/** The small label under a note of these kinds. */
-const TAG: Partial<Record<ReturnType<typeof noteKind>, string>> = {
-  action: "Action",
-  question: "Open question",
+/** How many lines at the left tell agents apart (theme.css); the next agent starts over. */
+const AGENT_LINES = 4;
+
+const NONE: Record<NoteFilter, string> = {
+  all: "No notes yet. Write one below. An agent's notes show here too.",
+  action: "No actions in this call yet.",
+  question: "No questions in this call yet.",
 };
 
 /** The note being typed: when it began, what was visible then, and its last keystroke. */
@@ -56,6 +66,11 @@ interface Draft {
   w: number;
   afterSeq: number;
   last: number;
+}
+
+/** The line that marks one agent's notes: its colour and its stroke, in the list and over it. */
+function agentLine(agent: number): Record<string, string> {
+  return { "data-line": String(agent % AGENT_LINES) };
 }
 
 export interface NotepadDeps {
@@ -74,7 +89,15 @@ export class NotepadPane {
   private readonly input = byId<HTMLTextAreaElement>("note-input");
   /** The note box grows with the note (WINDOW section 6), so a long one reads whole. */
   private readonly fit = autosize(this.input, 12, true);
-  private readonly count = byId("notes-count");
+  private readonly authors = byId("note-authors");
+  private readonly filters = byId("note-filter");
+  private readonly none = byId("notes-empty");
+  private readonly rest = byId<HTMLButtonElement>("notes-hidden");
+  private filter: NoteFilter = "all";
+  /** Where the user was reading when a filter went on, to come back to; null at the newest note. */
+  private allTop: number | null = null;
+  /** The rows on screen by note id, each with what it was drawn from: an unchanged one is kept. */
+  private rows = new Map<string, { from: string; el: HTMLElement }>();
   private draft: Draft | null = null;
   private saving: Promise<void> = Promise.resolve();
   /** The note being edited in place. Its row stays put on a redraw, which would drop the edit. */
@@ -82,13 +105,11 @@ export class NotepadPane {
   /** Sizes the field of the note being edited; stale once it closed, when it measures nothing. */
   private fitEdit: (() => void) | null = null;
 
-  /** The pane's height when its end was last followed. */
-  private paneHeight = 0;
+  /** Where the pane was at the last scroll seen or made. */
+  private lastTop = 0;
 
   constructor(private readonly d: NotepadDeps) {
     this.input.addEventListener("input", () => {
-      // The box was just measured at one row, which let the list above move off its end.
-      this.follow();
       this.onInput();
     });
     this.input.addEventListener("keydown", (e) => {
@@ -99,24 +120,37 @@ export class NotepadPane {
       }
     });
     this.list.addEventListener("click", (e) => this.onClick(e));
-    this.pane.addEventListener("scroll", () => {
-      // A scroll reported after the pane changed height, before the end is followed, is not the
-      // user leaving the end: the note box may have grown a row in between.
-      if (this.pane.clientHeight === this.paneHeight) this.pinned = this.atEnd();
+    document.addEventListener("copy", (e) => this.onCopy(e));
+    this.list.addEventListener("change", (e) => this.onTick(e));
+    this.filters.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("button[data-show]");
+      if (b) this.show(b.dataset.show as NoteFilter);
     });
+    this.rest.addEventListener("click", () => {
+      this.show("all");
+      // The button is gone now: focus goes to the filter that did what it said.
+      this.filters.querySelector<HTMLElement>("button")?.focus();
+    });
+    this.pane.addEventListener("scroll", () => this.look());
+    // A key in the note box, or in a note being edited, measures its field at one row first, which
+    // moves the list: look before that, and follow after.
+    const side = byId("side");
+    side.addEventListener("input", () => this.look(), true);
+    side.addEventListener("input", () => this.follow());
     // The pane or a note changing size (a resize, a note growing while edited) keeps the end in view.
     const follow = new ResizeObserver(() => {
-      this.paneHeight = this.pane.clientHeight;
+      this.look();
       this.follow();
     });
     follow.observe(this.pane);
     follow.observe(this.list);
     // A new width of the column wraps the note box anew, and so does its return after another page.
-    new ResizeObserver(() => this.refit()).observe(byId("side"));
+    new ResizeObserver(() => this.refit()).observe(side);
   }
 
   /** The column's text or width changed: the note box, and a note being edited, take their rows again. */
   refit(): void {
+    this.look();
     this.fit();
     this.fitEdit?.();
     this.follow();
@@ -127,10 +161,27 @@ export class NotepadPane {
     return p.scrollHeight - p.scrollTop - p.clientHeight <= AT_END_PX;
   }
 
+  /**
+   * Takes in where the user scrolled to. The browser reports a scroll only at the next frame, so
+   * this also runs before the page changes the list or its room, and never between such a change
+   * and `follow`. Only a move up leaves the newest note. A list that got shorter, or a pane that got
+   * taller, is moved up too, but by the browser and to its end; a pane that got shorter is off its
+   * end without having moved.
+   */
+  private look(): void {
+    const top = this.pane.scrollTop;
+    // Behind another page the pane has no size and no position.
+    if (this.pane.clientHeight === 0 || top === this.lastTop) return;
+    if (this.atEnd()) this.pinned = true;
+    else if (top < this.lastTop) this.pinned = false;
+    this.lastTop = top;
+  }
+
   /** Scrolls to the newest note, unless the user scrolled up to read. */
   private follow(): void {
     if (!this.pinned || this.atEnd()) return;
     this.pane.scrollTop = this.pane.scrollHeight;
+    this.lastTop = this.pane.scrollTop;
   }
 
   reset(): void {
@@ -138,9 +189,27 @@ export class NotepadPane {
     this.editing = null;
     this.input.value = "";
     this.fit();
-    // A call opens at its newest note.
+    this.lastTop = this.pane.scrollTop;
+    // A call opens at its newest note, with every note shown.
+    this.pinned = true;
+    this.filter = "all";
+    this.allTop = null;
+    this.render();
+  }
+
+  /** Shows only one kind, at its newest; All comes back to where the user was reading. */
+  private show(filter: NoteFilter): void {
+    if (filter === this.filter) return;
+    this.look();
+    if (this.filter === "all") this.allTop = this.pinned ? null : this.pane.scrollTop;
+    this.filter = filter;
     this.pinned = true;
     this.render();
+    if (filter === "all" && this.allTop !== null) {
+      this.pinned = false;
+      this.pane.scrollTop = this.allTop;
+      this.lastTop = this.pane.scrollTop;
+    }
   }
 
   private onInput(): void {
@@ -173,6 +242,7 @@ export class NotepadPane {
     // clock: an Enter after a long pause times the note at the Enter.
     const draft = this.timed(this.draft, Date.now(), this.d.view());
     const call = this.d.call();
+    this.look();
     this.input.value = "";
     // At once, not at the next frame: a note typed and sent within one frame leaves the list its old
     // height but off its end, which no observer reports and the scroll event reads as the user's.
@@ -181,6 +251,7 @@ export class NotepadPane {
     if (!call || !draft || text === "") return this.saving;
     // The user's own note brings the list back to the end, where it shows.
     this.pinned = true;
+    this.allTop = null;
     this.saving = this.saving.then(async () => {
       const r = await this.d.t
         .request<{ note?: { id: string }; message?: string }>("POST", `/calls/${call}/notes`, {
@@ -207,82 +278,203 @@ export class NotepadPane {
 
   /** Draws the notepad from the fold. */
   render(): void {
+    this.look();
     const v = this.d.view();
-    if (!v?.call) {
-      replace(this.list);
-      this.count.textContent = "";
-      return;
+    const tz = v?.call?.tz ?? "UTC";
+    const notes = v?.call ? v.notes() : [];
+    // An edited note that was deleted elsewhere takes its edit with it.
+    if (!notes.some((n) => n.id === this.editing)) this.editing = null;
+    const authors = noteAuthors(notes);
+    this.drawHead(notes, authors);
+    // An edited note stays while it is edited, also when it no longer passes the filter.
+    const shown = filterNotes(notes, this.filter, this.editing);
+    this.none.hidden = shown.length > 0 || !v?.call;
+    this.none.textContent = NONE[this.filter];
+    const hidden = notes.length - shown.length;
+    this.rest.hidden = hidden === 0;
+    this.rest.textContent = `${hidden} more ${hidden === 1 ? "note" : "notes"} hidden · Show all`;
+
+    const line = new Map(authors.flatMap((a) => (a.agent === null ? [] : [[a.name, a.agent]])));
+    const rows = new Map<string, { from: string; el: HTMLElement }>();
+    for (const n of shown) {
+      const agent = line.get(noteAgent(n) ?? "") ?? null;
+      const from = JSON.stringify([n.text, n.w, n.by, n.from, n.done, agent, tz]);
+      const cur = this.rows.get(n.id);
+      const keep = cur && (n.id === this.editing || cur.from === from);
+      rows.set(n.id, keep ? cur : { from, el: this.noteRow(n, tz, agent) });
     }
-    const tz = v.call.tz;
-    const notes = v.notes();
-    this.count.textContent = notes.length > 0 ? String(notes.length) : "";
-    const rows = notes.map((n) => this.noteRow(n, tz));
-    const at = rows.findIndex((r) => r.dataset.id === this.editing);
-    const kept =
-      this.editing && at >= 0
-        ? this.list.querySelector<HTMLElement>(`li.note[data-id="${CSS.escape(this.editing)}"]`)
-        : null;
-    const top = this.pane.scrollTop;
-    if (!kept) {
-      // Nothing is being edited, or the edited note was deleted elsewhere and its edit goes with it.
-      this.editing = null;
-      replace(this.list, ...rows);
-    } else {
-      // Moving the edited row would take focus from its input, which closes the edit: the other
-      // notes are drawn around it instead.
-      for (const el of [...this.list.children]) if (el !== kept) el.remove();
-      kept.before(...rows.slice(0, at));
-      kept.after(...rows.slice(at + 1));
-    }
-    // Scrolled up to read, the user stays where they were; at the end, the newest note shows.
-    if (this.pinned) this.follow();
-    else this.pane.scrollTop = top;
+    this.rows = rows;
+    this.place([...rows.values()].map((r) => r.el));
   }
 
-  private noteRow(n: NoteView, tz: string): HTMLElement {
-    const agent = n.author === "agent";
+  /** The authors with their counts, and the filter with its own. */
+  private drawHead(notes: readonly NoteView[], authors: ReturnType<typeof noteAuthors>): void {
+    replace(
+      this.authors,
+      ...(authors.length === 0 ? ["Notes"] : []),
+      ...authors.map((a) =>
+        h(
+          "span",
+          a.agent === null ? {} : { class: "agent", attrs: agentLine(a.agent) },
+          `${a.name} ${a.count}`,
+        ),
+      ),
+    );
+    this.filters.hidden = notes.length === 0;
+    for (const b of this.filters.querySelectorAll<HTMLElement>("button")) {
+      const show = b.dataset.show as NoteFilter;
+      b.setAttribute("aria-pressed", String(show === this.filter));
+      const n = show === "all" ? notes : notes.filter((x) => noteKind(x.text) === show);
+      const count = b.querySelector("span");
+      if (count) count.textContent = notes.length > 0 ? String(n.length) : "";
+    }
+  }
+
+  /**
+   * Puts the rows in the list and leaves the kept ones where they are: a moved row would drop the
+   * focus of its field, which closes an edit. Focus on a redrawn row goes to the same control of
+   * its new one, and a user who scrolled up keeps the note they were reading in place.
+   */
+  private place(rows: readonly HTMLElement[]): void {
+    const at = this.reading();
+    const focused = this.list.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)
+      : null;
+    const id = focused?.closest<HTMLElement>("li.note")?.dataset.id;
+    const now = new Set<Element>(rows);
+    for (const el of [...this.list.children]) if (!now.has(el)) el.remove();
+    for (const [i, el] of rows.entries())
+      if (this.list.children[i] !== el) this.list.insertBefore(el, this.list.children[i] ?? null);
+    if (focused && !focused.isConnected && id)
+      this.rows
+        .get(id)
+        ?.el.querySelector<HTMLElement>(`.${focused.classList[0]}`)
+        ?.focus({ preventScroll: true });
+    if (this.pinned) this.follow();
+    else if (at) {
+      const el = this.rows.get(at.id)?.el;
+      this.pane.scrollTop = el ? this.pane.scrollTop + this.topOf(el) - at.top : at.scroll;
+      this.lastTop = this.pane.scrollTop;
+    }
+  }
+
+  private topOf(el: HTMLElement): number {
+    return el.getBoundingClientRect().top - this.pane.getBoundingClientRect().top;
+  }
+
+  /** The first note in view and where it is, for a user who scrolled up; null at the newest. */
+  private reading(): { id: string; top: number; scroll: number } | null {
+    if (this.pinned) return null;
+    for (const el of this.list.children as unknown as Iterable<HTMLElement>) {
+      const top = this.topOf(el);
+      if (top + el.offsetHeight > 0)
+        return { id: el.dataset.id ?? "", top, scroll: this.pane.scrollTop };
+    }
+    return null;
+  }
+
+  private noteRow(n: NoteView, tz: string, agent: number | null): HTMLElement {
     const kind = noteKind(n.text);
+    const fix = n.from === "fix";
     // The marker is drawn as a glyph before the text (WINDOW section 6.1); the note keeps it, and
     // an edit starts from the whole text.
-    const marker = MARKER[kind];
-    const shown = marker ? n.text.replace(marker.prefix, "") : n.text;
-    // One line under the text, so the text has the row's width: the kind of an action or an open
-    // question (the marker's hidden words already say it to a screen reader), then who wrote it.
-    const tags = [
-      TAG[kind] ? h("span", { class: "tag", attrs: { "aria-hidden": "true" } }, TAG[kind]) : null,
-      agent ? h("span", { class: "author" }, `agent ${n.client ?? n.by.slice(6)}`) : null,
-      n.from === "fix" ? h("span", { class: "author" }, "from a fix") : null,
-    ].filter((t) => t !== null);
+    const words = noteWords(n.text);
+    const time = h(
+      "button",
+      { class: "gutter", type: "button", title: "Show and play the call from here" },
+      formatWall(n.w, tz, { seconds: false }),
+    );
+    const tick =
+      kind === "action"
+        ? h("input", { class: "tick", type: "checkbox", attrs: { "aria-label": `Done: ${words}` } })
+        : null;
+    if (tick) tick.checked = n.done === true;
     return h(
       "li",
       {
-        class: `note ${kind}${agent ? " agent" : " human"}${n.from === "fix" ? " fix" : ""}`,
-        attrs: { "data-id": n.id, "data-w": String(n.w), "data-text": n.text },
+        class: `note ${kind} ${fix ? "human fix" : agent === null ? "human" : "agent"}${n.done ? " done" : ""}`,
+        attrs: {
+          "data-id": n.id,
+          "data-w": String(n.w),
+          "data-text": n.text,
+          ...(agent === null ? {} : agentLine(agent)),
+        },
       },
-      h(
-        "button",
-        { class: "gutter", type: "button", title: "Show and play the call from here" },
-        formatWall(n.w, tz, { seconds: false }),
-      ),
-      h("span", { class: "mark", attrs: { "aria-hidden": "true" } }),
-      marker?.said ? h("span", { class: "vh" }, marker.said) : null,
+      tick,
+      kind === "bullet" || kind === "question"
+        ? h("span", { class: "mark", attrs: { "aria-hidden": "true" } })
+        : null,
+      SAID[kind] ? h("span", { class: "vh" }, n.done ? "Action, done: " : SAID[kind]) : null,
       h(
         "span",
         { class: "note-body" },
-        h("span", { class: "note-text" }, shown),
-        ...(tags.length > 0 ? [h("span", { class: "note-tags" }, ...tags)] : []),
+        h(kind === "section" ? "h3" : "span", { class: "note-text" }, words),
+        fix ? h("span", { class: "author" }, "from a fix") : null,
       ),
+      // A heading's time is always there; another note's shows with its tools.
+      kind === "section" ? time : null,
       h(
-        "button",
-        { class: "edit", type: "button", attrs: { "aria-label": "Edit this note" } },
-        "Edit",
-      ),
-      h(
-        "button",
-        { class: "del", type: "button", attrs: { "aria-label": "Delete this note" } },
-        "✕",
+        "span",
+        { class: "note-tools" },
+        fix ? null : h("span", { class: "author" }, noteAgent(n) ?? "You"),
+        kind === "section" ? null : time,
+        h(
+          "button",
+          { class: "edit", type: "button", attrs: { "aria-label": "Edit this note" } },
+          "Edit",
+        ),
+        h(
+          "button",
+          { class: "del", type: "button", attrs: { "aria-label": "Delete this note" } },
+          "✕",
+        ),
       ),
     );
+  }
+
+  /** The box of an action was ticked or unticked. A failure puts it back. */
+  private onTick(e: Event): void {
+    const box = e.target as HTMLInputElement;
+    const id = box.closest<HTMLElement>("li.note")?.dataset.id;
+    const call = this.d.call();
+    if (!box.classList.contains("tick") || !id || !call) return;
+    const done = box.checked;
+    this.saving = this.saving.then(async () => {
+      const r = await this.d.t
+        .request("PUT", `/calls/${call}/notes/${id}/done`, { done })
+        .catch(() => null);
+      if (r && r.status < 400) return;
+      box.checked = !done;
+      toast(message(r?.body, done ? "the action was not ticked" : "the action was not unticked"));
+    });
+  }
+
+  /**
+   * A selection over several notes copies them as the export writes them, never the row's buttons
+   * or its layout. One inside a note's words copies just those, as the browser does.
+   */
+  private onCopy(e: ClipboardEvent): void {
+    const sel = document.getSelection();
+    const v = this.d.view();
+    if (e.defaultPrevented || !v || !sel || sel.isCollapsed || !e.clipboardData) return;
+    if ((e.target as Element | null)?.closest?.("input, textarea")) return;
+    const range = sel.getRangeAt(0);
+    // One that reaches outside the notes, an answer above them, is the browser's to copy whole.
+    if (!this.list.contains(range.commonAncestorContainer)) return;
+    const rows = [...this.list.querySelectorAll<HTMLElement>("li.note")].filter((li) => {
+      const text = li.querySelector(".note-text");
+      return text !== null && holdsText(range, text);
+    });
+    const only = rows.length === 1 ? rows[0]?.querySelector(".note-text") : null;
+    if (rows.length === 0) return;
+    if (only?.contains(range.startContainer) && only.contains(range.endContainer)) return;
+    const picked = new Set(rows.map((li) => li.dataset.id));
+    const lines = v.notes().filter((n) => picked.has(n.id));
+    e.clipboardData.setData(
+      "text/plain",
+      lines.map((n) => noteLine(n, v.call?.tz ?? "UTC")).join("\n"),
+    );
+    e.preventDefault();
   }
 
   private onClick(e: MouseEvent): void {
@@ -315,9 +507,14 @@ export class NotepadPane {
       attrs: { "aria-label": "Edit the note", rows: "1" },
     });
     input.value = whole;
+    this.look();
     span.replaceWith(input);
+    // The row is no longer what it was drawn from: it is drawn again when the edit closes.
+    const row = this.rows.get(id);
+    if (row) row.from = "";
     this.fitEdit = autosize(input, 12, true);
     this.fitEdit();
+    this.follow();
     input.focus();
     this.editing = id;
     // An edit is saved on Enter (Shift+Enter is a line break), when focus leaves it and after a

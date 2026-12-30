@@ -4,6 +4,11 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
+### Appearance
+- **Choose how akou looks from thirteen choices.** Settings shows each one as a small picture of akou: System, akou Light, akou Dark, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord, Gruvbox Dark, Solarized Light, Tokyo Night, Rosé Pine, GitHub Light and High Contrast. A click changes every open akou window at once. System is the default and follows your desktop. You can also run `akou config set app.theme nord`.
+- **Text is easier to read in akou's own light and dark.** Times, hints and placeholders were too pale. They now reach the WCAG AA contrast of 4.5:1, as all text does in every theme.
+- **On Linux akou now follows the desktop's own dark switch,** at the start and when it changes. Before, its windows could stay light on a dark desktop.
+
 ### Speakers
 - **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
 - **The name field offers people.** It lists the names already used in this call and the voices akou knows and, as you type, the words you gave this call. You can still type any name. Someone who already speaks in the call shows as `Ben (c1)`, and picking them merges the two speakers under that name.
@@ -11,11 +16,18 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **`c?` can no longer look like one person to name.** It holds the lines akou could not give to any voice, maybe from several people, and its menu now says so.
 
 ### Fixes
+- **The recording controls no longer cover each other in a small window.** They take more lines when one is too short, and a long shortcut on the Record button shortens.
 - **Splitting off a speaker works after a chain of merges.** With c3 merged into c2 and c2 into c1, splitting off c3 did nothing.
+- **A call that "ended unexpectedly" says why it ended and what is safe.** akou stopped during the call, and it kept the audio it had saved. `app.log` has a line about it, and [troubleshooting](docs/troubleshooting.md) says what to do.
+- **After Restart, the window shows the recording and Stop at once,** also when the call's events arrive late.
 - **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
 
 ### Notes
-- **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow. A note's author is now on the line under its text, so the text has the full width.
+- **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.
+- **Tick an action when it is done,** in the window, with `akou note --done n0003`, or from your agent. Exports, copied notes and shared calls show it as done. An older akou that reads the call shows the action as open.
+- **Show only the actions or only the questions.** Each keeps its heading, and akou says how many notes are hidden.
+- **Fold the last answer** with a click on its question, to give the notes more room.
+- **Notes are easier to read.** The text of the right column is larger, and two buttons above the notes make it smaller or larger. Answers, times and the note input follow, and the text of a note has the full width.
 - **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
 
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux

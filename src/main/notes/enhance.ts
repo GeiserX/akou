@@ -29,6 +29,7 @@ import { dirname, join } from "node:path";
 import { formatLocalDate, formatWall } from "../../core/log/clock.ts";
 import type { EventDraft, LogEvent } from "../../core/log/events.ts";
 import type { CallView, Line, NoteView } from "../../core/log/fold.ts";
+import { noteText } from "../../core/log/notes.ts";
 import { type CompleteResult, type Provider, runProvider } from "../llm/provider.ts";
 import type { CallQuery } from "../query/context.ts";
 import { estimateTokens, renderLine, zoneLine } from "../query/render.ts";
@@ -215,9 +216,9 @@ function oneLine(text: string): string {
   return text.replace(/\s*\r?\n\s*/g, " ");
 }
 
-/** The user's line as it appears in the notes: the text untouched, marked as theirs. */
+/** The user's line as it appears in the notes: the words untouched, marked as theirs. */
 export function userLine(n: NoteView, tz: string): string {
-  return `- ${oneLine(n.text)} _(your note, ${formatWall(n.w, tz, { seconds: false })})_`;
+  return `- ${oneLine(noteText(n))} _(your note, ${formatWall(n.w, tz, { seconds: false })})_`;
 }
 
 export interface Composed {

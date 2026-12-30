@@ -65,14 +65,14 @@ export const PARITY: readonly Row[] = [
     cli: ["pause", "resume"],
     api: ["POST /calls/:id/pause", "POST /calls/:id/resume"],
     mcp: ["akou_pause", "akou_resume"],
-    window: [app('v?.state === "paused" ? "resume" : "pause"')],
+    window: [app('paused ? "resume" : "pause"')],
   },
   {
     action: "Mute and unmute",
     cli: ["mute", "unmute"],
     api: ["POST /calls/:id/mute", "POST /calls/:id/unmute"],
     mcp: ["akou_mute", "akou_unmute"],
-    window: [app('v?.muted ? "unmute" : "mute"')],
+    window: [app('muted ? "unmute" : "mute"')],
   },
   {
     action: "Restart",
@@ -245,6 +245,13 @@ export const PARITY: readonly Row[] = [
       ui("notepad.ts", '"PATCH", `/calls/#{call}/notes/'),
       ui("notepad.ts", '"DELETE", `/calls/#{call}/notes/#{id}`'),
     ],
+  },
+  {
+    action: "Tick an action",
+    cli: ["note"],
+    api: ["PUT /calls/:id/notes/:nid/done"],
+    mcp: ["akou_note_done"],
+    window: [ui("notepad.ts", '"PUT", `/calls/#{call}/notes/#{id}/done`')],
   },
   {
     action: "Memory",

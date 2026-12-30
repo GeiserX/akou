@@ -5,9 +5,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { formatWall } from "../src/core/log/clock.ts";
-import { fold, type Line } from "../src/core/log/fold.ts";
+import { fold, type Line, type NoteView } from "../src/core/log/fold.ts";
 import { AnthropicProvider } from "../src/main/llm/anthropic.ts";
 import { pickHarness } from "../src/main/llm/harness.ts";
 import { OpenAiCompatibleProvider } from "../src/main/llm/openai-compatible.ts";
@@ -21,6 +20,7 @@ import {
   dayLabel,
   defaultWorkspace,
   FELL_BACK_FOR_MS,
+  filterNotes,
   finalNote,
   formatDuration,
   groupCalls,
@@ -30,7 +30,9 @@ import {
   healthDot,
   knownPeople,
   languages,
+  noteAuthors,
   noteMarks,
+  noteWords,
   playingLine,
   positionText,
   QUIET_AFTER_MS,
@@ -40,6 +42,7 @@ import {
   recordKey,
   resolveTimeCitation,
   restoreRate,
+  resumedCall,
   seekBy,
   speakerChip,
   speakerText,
@@ -57,6 +60,7 @@ import {
 import type { ModelRow } from "../src/ui/models-rows.ts";
 import { modelsCardText, recordBlocked, welcomeRows } from "../src/ui/models-text.ts";
 import type { AppStatus } from "../src/ui/protocol.ts";
+import { THEMES } from "../src/ui/themes.ts";
 import { LogBuilder, T0, TZ } from "./helpers.ts";
 
 function live(extra: (b: LogBuilder) => void = () => {}) {
@@ -96,11 +100,7 @@ describe("speaker hues (hark-viewer parity)", () => {
   });
 
   test("no speaker hue sits within 30 degrees of the accent, in dark or light", () => {
-    const css = readFileSync(new URL("../src/ui/theme.css", import.meta.url), "utf8");
-    const accents = [...css.matchAll(/--accent:\s*#([0-9a-f]{6})/gi)].map((m) =>
-      hexHue(m[1] ?? ""),
-    );
-    expect(accents.length).toBe(2);
+    const accents = [THEMES.light, THEMES.dark].map((t) => hexHue(t.colours.accent.slice(1)));
     const far = (hues: readonly number[]) =>
       hues.every((h) =>
         accents.every((a) => Math.min(Math.abs(h - a), 360 - Math.abs(h - a)) >= 30),
@@ -205,6 +205,29 @@ describe("the state label (hark-viewer's states)", () => {
     expect(stateLabel({ ...base, view: v, status: null, levelAt: T0 }).label).toBe("not capturing");
   });
 
+  test("[W3.1] a restarted call records by the status while its events lag; a stopped one stays ended", () => {
+    const over = (reason: "crashed" | "helper-exit" | "stop") =>
+      live((b) => {
+        b.partEnded(1, reason);
+        if (reason !== "crashed")
+          b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
+      });
+    const says = (v: ReturnType<typeof live>) => status(v.call?.id ?? null);
+    for (const reason of ["crashed", "helper-exit"] as const)
+      for (const newer of [true, false])
+        expect(resumedCall(over(reason), says(over(reason)), newer)?.state).toBe("recording");
+    // Saved: only a status that came after the last event is about a restart.
+    expect(resumedCall(over("stop"), says(over("stop")), true)?.state).toBe("recording");
+    expect(resumedCall(over("stop"), says(over("stop")), false)).toBeNull();
+    // Another call's status, no live call, and events that caught up.
+    expect(resumedCall(over("crashed"), status("another"), true)).toBeNull();
+    expect(resumedCall(over("crashed"), status(null), true)).toBeNull();
+    expect(resumedCall(live(), says(live()), true)).toBeNull();
+    const v = over("crashed");
+    const paused = { call: "x", state: "paused", muted: false } as never;
+    expect(stateLabel({ ...base, view: v, status: null, resumed: paused }).label).toBe("paused");
+  });
+
   test("saved, ended unexpectedly, interrupted, failed", () => {
     const ended = live((b) => {
       b.partEnded(1, "stop");
@@ -215,7 +238,11 @@ describe("the state label (hark-viewer's states)", () => {
       meta: "3 lines",
     });
     const crashed = live((b) => b.partEnded(1, "crashed"));
-    expect(stateLabel({ ...base, view: crashed, status: null }).label).toBe("ended unexpectedly");
+    // It says what happened, that the audio is safe, and the way on: the three things a person asks.
+    expect(stateLabel({ ...base, view: crashed, status: null, lines: 3 })).toMatchObject({
+      label: "ended unexpectedly",
+      meta: "akou stopped during the call and kept the audio it had saved  ·  3 lines  ·  press Restart to carry on",
+    });
     const interrupted = live((b) => {
       b.partEnded(1, "helper-exit");
       b.add({ type: "call.ended", reason: "interrupted" });
@@ -1249,5 +1276,78 @@ describe("[W8.3] the people the name field offers", () => {
   });
   test("your own side only takes the name, since it cannot be merged", () => {
     expect(knownPeople(call(), "you", ["Ben"])).toEqual([{ name: "Ben", from: "voice" }]);
+  });
+});
+
+describe("[W6.31] the notes as one document", () => {
+  const notes = (...texts: [string, string?, "fix"?][]): NoteView[] => {
+    const b = new LogBuilder();
+    b.created();
+    for (const [i, [text, by, from]] of texts.entries())
+      b.add({
+        type: "note",
+        id: `n${i + 1}`,
+        rev: 1,
+        text,
+        w: T0 + i * 1000,
+        afterSeq: 1,
+        by: by ?? "user",
+        ...(from ? { from } : {}),
+      } as never);
+    return fold(b.events).notes();
+  };
+
+  test("a note is read without its marker", () => {
+    expect(["- a", "[] b", "[ ] c", "? d", "# e", "f", "-g"].map(noteWords)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "-g",
+    ]);
+  });
+
+  test("the authors are you, each agent in the order it first wrote, and the fixes, with their counts", () => {
+    const all = notes(
+      ["a", "agent:codex"],
+      ["b"],
+      ["c", "agent:claude-code"],
+      ["d", "agent:codex"],
+      ["Fixed: versal -> Vercel", "user", "fix"],
+    );
+    expect(noteAuthors(all)).toEqual([
+      { name: "You", count: 1, agent: null },
+      { name: "codex", count: 2, agent: 0 },
+      { name: "claude-code", count: 1, agent: 1 },
+      { name: "Fixes", count: 1, agent: null },
+    ]);
+    // The list is by time, but an agent keeps its line when another writes a note timed earlier.
+    const late = [...all.slice(2), ...all.slice(0, 2)];
+    expect(noteAuthors(late)).toEqual(noteAuthors(all));
+    expect(noteAuthors([])).toEqual([]);
+  });
+
+  test("[W6.32] a filter keeps the heading over each note it shows, and no heading over none", () => {
+    const all = notes(
+      ["[] before any heading"],
+      ["# Launch"],
+      ["- a point"],
+      ["[] send the list"],
+      ["[] tell Ben"],
+      ["# Nothing here"],
+      ["- a point"],
+      ["# Billing"],
+      ["? who pays"],
+    );
+    const ids = (f: "all" | "action" | "question", keep?: string) =>
+      filterNotes(all, f, keep).map((n) => n.id);
+    expect(ids("all")).toHaveLength(9);
+    expect(ids("action")).toEqual(["n1", "n2", "n4", "n5"]);
+    expect(ids("question")).toEqual(["n8", "n9"]);
+    // The note being edited stays, under its heading, and a heading being edited shows once.
+    expect(ids("question", "n7")).toEqual(["n6", "n7", "n8", "n9"]);
+    expect(ids("action", "n2")).toEqual(["n1", "n2", "n4", "n5"]);
   });
 });

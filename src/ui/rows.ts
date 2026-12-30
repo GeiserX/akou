@@ -230,10 +230,14 @@ export function segmented(o: {
   label: string;
   options: readonly (readonly [value: string, label: string])[];
   value: string;
+  /** `pg-seg` unless named. */
+  class?: string;
+  /** A picture over a choice's name, which a screen reader leaves out. */
+  picture?: (value: string) => HTMLElement;
 }): { root: HTMLElement; input: HTMLInputElement } {
   const input = h("input", { id: o.id, type: "hidden", value: o.value });
   const root = h("div", {
-    class: "pg-seg",
+    class: o.class ?? "pg-seg",
     role: "radiogroup",
     attrs: { "aria-label": o.label },
   });
@@ -249,7 +253,7 @@ export function segmented(o: {
       input.value = value;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    root.append(h("label", {}, radio, h("span", {}, label)));
+    root.append(h("label", {}, radio, o.picture?.(value) ?? null, h("span", {}, label)));
   }
   root.append(input);
   return { root, input };

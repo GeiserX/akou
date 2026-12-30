@@ -279,6 +279,23 @@ describe("raw notes in the export", () => {
     });
     expect(renderNotes(fold(b.events), "UTC")).toBe("- 20:36:12 budget first\n  - then hiring");
   });
+
+  test("a ticked action is exported as done, an open one as it was written", () => {
+    const b = new LogBuilder();
+    b.created();
+    for (const n of [1, 2])
+      b.add({
+        type: "note",
+        id: `n000${n}`,
+        rev: 1,
+        text: `[] step ${n}`,
+        w: T0 + n * 1000,
+        afterSeq: 1,
+        by: "user",
+      });
+    b.add({ type: "note.done", id: "n0001", done: true, by: "user" });
+    expect(renderNotes(fold(b.events), "UTC")).toBe("- 20:36:13 [x] step 1\n- 20:36:14 [] step 2");
+  });
 });
 
 describe("attachments", () => {

@@ -16,6 +16,7 @@ import { keychainStore } from "../../src/main/config/secrets.ts";
 import { TOGGLE_COMMAND } from "../../src/main/window/hotkey.ts";
 import { onDictationPage } from "../../src/ui/dictation-page.ts";
 import { MODELS_KEYS } from "../../src/ui/models-rows.ts";
+import { THEME_IDS, THEMES } from "../../src/ui/themes.ts";
 import { tempDir } from "../helpers.ts";
 import { seedCall, standardCall, UI_TIMEOUT, type UiRig, uiRig, until, windowPage } from "./rig.ts";
 
@@ -130,7 +131,8 @@ describe("the Settings page", () => {
           await page.waitForSelector(`#${sub}`);
         }
         // The after-call row says what the file sends where; the models' settings are on Models.
-        const byHand = new Set<string>(["hooks", "webhook.url", ...MODELS_KEYS]);
+        // Appearance is on the akou window's own page alone ([DK-A1] below).
+        const byHand = new Set<string>(["hooks", "webhook.url", "app.theme", ...MODELS_KEYS]);
         const home = Object.keys(schema).filter((k) => !onDictationPage(k) && !byHand.has(k));
         expect(home.filter((k) => !seen.has(k))).toEqual([]);
         // And the Models page holds each of those.
@@ -638,6 +640,32 @@ describe("the Settings page", () => {
         expect(preventedByLink).toBe(false);
         await page.click("#tools-close");
         await until(async () => (await page.$("#tools-dialog")) === null, 5000, "the dialog gone");
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
+describe("[DK-A1] the Appearance setting", () => {
+  test(
+    "the window shows System and every theme on every system, and the page in a browser does not",
+    async () => {
+      await withRig({}, async (rig) => {
+        for (const platform of ["darwin", "linux", "win32"]) {
+          const w = await windowPage(rig, { platform });
+          await openSettings(w.page);
+          const row = w.page.getByRole("radiogroup", { name: "Appearance" });
+          expect([
+            platform,
+            await row.locator("label:has(input[type=radio]) > span").allInnerTexts(),
+          ]).toEqual([platform, ["System", ...THEME_IDS.map((id) => THEMES[id].name)]]);
+          await w.close();
+        }
+        const page = await rig.open();
+        await openSettings(page);
+        expect(await page.getByText("Appearance").count()).toBe(0);
+        await page.fill("#settings-search", "appearance");
+        expect(await page.textContent("#settings-results")).toBe("No setting has those words.");
       });
     },
     UI_TIMEOUT,

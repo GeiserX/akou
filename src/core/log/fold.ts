@@ -216,7 +216,14 @@ export interface NoteView {
   client?: string;
   /** `fix` when akou wrote the line from a fix of a transcript line. */
   from?: "fix";
+  /** Actions only: whether it is ticked. */
+  done?: boolean;
   seq: number;
+}
+
+/** Whether a note is an action: its text starts with `[] ` or `[ ] `. */
+export function isAction(text: string): boolean {
+  return /^\[ ?\] /.test(text);
 }
 
 export interface RememberView {
@@ -660,6 +667,8 @@ export class CallView {
           author: isAgentAuthor(e.by) ? "agent" : "human",
           client: isAgentAuthor(e.by) ? e.by.slice("agent:".length) : undefined,
           ...(e.from ? { from: e.from } : {}),
+          // A reworded action keeps its tick; a line that stopped being one has none to come back.
+          ...(isAction(e.text) ? { done: cur?.done ?? false } : {}),
           seq: cur?.seq ?? e.seq,
         });
         break;
@@ -667,6 +676,11 @@ export class CallView {
       case "note.del":
         this._notes.delete(e.id);
         break;
+      case "note.done": {
+        const cur = this._notes.get(e.id);
+        if (cur?.done !== undefined) this._notes.set(e.id, { ...cur, done: e.done });
+        break;
+      }
       case "remember": {
         const cur = this._remember.get(e.id);
         if (cur && cur.rev >= e.rev) break;

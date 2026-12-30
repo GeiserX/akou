@@ -52,7 +52,7 @@ const colour = (page: Page, sel: string | null) =>
   page.evaluate((sel) => {
     if (sel) return getComputedStyle(document.querySelector(sel) as Element).color;
     const probe = document.body.appendChild(document.createElement("span"));
-    probe.style.color = "var(--rec)";
+    probe.style.color = "var(--rec-text)";
     const c = getComputedStyle(probe).color;
     probe.remove();
     return c;

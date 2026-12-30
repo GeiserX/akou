@@ -9,7 +9,7 @@
  */
 
 import { formatWall } from "../core/log/clock.ts";
-import type { CallView } from "../core/log/fold.ts";
+import { type CallView, isAction, type NoteView } from "../core/log/fold.ts";
 import { foldText } from "../core/vocab/correct.ts";
 import { type FinalStep, finalText } from "../main/asr/final-text.ts";
 import { type ShownVoice, shownVoices, voiceLabel } from "../main/query/render.ts";
@@ -22,7 +22,7 @@ import type { AppStatus } from "./protocol.ts";
 /**
  * Everyone but you gets the next hue in order of first appearance, and none of them sits on the
  * accent's hue (WINDOW section 8). You keep a hue of your own for the log's sake, but the window
- * draws you in a neutral grey (`--you` in theme.css), so the accent stays for the one primary action.
+ * draws you in a neutral colour (`you` in themes.ts), so the accent stays for the one primary action.
  */
 export const YOU_HUE = 214;
 export const HUES = [36, 145, 285, 5, 178, 58, 325, 100] as const;
@@ -43,6 +43,12 @@ export class HueBook {
     this.hues.set(spk, h);
     return h;
   }
+}
+
+/** A hue's colour in the theme (`spk1` to `spk8` in themes.ts), as a stylesheet's value. */
+export function speakerColour(hue: number): string {
+  const at = (HUES as readonly number[]).indexOf(hue);
+  return at < 0 ? "var(--you)" : `var(--spk${at + 1})`;
 }
 
 /**
@@ -102,6 +108,28 @@ export interface StateInput {
    * record, and the state word must not say ready.
    */
   setup?: boolean;
+  /** The app says this call records, and its events have not said so yet (`resumedCall`). */
+  resumed?: LiveStatus | null;
+}
+
+type LiveStatus = NonNullable<AppStatus["live"]>;
+const RECORDS = new Set(["starting", "recording", "paused", "restarting"]);
+
+/**
+ * The live status of the call on screen when its events lag behind it: a restarted call whose
+ * stream is slow still reads as crashed, interrupted or saved. The status wins, with one exception:
+ * right after a stop it is the older of the two, so an ended call needs a status newer than its
+ * last event (`statusNewer`).
+ */
+export function resumedCall(
+  v: CallView | null,
+  status: AppStatus | null,
+  statusNewer: boolean,
+): LiveStatus | null {
+  const live = status?.live;
+  if (!live || !v?.call || v.live || live.call !== v.call.id || !RECORDS.has(live.state))
+    return null;
+  return v.state === "crashed" || v.state === "interrupted" || statusNewer ? live : null;
 }
 
 /** Channel health states that mean nothing is being recorded on that side. */
@@ -187,6 +215,11 @@ export function stateLabel(i: StateInput): StateLabel {
   if (liveId && liveId !== v.call.id) {
     return { cls: "other", label: "another call is recording", meta: lines };
   }
+  if (i.resumed) {
+    if (i.resumed.state === "paused") return { cls: "paused", label: "paused", meta: "" };
+    const label = i.resumed.state === "recording" ? "rec" : i.resumed.state;
+    return { cls: "recording", label, meta: "" };
+  }
   switch (v.state) {
     case "failed":
       return {
@@ -198,7 +231,7 @@ export function stateLabel(i: StateInput): StateLabel {
       return {
         cls: "offline",
         label: "ended unexpectedly",
-        meta: `${lines}  ·  press Restart to carry on`,
+        meta: `akou stopped during the call and kept the audio it had saved  ·  ${lines}  ·  press Restart to carry on`,
       };
     case "interrupted":
       return { cls: "offline", label: "interrupted", meta: lines };
@@ -225,6 +258,8 @@ export interface Banner {
 
 export interface BannerInput {
   view: CallView | null;
+  /** The call records again and its events have not said so yet (`resumedCall`). */
+  resumed?: boolean;
   now: number;
   lastLineAt: number | null;
   /** When the call channel's level last rose above -60 dBFS (null: never while shown). */
@@ -286,7 +321,7 @@ export function lostChannels(v: CallView): ("mic" | "call")[] {
 
 export function banner(i: BannerInput): Banner | null {
   const v = i.view;
-  if (!v?.call) return null;
+  if (!v?.call || i.resumed) return null;
   if (v.state === "interrupted") {
     return {
       kind: "dead",
@@ -525,11 +560,69 @@ export function askUnavailable(reason: string | undefined, kind: string | undefi
 
 /** The markers the notepad knows: `- `, `[] ` (action), `? ` (open question), `# ` (section). */
 export function noteKind(text: string): "text" | "bullet" | "action" | "question" | "section" {
-  if (text.startsWith("[] ") || text.startsWith("[ ] ")) return "action";
+  if (isAction(text)) return "action";
   if (text.startsWith("? ")) return "question";
   if (text.startsWith("# ")) return "section";
   if (text.startsWith("- ")) return "bullet";
   return "text";
+}
+
+/** A note's words without the marker its kind is read from. */
+export function noteWords(text: string): string {
+  return noteKind(text) === "text" ? text : text.replace(/^(?:\[ ?\]|[-?#]) /, "");
+}
+
+/** The agent that wrote a note, by its client's name; null for the user's own and for a fix's. */
+export function noteAgent(n: NoteView): string | null {
+  return n.author === "agent" && n.from !== "fix"
+    ? (n.client ?? n.by.slice("agent:".length))
+    : null;
+}
+
+/**
+ * Who wrote the call's notes, with how many each: the user, the agents in the order they first
+ * wrote (so an agent keeps its line while others join), then the lines akou wrote from fixes. The
+ * counts add up to all the notes.
+ */
+export function noteAuthors(
+  notes: readonly NoteView[],
+): { name: string; count: number; agent: number | null }[] {
+  const agents = new Map<string, number>();
+  let mine = 0;
+  let fixes = 0;
+  for (const n of [...notes].sort((a, b) => a.seq - b.seq)) {
+    const agent = noteAgent(n);
+    if (agent !== null) agents.set(agent, (agents.get(agent) ?? 0) + 1);
+    else if (n.from === "fix") fixes++;
+    else mine++;
+  }
+  return [
+    { name: "You", count: mine, agent: null },
+    ...[...agents].map(([name, count], agent) => ({ name, count, agent })),
+    { name: "Fixes", count: fixes, agent: null },
+  ].filter((a) => a.count > 0);
+}
+
+export type NoteFilter = "all" | "action" | "question";
+
+/** The notes a filter shows, each under its own section's heading. `keep` always shows. */
+export function filterNotes(
+  notes: readonly NoteView[],
+  filter: NoteFilter,
+  keep: string | null = null,
+): NoteView[] {
+  if (filter === "all") return [...notes];
+  const out: NoteView[] = [];
+  let heading: NoteView | null = null;
+  for (const n of notes) {
+    const kind = noteKind(n.text);
+    if (kind === "section") heading = n;
+    if (kind !== filter && n.id !== keep) continue;
+    if (heading && heading !== n) out.push(heading);
+    heading = null;
+    out.push(n);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

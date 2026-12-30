@@ -50,6 +50,7 @@ import {
 } from "./rows.ts";
 import { type ConfigReply, changedSettings, type SchemaEntry, shownValue } from "./settings.ts";
 import { inWords, type SettingWords, wordsFor } from "./settings-labels.ts";
+import { themeGallery } from "./theme-gallery.ts";
 import { openToolsDialog } from "./tools-dialog.ts";
 import { VoicesList } from "./voices-page.ts";
 
@@ -106,7 +107,7 @@ export const WEBHOOKS = "#webhooks";
 export type Layout = readonly { title: string; items: readonly string[] }[];
 
 const MAIN: Layout = [
-  { title: "General", items: ["user.name", "app.openAtLogin", SETUP] },
+  { title: "General", items: ["user.name", "app.theme", "app.openAtLogin", SETUP] },
   { title: "Workspaces and recordings", items: ["recordings.root", WORKSPACES, "export.dir"] },
   {
     title: "Calls",
@@ -781,10 +782,15 @@ export class SettingsPage {
   // -------------------------------------------------------------------------
   // Rows
 
+  /** Appearance is the akou window's own: the page in a browser follows that browser. */
+  private windowOnly(key: string): boolean {
+    return key === "app.theme" && this.t.kind !== "window";
+  }
+
   /** One key's row, its control chosen by the key's type; null when this akou has no such key. */
   private keyRow(key: string): HTMLElement | null {
     const spec = this.schema[key];
-    if (!spec) return null;
+    if (!spec || this.windowOnly(key)) return null;
     const w = wordsFor(key);
     const value = this.settings[key];
     const id = `set-${key.replace(/[^a-z0-9]/gi, "-")}`;
@@ -809,6 +815,7 @@ export class SettingsPage {
       // Where one app cannot be recorded, the help says why instead of offering it.
       if (this.apps && "unavailable" in this.apps) help = `${capital(this.apps.unavailable)}.`;
     } else if (key === "capture.mic") controls = [this.micControl(id, String(value ?? ""))];
+    else if (key === "app.theme") controls = [themeGallery(id, w, String(value ?? ""))];
     else if (key === "asr.languages") controls = [this.languagesControl(id, value)];
     else if (key === "app.hotkey" && this.status.app?.hotkeyBlocked === "wayland") {
       // No shortcut akou could hold: the desktop's own, which runs the command line, is the way.
@@ -1705,9 +1712,10 @@ export class SettingsPage {
     }
   }
 
-  /** What a save says: the assistant's settings apply at once, so no note about a restart. */
+  /** What a save says: the theme and the assistant's settings apply at once: no restart note. */
   private savedNote(keys: string[], note: string | undefined): string {
-    return keys.every((k) => k.startsWith("provider.")) ? "Saved." : (note ?? "Saved.");
+    const atOnce = (k: string) => k === "app.theme" || k.startsWith("provider.");
+    return keys.every(atOnce) ? "Saved." : (note ?? "Saved.");
   }
 
   /** Saves several keys at once (the assistant's use), then reads and draws the page again. */
@@ -1760,7 +1768,7 @@ export class SettingsPage {
     const out: SearchItem[] = [];
     const subs = this.subs();
     const add = (key: string, where: string, sub: string | null) => {
-      if (!(key in this.schema)) return;
+      if (!(key in this.schema) || this.windowOnly(key)) return;
       const w = wordsFor(key);
       out.push({ label: w.label, help: w.help ?? "", where, go: () => this.goTo(key, sub) });
     };

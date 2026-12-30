@@ -272,4 +272,36 @@ describe("the share link, end to end over the wire", () => {
     ]);
     await rig.api("DELETE", "/share", {});
   });
+
+  test("a viewer gets whether an action is ticked, at first and when it changes, and cannot change it", async () => {
+    const n = await rig.api("POST", `/calls/${id}/notes`, { text: "[] send the list" });
+    const nid = n.body.note.id as string;
+    const r = await rig.api("POST", "/share", { call: id, notes: true });
+    const url = r.body.url as string;
+    const got = frames(url, 2);
+    await until(
+      async () => (await rig.api("GET", "/share")).body.shares[0].viewers > 0,
+      5000,
+      "the viewer",
+    );
+    await rig.api("PUT", `/calls/${id}/notes/${nid}/done`, { done: true });
+    const done = (await got).map((f) =>
+      JSON.parse(f.data).notes.map((x: { done?: boolean }) => x.done),
+    );
+    // The plain note has no state.
+    expect(done).toEqual([
+      [undefined, false],
+      [undefined, true],
+    ]);
+    const put = await fetch(`${new URL(url).origin}/v1/calls/${id}/notes/${nid}/done`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ done: false }),
+    });
+    expect(put.status).toBeGreaterThanOrEqual(400);
+    const left = (await rig.api("GET", `/calls/${id}/notes`)).body.notes;
+    expect(left.find((x: { id: string }) => x.id === nid).done).toBe(true);
+    await rig.api("DELETE", "/share", {});
+    await rig.api("DELETE", `/calls/${id}/notes/${nid}`);
+  });
 });

@@ -119,7 +119,8 @@ describe("[W3.3] the Call menu: what the next call records, picked for one call"
         // A pick is the page's alone: nothing was saved.
         expect((await rig.api("GET", "/config")).body.settings["capture.call"]).toBe("system");
 
-        // At 1024 px the button sits between the state word and Record, and the row does not spill.
+        // At 1024 px the button is past the state word and clear of Record, on its line or on one
+        // of its own (W3.22), and the row does not spill.
         await page.setViewportSize({ width: 1024, height: 700 });
         const box = async (sel: string) => {
           const b = await page.locator(sel).boundingBox();
@@ -130,7 +131,7 @@ describe("[W3.3] the Call menu: what the next call records, picked for one call"
         const pick = await box("#call-pick");
         const record = await box("#record");
         expect(pick.x).toBeGreaterThanOrEqual(state.x + state.width);
-        expect(pick.x + pick.width).toBeLessThanOrEqual(record.x);
+        expect(pick.x + pick.width <= record.x || pick.y + pick.height <= record.y).toBe(true);
         expect(await page.$eval("#controls", (e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 
         const mode = await recordOnce(rig, page, async () => {

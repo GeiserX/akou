@@ -52,6 +52,8 @@ import {
   knownPeople,
   languages,
   recordKey,
+  resumedCall,
+  speakerColour,
   speakerTotals,
   stateLabel,
   suggestReopen,
@@ -217,6 +219,10 @@ class App {
   /** The last live call the window saw, so each new one takes the window over once. */
   private seenLive: string | null = null;
   private follower: Follower | null = null;
+  /** Which came last, the app's status or the call's events, in order of arrival. */
+  private arrivals = 0;
+  private statusAt = 0;
+  private eventAt = 0;
   private hues = new HueBook();
   private disconnectedSince: number | null = null;
   /** When the app's status stream was lost, by the page's clock; apart, so a call switch keeps it. */
@@ -417,6 +423,7 @@ class App {
   private onStatus(s: AppStatus): void {
     const first = this.status === null;
     this.status = s;
+    this.statusAt = ++this.arrivals;
     titleBar(this.t.kind === "window" && s.app.platform === "darwin");
     this.modelsCard.update(s.models, true);
     this.askRoute();
@@ -493,6 +500,7 @@ class App {
     const f = new Follower(this.t, id, {
       changed: (c) => {
         if (f !== this.follower) return;
+        this.eventAt = ++this.arrivals;
         const animate = c.events.length < 20;
         // The final pass ending makes every live speaker label solid (W4.2): each row may change.
         const done = c.events.some((e) => e.type === "final.done");
@@ -507,7 +515,7 @@ class App {
             // clock: a line arriving now is timed by the page's clock, as the comment above says.
             this.lastLineAt = animate ? Date.now() : Math.max(this.lastLineAt ?? 0, e.t);
           }
-          if (e.type === "note" || e.type === "note.del") notes = true;
+          if (e.type === "note" || e.type.startsWith("note.")) notes = true;
           if (e.type.startsWith("speaker.")) speakers = true;
           if (e.type === "ask" || e.type === "answer") asked = true;
         }
@@ -577,6 +585,7 @@ class App {
       reopen: suggestReopen(this.t.kind, this.disconnectedSince, now),
       lines: this.transcript.count,
       setup: this.welcoming(),
+      resumed: this.resumed(),
     });
     const body = document.body;
     for (const c of ["ready", "recording", "paused", "saved", "offline", "failed", "other"]) {
@@ -604,7 +613,7 @@ class App {
     const empty = byId("empty");
     const shown = this.transcript.count > 0 || !byId("partial").hidden;
     empty.hidden = shown;
-    empty.textContent = v?.live
+    empty.textContent = this.doing().mine
       ? "Listening. A line appears each time someone pauses."
       : v?.call
         ? "No transcript lines in this call."
@@ -634,7 +643,7 @@ class App {
     // The player exists only when the open call has a recording to play (WINDOW section 5). A bar
     // that goes away takes its audio with it: Restart on a saved call must not leave it playing.
     const bar = byId("player-bar");
-    const noBar = on || !hasRecording(this.view());
+    const noBar = on || this.doing().mine || !hasRecording(this.view());
     if (noBar && !bar.hidden) this.player.stop();
     bar.hidden = noBar;
     document.body.classList.toggle("welcoming", on);
@@ -670,7 +679,7 @@ class App {
       meta.title = "";
       return;
     }
-    const seconds = v.live
+    const seconds = this.doing().mine
       ? null
       : v.parts().reduce((sum, p) => sum + (p.ended?.fileSeconds ?? 0), 0);
     meta.textContent = callHeadMeta({
@@ -812,7 +821,10 @@ class App {
       if (li.dataset.drawn !== drawn) {
         li.dataset.drawn = drawn;
         li.classList.toggle("voice", t.voice?.status === "named");
-        (li.querySelector("i") as HTMLElement).style.setProperty("--h", hue);
+        (li.querySelector("i") as HTMLElement).style.setProperty(
+          "--spk",
+          speakerColour(this.hues.hue(t.spk)),
+        );
         const who = li.querySelector(".who") as HTMLElement;
         fillWho(who, t.label, t.voice);
         // A name found by voice reads as one, unconfirmed; an offer says who it sounds like. The
@@ -892,9 +904,21 @@ class App {
     byId("copy-transcript").hidden = !v?.call;
   }
 
+  private resumed() {
+    return resumedCall(this.view(), this.status, this.statusAt > this.eventAt);
+  }
+
+  /** What the call on screen does now: by its events, or by the status while they lag behind. */
+  private doing(): { mine: boolean; muted: boolean; paused: boolean } {
+    const r = this.resumed();
+    if (r) return { mine: true, muted: r.muted, paused: r.state === "paused" };
+    const v = this.view();
+    return { mine: !!v?.live, muted: !!v?.muted, paused: v?.state === "paused" };
+  }
+
   private controls(v: CallView | null): void {
     const live = this.status?.live ?? null;
-    const mine = !!v?.live;
+    const { mine, muted, paused } = this.doing();
     const other = !!live && live.call !== this.callId;
     // The Call menu is for the next call: it waits while a start is on its way.
     this.callPicker.follow(this.starting || mine || other);
@@ -921,14 +945,13 @@ class App {
       byId("elapsed-text").textContent = formatDuration((Date.now() - first) / 1000);
     }
     // Quiet icon buttons: the label is their name for a screen reader and their tooltip.
-    const muteLabel = v?.muted ? "Unmute mic" : "Mute mic";
+    const muteLabel = muted ? "Unmute mic" : "Mute mic";
     const mute = byId<HTMLButtonElement>("mute");
     label(byId("mute-label"), muteLabel);
     mute.title = muteLabel;
-    mute.classList.toggle("on", !!v?.muted);
-    mute.setAttribute("aria-pressed", String(!!v?.muted));
+    mute.classList.toggle("on", muted);
+    mute.setAttribute("aria-pressed", String(muted));
     mute.disabled = !mine;
-    const paused = v?.state === "paused";
     const pause = byId<HTMLButtonElement>("pause");
     label(byId("pause-label"), paused ? "Resume" : "Pause");
     pause.title = paused ? "Resume" : "Pause";
@@ -945,6 +968,7 @@ class App {
       ? { kind: "lag", text: "akou is not running. Open it with `akou open`." }
       : banner({
           view: v,
+          resumed: this.resumed() !== null,
           now,
           lastLineAt: this.lastLineAt,
           callHeardAt: this.callHeardAt,
@@ -981,7 +1005,7 @@ class App {
     if (n?.progress !== undefined) bar.value = n.progress;
     // A failed pass is said aloud and offers Retry (WINDOW 17); never while the call records or a
     // pass runs, which the app refuses (409).
-    const failed = n?.state === "failed" && !v?.live && !run;
+    const failed = n?.state === "failed" && !this.doing().mine && !run;
     if (failed) el.setAttribute("role", "alert");
     else el.removeAttribute("role");
     byId("final-retry").hidden = !failed;
@@ -1027,7 +1051,8 @@ class App {
    */
   private drawHealth(v: CallView | null): void {
     for (const ch of ["mic", "call"] as const) {
-      const hState = healthDot(v, ch, this.levelAt !== null);
+      // While the events lag behind a restart, the health they tell is the stopped helper's.
+      const hState = healthDot(this.resumed() ? null : v, ch, this.levelAt !== null);
       const dot = byId(`health-${ch}`);
       dot.dataset.state = hState;
       dot.title = `${ch}: ${hState}`;
@@ -1417,12 +1442,12 @@ class App {
     byId("record").addEventListener("click", () => void this.record());
     byId("stop").addEventListener("click", () => void this.control("stop", this.liveTarget()));
     byId("mute").addEventListener("click", () => {
-      const v = this.view();
-      void this.control(v?.muted ? "unmute" : "mute", v?.live ? this.callId : null);
+      const { mine, muted } = this.doing();
+      void this.control(muted ? "unmute" : "mute", mine ? this.callId : null);
     });
     byId("pause").addEventListener("click", () => {
-      const v = this.view();
-      void this.control(v?.state === "paused" ? "resume" : "pause", v?.live ? this.callId : null);
+      const { mine, paused } = this.doing();
+      void this.control(paused ? "resume" : "pause", mine ? this.callId : null);
     });
     byId("restart").addEventListener("click", () => void this.control("restart", this.callId));
     byId("banner-action").addEventListener("click", (e) => {
@@ -1617,7 +1642,7 @@ class App {
   }
 
   private mayPlay(): boolean {
-    if (this.view()?.live) {
+    if (this.doing().mine) {
       // A recording call has no player (WINDOW section 5), so nothing may start audio it could not
       // pause. On Linux there is a second reason: PipeWire cannot keep the window's audio out of
       // the recording (DESIGN 2.3).

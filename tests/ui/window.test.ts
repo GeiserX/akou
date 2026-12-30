@@ -700,9 +700,10 @@ describe("the notepad (DESIGN 5.1)", () => {
           expect(await page.locator("#notes li.note.action").count()).toBe(1);
           // The marker is drawn as a glyph, not as text; an edit starts from the whole line.
           expect(await text(page, "#notes li.note.action .note-text")).toBe("move the build");
-          // [akou-dzm.9] The gutter is HH:MM, and an action says so under its text.
+          // [akou-dzm.9] The gutter is HH:MM, and an action says so to a screen reader.
           expect(await text(page, "#notes li.note.action .gutter")).toMatch(/^\d{2}:\d{2}$/);
-          expect(await text(page, "#notes li.note.action .tag")).toBe("Action");
+          expect(await text(page, "#notes li.note.action .vh")).toBe("Action: ");
+          await page.hover("#notes li.note.action");
           await page.click("#notes li.note.action .edit");
           expect(await page.inputValue("#notes li.note.action .note-edit")).toBe(
             "[] move the build",
@@ -713,14 +714,14 @@ describe("the notepad (DESIGN 5.1)", () => {
           // Edit and delete hidden until hover take no width: the text runs to the row's edge.
           const gap = await page.evaluate(() => {
             const row = document.querySelector("#notes li.note.action") as HTMLElement;
-            const t = row.querySelector(".note-text") as HTMLElement;
+            const t = row.querySelector(".note-body") as HTMLElement;
             return row.getBoundingClientRect().right - t.getBoundingClientRect().right;
           });
           expect(gap).toBeLessThan(16);
           await page.keyboard.type("? who owns it now");
           await page.keyboard.press("Enter");
-          await page.waitForSelector("#notes li.note.question .tag");
-          expect(await text(page, "#notes li.note.question .tag")).toBe("Open question");
+          await page.waitForSelector("#notes li.note.question .mark");
+          expect(await text(page, "#notes li.note.question .vh")).toBe("Question: ");
           // An agent's note is marked as the agent's.
           await rig.api(
             "POST",
@@ -729,8 +730,9 @@ describe("the notepad (DESIGN 5.1)", () => {
             { "x-akou-client": "claude-code" },
           );
           await page.waitForSelector("#notes li.note.agent");
-          expect(await text(page, "#notes li.note.agent .author")).toBe("agent claude-code");
+          expect(await text(page, "#notes li.note.agent .author")).toBe("claude-code");
           // The time gutter scrolls to the transcript there.
+          await page.hover("#notes li.note.human");
           await page.click("#notes li.note.human .gutter");
           await page.waitForSelector("#lines .row.flash");
         },
@@ -932,6 +934,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           const page = await rig.open(id);
           await page.waitForSelector("#lines .row >> nth=3");
           const row = `#notes li.note[data-id="${nid}"]`;
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
@@ -1078,6 +1081,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           const row = `#notes li.note[data-id="${nid}"]`;
           await page.waitForSelector(row);
           const edit = async (typed: string) => {
+            await page.hover(row);
             await page.click(`${row} .edit`);
             await page.waitForSelector(`${row} .note-edit`);
             await page.keyboard.press("End");
@@ -1161,6 +1165,7 @@ describe("the notepad (DESIGN 5.1)", () => {
             until(async () => (await text(page, "#toast")) === msg, 5000, `the toast "${msg}"`);
 
           // A transport error on the save when focus leaves: a toast, and the text stays to retry.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
@@ -1179,6 +1184,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           await page.waitForSelector(`${row} .note-edit`, { state: "detached", timeout: 5000 });
 
           // A refused save on Enter: the app's message, and the editor stays open with its text.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
@@ -1196,11 +1202,13 @@ describe("the notepad (DESIGN 5.1)", () => {
 
           // Edit on another note while this edit's save fails: this edit stays open and tracked,
           // the other waits until this one is saved.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
           await page.keyboard.type(" third");
           fail = "net";
+          await page.hover(otherRow);
           await page.click(`${otherRow} .edit`);
           await toastSays("the note was not saved");
           await page.waitForTimeout(300);
@@ -1217,10 +1225,12 @@ describe("the notepad (DESIGN 5.1)", () => {
           );
           await page.waitForSelector(`${row} .note-edit`, { state: "detached", timeout: 5000 });
           // Once it is saved, Edit on the other note opens it as usual, even straight from an edit.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           await page.keyboard.press("End");
           await page.keyboard.type(" fourth");
+          await page.hover(otherRow);
           await page.click(`${otherRow} .edit`);
           await page.waitForSelector(`${otherRow} .note-edit`, { timeout: 5000 });
           await until(
@@ -1264,6 +1274,7 @@ describe("the notepad (DESIGN 5.1)", () => {
           );
 
           // Deleted through another door while it is being edited: the row goes, edit and all.
+          await page.hover(row);
           await page.click(`${row} .edit`);
           await page.waitForSelector(`${row} .note-edit`);
           expect((await rig.api("DELETE", `/calls/${id}/notes/${nid}`, {})).status).toBe(200);
@@ -3283,6 +3294,68 @@ describe("the share viewer (DESIGN 8.3)", () => {
     },
     UI_TIMEOUT,
   );
+});
+
+describe("[W3.1] a call restarted while its events are slow to arrive", () => {
+  for (const [how, reason] of [
+    ["ended unexpectedly", "crashed"],
+    ["interrupted", "helper-exit"],
+    ["saved", "stop"],
+  ] as const)
+    test(
+      `${how}, then restarted: the window records and offers Stop at once, not when the events come`,
+      async () => {
+        let id = "";
+        const recent = Date.now() - 60_000;
+        const seed = (home: string) => {
+          id = seedCall(home, (b) => {
+            b.created({ title: "Weekly" }, recent);
+            b.partStarted(1, recent);
+            b.partEnded(1, reason, 5);
+            if (reason !== "crashed")
+              b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
+            if (reason === "stop")
+              b.add({ type: "final.failed", step: "decode", error: "no model" } as never);
+          }).id;
+        };
+        await withRig({ seed }, async (rig) => {
+          const page = await rig.open(id);
+          await until(async () => (await text(page, "#state")) === how, 5000, how);
+          expect(await page.isVisible("#restart")).toBe(true);
+          expect(await page.isVisible("#player-bar")).toBe(true);
+          expect(await page.isVisible("#banner")).toBe(reason === "helper-exit");
+          expect(await page.isVisible("#final-retry")).toBe(reason === "stop");
+          expect(await text(page, "#meta")).toContain("5 s");
+          // From here on the call's own stream is down; the status stream still answers.
+          const held = "**/api/v1/calls/*/stream";
+          await page.route(held, (r) => r.abort());
+          await page.evaluate(() => dispatchEvent(new Event("online")));
+          expect((await rig.api("POST", `/calls/${id}/restart`)).status).toBeLessThan(300);
+          await until(async () => (await text(page, "#state")) === "rec", 3000, "rec");
+          expect(await page.isVisible("#stop")).toBe(true);
+          expect(await text(page, "#stop")).toBe("Stop");
+          expect(await page.isVisible("#restart")).toBe(true);
+          expect(await text(page, "#meta")).not.toContain("akou stopped");
+          // Nothing else on the page still speaks of the call that had ended.
+          expect(await page.isVisible("#banner")).toBe(false);
+          expect(await page.isVisible("#player-bar")).toBe(false);
+          expect(await page.isVisible("#final-retry")).toBe(false);
+          expect(await text(page, "#meta")).not.toContain("5 s");
+          expect(await text(page, "#empty")).toStartWith("Listening.");
+          // Stop works from here, and the window says saved once the events are back.
+          await page.click("#stop");
+          await until(
+            async () => (await rig.api("GET", "/status")).body.live === null,
+            8000,
+            "the call stopped",
+          );
+          await page.unroute(held);
+          await until(async () => (await text(page, "#state")) === "saved", 10_000, "saved");
+          expect(await page.isVisible("#stop")).toBe(false);
+        });
+      },
+      UI_TIMEOUT,
+    );
 });
 
 describe("the welcome: readiness drives the shell (WINDOW section 10)", () => {
