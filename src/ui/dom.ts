@@ -108,6 +108,26 @@ function holdAction(el: HTMLElement): void {
 }
 
 /**
+ * An open dialog covers the page, and the dialogs under it, and shuts them off from a pointer and a
+ * screen reader: the message goes in the topmost one, and in the page when none is open.
+ */
+function placeToast(el: HTMLElement): void {
+  const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  const to = dialog ?? document.body;
+  if (el.parentElement !== to) to.append(el);
+  dialog?.addEventListener("close", toastOut, { once: true });
+}
+
+/**
+ * Takes the message out of a dialog that closed. One function for all, so a dialog given it twice
+ * runs it once; looked up in the dialog, which may have left the page already.
+ */
+function toastOut(e: Event): void {
+  const el = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("#toast");
+  if (el) placeToast(el);
+}
+
+/**
  * A short message at the top of the window; errors in red. An `action` (a fix's Undo) is a button
  * after the text, and keeps the message up a little longer; a later message moves it aside rather
  * than replacing it.
@@ -119,16 +139,7 @@ export function toast(
 ): void {
   const el = byId("toast");
   holdAction(el);
-  // An open dialog covers the page and shuts it off from a pointer and a screen reader: the message
-  // goes in the dialog, and comes back out when it closes.
-  const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
-  if (dialog && el.parentElement !== dialog) {
-    dialog.append(el);
-    const back = () => {
-      if (el.parentElement === dialog) document.body.append(el);
-    };
-    dialog.addEventListener("close", back, { once: true });
-  }
+  placeToast(el);
   el.textContent = message;
   el.className = kind;
   el.hidden = false;
