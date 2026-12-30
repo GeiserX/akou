@@ -302,7 +302,7 @@ export const THEMES = {
       // teal #179299, darker
       spk5: "#007379",
       // yellow #df8e1d, darker
-      spk6: "#8a6100",
+      spk6: "#896000",
       // pink #ea76cb, darker
       spk7: "#aa3b90",
       // blue #1e66f5, darker
@@ -411,18 +411,18 @@ export const THEMES = {
       agent4: "#92b3d3",
       "agent-text": "#d8dee9",
       // nord12 #d08770, lighter
-      spk1: "#dd9170",
+      spk1: "#e0997b",
       spk2: "#a3be8c",
       // nord15 #b48ead, lighter
-      spk3: "#c28fd0",
+      spk3: "#c89ad4",
       // nord11 #bf616a, lighter
-      spk4: "#ee7f8c",
+      spk4: "#f08e99",
       spk5: "#88c0d0",
       spk6: "#ebcb8b",
       // nord15 #b48ead, lighter
       spk7: "#eab8d6",
       // nord10 #5e81ac, lighter
-      spk8: "#7f9fe0",
+      spk8: "#8daae3",
       off: "#697690",
       knob: "#eceff4",
       on: "#a3be8c",
@@ -578,7 +578,7 @@ export const THEMES = {
       // #787c99, lighter
       dim: "#a4a8c7",
       // #787c99, lighter
-      faint: "#868aa8",
+      faint: "#888ca9",
       accent: "#7aa2f7",
       "on-accent": "#16161e",
       rec: "#f7768e",
@@ -707,14 +707,18 @@ export const THEMES = {
       agent3: "#bc4c00",
       agent4: "#0969da",
       "agent-text": "#454c54",
-      spk1: "#bc4c00",
+      // severe #bc4c00, darker
+      spk1: "#ba4b00",
       spk2: "#1a7f37",
-      spk3: "#8250df",
+      // done #8250df, darker
+      spk3: "#7f4edb",
       spk4: "#d1242f",
-      spk5: "#1b7c83",
+      // teal #1b7c83, darker
+      spk5: "#1b7a81",
       // fgColor-attention #9a6700, darker
       spk6: "#8a6a00",
-      spk7: "#bf3989",
+      // sponsors #bf3989, darker
+      spk7: "#bc3786",
       spk8: "#0969da",
       off: "#818b98",
       knob: "#ffffff",
@@ -731,9 +735,10 @@ export const THEMES = {
       bg: "#000000",
       panel: "#000000",
       raised: "#141414",
-      line: "#595959",
+      // The row under the pointer and the open call: its times are 7.3:1 on it.
+      line: "#484848",
       line2: "#6b6b6b",
-      chosen: "#595959",
+      chosen: "#484848",
       fg: "#ffffff",
       dim: "#f0f0f0",
       faint: "#e6e6e6",
