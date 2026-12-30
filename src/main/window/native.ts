@@ -19,7 +19,7 @@ import type { IndicatorRpc } from "../../ui/indicator-protocol.ts";
 import type { PillRpc } from "../../ui/pill-protocol.ts";
 import type { AkouRpc } from "../../ui/protocol.ts";
 import type { ThemeId } from "../../ui/themes.ts";
-import { dressWindow, whenPainted } from "./chrome.ts";
+import { dressedAtOpen, dressWindow, whenPainted } from "./chrome.ts";
 import {
   FLOATING_MASK,
   type NativeTray,
@@ -95,8 +95,7 @@ export function electrobunUi(): NativeUi {
     const win = new BrowserWindow({ ...o, ...(theme ? { preload: themeScript(theme) } : {}) });
     windows.add(win);
     if (!o?.transparent) backed.add(win);
-    // Under System a new window is the system's already.
-    if (theme) dress(win);
+    if (dressedAtOpen(theme, process.platform)) dress(win);
     // A change while the page still loads reaches no page, so the loaded one is told again.
     win.webview?.on("dom-ready", () => win.webview?.executeJavascript(themeScript(theme)));
     win.on("close", () => {
