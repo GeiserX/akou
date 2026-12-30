@@ -8,7 +8,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import config, { BUILT } from "../electrobun.config.ts";
 import { stylesheet, VIEW_CSS } from "../src/main/window/bundle.ts";
-import { captionAttributes, colorref, whenPainted } from "../src/main/window/chrome.ts";
+import {
+  captionAttributes,
+  colorref,
+  darkApps,
+  dressedAtOpen,
+  whenPainted,
+} from "../src/main/window/chrome.ts";
 import { HUES, speakerColour, YOU_HUE } from "../src/ui/model.ts";
 import {
   THEMES,
@@ -93,6 +99,9 @@ const over = (a: string, b: string, share: number) =>
     })
     .join("")}`;
 
+/** The line being played, which `.row.playing` in theme.css tints with 6 % of the text's colour. */
+const playing = (t: Theme) => over(t.colours.fg, t.colours.bg, 0.06);
+
 /** What is too faint in a theme: `faint on panel 2.6 < 4.5`. */
 function tooFaint(t: Theme, rules: Rule[]): string[] {
   return rules.flatMap(([colours, on, least]) =>
@@ -135,6 +144,16 @@ describe("every theme", () => {
       test("text is at least 4.5:1 on each surface it is on", () => {
         expect(tooFaint(t, TEXT)).toEqual([]);
       });
+      test("a line's text and its speaker are at least 4.5:1 while it plays", () => {
+        const on = playing(t);
+        const text: Token[] = ["fg", "dim", "faint", "you", ...SPEAKERS];
+        expect(
+          text.flatMap((c) => {
+            const r = contrast(t.colours[c], on);
+            return r < 4.5 ? [`${c} ${r.toFixed(2)}`] : [];
+          }),
+        ).toEqual([]);
+      });
       test("marks are at least 3:1: the focus ring, the recording red, the switches", () => {
         expect(tooFaint(t, MARKS)).toEqual([]);
       });
@@ -172,6 +191,9 @@ describe("every theme", () => {
   test("High Contrast has its text at 7:1 and its controls' borders at 3:1", () => {
     const rules: Rule[] = [
       [["fg", "dim", "faint", "info", "accent", "rec-text", "ok", "warn"], SURFACES, 7],
+      // The open call and the one under the pointer; the chosen segment.
+      [["fg", "dim", "faint"], ["line"], 7],
+      [["fg"], ["chosen"], 7],
       [["line2"], SURFACES, 3],
     ];
     expect(tooFaint(THEMES["high-contrast"], rules)).toEqual([]);
@@ -280,6 +302,25 @@ describe("the window around the page", () => {
       [35, 0xffffffff],
       [36, 0xffffffff],
     ]);
+  });
+
+  test("under System, Windows' title bar is dark on a dark desktop, from the first window on", () => {
+    expect(captionAttributes(null, true)[0]).toEqual([20, 1]);
+    // A theme's own scheme wins over the desktop's.
+    expect(captionAttributes(THEMES["github-light"], true)[0]).toEqual([20, 0]);
+    const answer = (v: string) =>
+      `\r\nHKEY_CURRENT_USER\\Software\\X\r\n    AppsUseLightTheme    REG_DWORD    ${v}\r\n\r\n`;
+    expect(darkApps(answer("0x0"))).toBe(true);
+    expect(darkApps(answer("0x1"))).toBe(false);
+    // A Windows that never had the switch is light.
+    expect(darkApps("")).toBe(false);
+    // The other desktops dress a new System window by themselves.
+    expect(["win32", "darwin", "linux"].map((p) => dressedAtOpen(null, p))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(dressedAtOpen("nord", "darwin")).toBe(true);
   });
 
   test("a window shows once its page is painted, at once from then on, and never after it closed", async () => {

@@ -3314,12 +3314,18 @@ describe("[W3.1] a call restarted while its events are slow to arrive", () => {
             b.partEnded(1, reason, 5);
             if (reason !== "crashed")
               b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
+            if (reason === "stop")
+              b.add({ type: "final.failed", step: "decode", error: "no model" } as never);
           }).id;
         };
         await withRig({ seed }, async (rig) => {
           const page = await rig.open(id);
           await until(async () => (await text(page, "#state")) === how, 5000, how);
           expect(await page.isVisible("#restart")).toBe(true);
+          expect(await page.isVisible("#player-bar")).toBe(true);
+          expect(await page.isVisible("#banner")).toBe(reason === "helper-exit");
+          expect(await page.isVisible("#final-retry")).toBe(reason === "stop");
+          expect(await text(page, "#meta")).toContain("5 s");
           // From here on the call's own stream is down; the status stream still answers.
           const held = "**/api/v1/calls/*/stream";
           await page.route(held, (r) => r.abort());
@@ -3330,6 +3336,12 @@ describe("[W3.1] a call restarted while its events are slow to arrive", () => {
           expect(await text(page, "#stop")).toBe("Stop");
           expect(await page.isVisible("#restart")).toBe(true);
           expect(await text(page, "#meta")).not.toContain("akou stopped");
+          // Nothing else on the page still speaks of the call that had ended.
+          expect(await page.isVisible("#banner")).toBe(false);
+          expect(await page.isVisible("#player-bar")).toBe(false);
+          expect(await page.isVisible("#final-retry")).toBe(false);
+          expect(await text(page, "#meta")).not.toContain("5 s");
+          expect(await text(page, "#empty")).toStartWith("Listening.");
           // Stop works from here, and the window says saved once the events are back.
           await page.click("#stop");
           await until(

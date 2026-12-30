@@ -108,7 +108,7 @@ xattr -dr com.apple.quarantine /Applications/akou.app
 
 ## A call says "ended unexpectedly"
 
-**Why.** akou itself stopped while the call was recording: the computer lost power or restarted, someone ended akou, or the system closed it because memory ran out. akou finds this out at its next start, so it cannot say which one it was. `~/.config/akou/app.log` has a line with the call's id and the time of that start.
+**Why.** akou itself stopped while the call was recording: the computer lost power or restarted, someone ended akou, or the system closed it because memory ran out. akou finds this out at its next start, so it cannot say which one it was. `~/.config/akou/app.log` (`%APPDATA%\akou\app.log` on Windows) has a line with the call's id and the time of that start.
 
 **What is kept.** The audio and the lines akou had saved. The last seconds of both can be missing, most of all after a power cut.
 
@@ -142,6 +142,6 @@ Open an issue on the [issues page](https://github.com/GeiserX/akou/issues) with:
 
 - the output of `akou doctor`, which checks the models, the helper, the token, the API and the permissions;
 - the output of `akou --version`, and your macOS version;
-- the log that goes with the problem: a call's `logs/` folder inside its folder under `~/Recordings/akou`, and `~/.config/akou/app.log`, the app's own log (`app.log.1` is the one before it). It names calls by id only, never a title or a word said.
+- the log that goes with the problem: a call's `logs/` folder inside its folder under `~/Recordings/akou`, and `~/.config/akou/app.log` (`%APPDATA%\akou\app.log` on Windows), the app's own log (`app.log.1` is the one before it). It names calls by id only, never a title or a word said.
 
 Never attach a recording, a transcript or notes from a real call. To report a security problem, follow the [security policy](https://github.com/GeiserX/akou/blob/main/SECURITY.md) and do not open a public issue.

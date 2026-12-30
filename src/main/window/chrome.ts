@@ -14,6 +14,7 @@
  */
 
 import { dlopen, FFIType, type Pointer } from "bun:ffi";
+import { execFileSync } from "node:child_process";
 import { THEMES, type Theme, type ThemeId } from "../../ui/themes.ts";
 
 /** `#rrggbb` as three numbers from 0 to 255. */
@@ -31,10 +32,41 @@ const DWMWA_CAPTION_COLOR = 35;
 const DWMWA_TEXT_COLOR = 36;
 const DWMWA_COLOR_DEFAULT = 0xffffffff;
 
-/** The title bar's attributes under a theme, or the system's own. */
-export function captionAttributes(t: Theme | null): [attribute: number, value: number][] {
+const APP_MODE = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+
+/** Whether Windows shows apps dark, in `reg.exe`'s answer; with no such value it is light. */
+export const darkApps = (answer: string): boolean =>
+  /AppsUseLightTheme\s+REG_DWORD\s+0x0\s/.test(answer);
+
+function desktopIsDark(): boolean {
+  try {
+    return darkApps(
+      execFileSync("reg.exe", ["query", APP_MODE, "/v", "AppsUseLightTheme"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 2000,
+        windowsHide: true,
+      }),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a new window is dressed at once. Under System it is the system's already, but for the
+ * title bar of Windows, which is light until told otherwise.
+ */
+export const dressedAtOpen = (id: ThemeId | null, platform: string): boolean =>
+  id !== null || platform === "win32";
+
+/** The title bar's attributes under a theme, or the system's own, dark on a dark desktop. */
+export function captionAttributes(
+  t: Theme | null,
+  desktopDark = false,
+): [attribute: number, value: number][] {
   return [
-    [DWMWA_USE_IMMERSIVE_DARK_MODE, t?.scheme === "dark" ? 1 : 0],
+    [DWMWA_USE_IMMERSIVE_DARK_MODE, (t ? t.scheme === "dark" : desktopDark) ? 1 : 0],
     [DWMWA_CAPTION_COLOR, t ? colorref(t.colours.panel) : DWMWA_COLOR_DEFAULT],
     [DWMWA_TEXT_COLOR, t ? colorref(t.colours.fg) : DWMWA_COLOR_DEFAULT],
   ];
@@ -122,7 +154,7 @@ export function dressWindow(
       );
   } else if (platform === "win32" && o.backed) {
     dwm ??= openDwm();
-    for (const [attribute, value] of captionAttributes(t))
+    for (const [attribute, value] of captionAttributes(t, !t && desktopIsDark()))
       dwm.DwmSetWindowAttribute(win, attribute, new Uint32Array([value]), 4);
   }
 }

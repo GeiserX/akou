@@ -353,6 +353,10 @@ describe("[W15.2] every text can be read in every theme", () => {
         await page.waitForSelector("#lines .row >> nth=8");
         await page.click("#notes .tick >> nth=0");
         await page.waitForSelector("#notes .note.done");
+        // Every line as the player marks the one it plays.
+        await page.evaluate(() => {
+          for (const r of document.querySelectorAll("#lines .row")) r.classList.add("playing");
+        });
         const w = await windowPage(rig, { platform: "darwin" });
         await openSettings(w.page);
         const bad: string[] = [];
@@ -386,6 +390,11 @@ describe("[W15.2] every text can be read in every theme", () => {
           }
         }
         expect(bad).toEqual([]);
+        // High Contrast promises 7:1: the list of calls, with the open one and one under the pointer.
+        await w.page.evaluate(themeScript("high-contrast"));
+        await w.page.hover("#calls li button");
+        await settle(w.page);
+        expect((await faintText(w.page, 7)).filter((x) => x.includes(" calls"))).toEqual([]);
         // Positive control: one faint word is found.
         await page.evaluate(() => {
           (document.querySelector("#lines .row time") as HTMLElement).style.color = "#444";
