@@ -51,18 +51,33 @@ const name: Command = {
 
 const note: Command = {
   name: "note",
-  summary: "Add a line to the call's notepad, or edit or delete one",
-  usage: 'akou note "TEXT" | akou note --edit ID "TEXT" | akou note --del ID   [-c CALL] [--json]',
+  summary: "Add a line to the call's notepad, edit or delete one, or tick an action",
+  usage:
+    'akou note "TEXT" | akou note --edit ID "TEXT" | akou note --del ID | akou note --done ID | akou note --undone ID   [-c CALL] [--json]',
   flags: {
     call: callFlag("live"),
     edit: { type: "string", value: "ID", desc: "replace the text of this note" },
     del: { type: "string", value: "ID", desc: "delete this note" },
+    done: { type: "string", value: "ID", desc: "tick this action" },
+    undone: { type: "string", value: "ID", desc: "untick this action" },
   },
   examples: ['akou note "ship on Friday"', 'akou note --edit n0001 "ship on Thursday"'],
   run: async (ctx, p) => {
     const text = p.positional.join(" ").trim();
     const del = str(p, "del");
     const edit = str(p, "edit");
+    const done = str(p, "done");
+    const undone = str(p, "undone");
+    const tick = done ?? undone;
+    if (tick !== undefined) {
+      const ids = [del, edit, done, undone].filter((x) => x !== undefined);
+      if (text !== "" || ids.length > 1)
+        return usage(ctx, "note --done and --undone take only the id");
+      const r = await api(ctx, "PUT", `/calls/${ref(p)}/notes/${enc(tick)}/done`, {
+        body: { done: done !== undefined },
+      });
+      return finish(ctx, r, (x) => `${x.id} is ${x.done ? "done" : "open"}`);
+    }
     if (del !== undefined) {
       if (text !== "" || edit !== undefined) return usage(ctx, "note --del takes only the id");
       const r = await api(ctx, "DELETE", `/calls/${ref(p)}/notes/${enc(del)}`);

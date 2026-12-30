@@ -396,6 +396,7 @@ const REEXPORT_ON: ReadonlySet<string> = new Set([
   "vocab.propose",
   "note",
   "note.del",
+  "note.done",
 ]);
 
 /** The window, when there is one. The ElectroBun shell implements it; headless has none. */

@@ -363,6 +363,7 @@ const OUT = {
   unmerge: z.object({ spk: z.string() }),
   id: z.object({ id: z.string() }),
   note: z.object({ id: z.string(), rev: INT }),
+  noteDone: z.object({ id: z.string(), done: z.boolean() }),
   template: z.object({
     name: z.string(),
     bundled: z.boolean(),
@@ -592,6 +593,7 @@ export const TOOLS: Readonly<Record<string, { title: string; hints: Hints; less?
   akou_voice_forget: { title: "Forget a voice", hints: REMOVES },
   akou_add_note: { title: "Add a note", hints: WRITE },
   akou_edit_note: { title: "Edit a note", hints: IDEMPOTENT },
+  akou_note_done: { title: "Tick an action", hints: IDEMPOTENT },
   akou_delete_note: { title: "Delete a note", hints: REMOVES },
   akou_get_notes: { title: "Read the notepad", hints: READ, less: "page with `offset`" },
   akou_remember: { title: "Remember a fact", hints: WRITE },
@@ -1442,6 +1444,29 @@ export function createMcpServer(o: McpOptions): McpServer {
       return asResult(r, (b) => ({
         text: `Edited ${b.note.id} (rev ${b.note.rev})`,
         data: { id: String(b.note.id), rev: b.note.rev },
+      }));
+    },
+  );
+
+  tool(
+    "akou_note_done",
+    {
+      description:
+        "Tick an action in the notepad, or untick it with `done: false`, by its id from akou_get_notes. Only actions have `done` there.",
+      inputSchema: z.object({
+        id: z.string().min(1).describe('The action\'s id from akou_get_notes, such as "n0003".'),
+        done: z.boolean().default(true).describe("False unticks it."),
+        call: CALL,
+      }),
+      outputSchema: OUT.noteDone,
+    },
+    async (a) => {
+      const r = await req("PUT", `/calls/${id(a.call)}/notes/${id(a.id)}/done`, {
+        body: { done: a.done },
+      });
+      return asResult(r, (b) => ({
+        text: `${b.id} is ${b.done ? "done" : "open"}`,
+        data: { id: String(b.id), done: b.done },
       }));
     },
   );

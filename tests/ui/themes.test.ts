@@ -226,6 +226,33 @@ describe("[W15.7] the gallery of themes", () => {
   );
 });
 
+const NOTES: [text: string, by: string][] = [
+  ["# Launch", "user"],
+  ["[] Ana sends the list", "user"],
+  ["[] Ben checks the box", "agent:one"],
+  ["? who tells the testers", "agent:two"],
+  ["- the build moves on Friday", "agent:three"],
+  ["plain words", "agent:four"],
+];
+
+/** The colours of the notes' marks as the page draws them. */
+const noteMarks = (page: Page) =>
+  page.evaluate(() => {
+    const of = (sel: string, pseudo?: string) =>
+      getComputedStyle(document.querySelector(`#notes ${sel}`) as Element, pseudo);
+    return {
+      lines: [0, 1, 2, 3].map((n) => of(`.note[data-line="${n}"]`).borderLeftColor),
+      question: of(".note.question .mark", "::after").color,
+      box: of(".tick:not(:checked)").borderTopColor,
+      ticked: of(".tick:checked").backgroundColor,
+      tick: of(".tick:checked", "::after").borderBottomColor,
+      struck: [
+        of(".note.done .note-text").textDecorationColor,
+        of(".note.done .note-text").textDecorationLine,
+      ],
+    };
+  });
+
 describe("[W15.2] every text can be read in every theme", () => {
   test(
     "the draft window and what hangs under the pill; the two islands stay black",
@@ -302,13 +329,27 @@ describe("[W15.2] every text can be read in every theme", () => {
             w0: T0 + i * 1000,
             text: "yes",
           });
+        // Every kind of note, one of each agent's line, and an action that is done.
+        for (const [i, [text, by]] of NOTES.entries())
+          b.add({
+            type: "note",
+            id: `n000${i + 1}`,
+            rev: 1,
+            text,
+            w: T0 + i * 1000,
+            afterSeq: 3,
+            by,
+          } as never);
         b.partEnded(1, "stop", 12);
         b.add({ type: "call.ended", reason: "stop" });
       }).id;
       const rig = await uiRig({ home: t.dir });
       try {
         const page = await rig.open(id);
+        await page.setViewportSize({ width: 1280, height: 1000 });
         await page.waitForSelector("#lines .row >> nth=8");
+        await page.click("#notes .tick >> nth=0");
+        await page.waitForSelector("#notes .note.done");
         const w = await windowPage(rig, { platform: "darwin" });
         await openSettings(w.page);
         const bad: string[] = [];
@@ -318,6 +359,19 @@ describe("[W15.2] every text can be read in every theme", () => {
             await settle(p);
             bad.push(...(await faintText(p)).map((x) => `${theme}: ${x}`));
           }
+          // What is drawn, not written, in the notes: `tests/themes.test.ts` measures these tokens.
+          const c = THEMES[theme].colours;
+          expect([theme, await noteMarks(page)]).toEqual([
+            theme,
+            {
+              lines: [c.agent, c.agent2, c.agent3, c.agent4].map(css),
+              question: css(c.warn),
+              box: css(c.dim),
+              ticked: css(c.ok),
+              tick: css(c["on-ok"]),
+              struck: [css(c.dim), "line-through"],
+            },
+          ]);
           await page.click("#lines .row .who >> nth=1");
           await page.waitForSelector("#popover");
           bad.push(...(await faintText(page)).map((x) => `${theme}: ${x}`));

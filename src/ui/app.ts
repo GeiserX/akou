@@ -508,7 +508,7 @@ class App {
             // clock: a line arriving now is timed by the page's clock, as the comment above says.
             this.lastLineAt = animate ? Date.now() : Math.max(this.lastLineAt ?? 0, e.t);
           }
-          if (e.type === "note" || e.type === "note.del") notes = true;
+          if (e.type === "note" || e.type.startsWith("note.")) notes = true;
           if (e.type.startsWith("speaker.")) speakers = true;
           if (e.type === "ask" || e.type === "answer") asked = true;
         }

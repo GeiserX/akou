@@ -65,6 +65,7 @@ const ANNOTATIONS: Record<string, Hints> = {
   akou_voice_forget: DESTRUCTIVE,
   akou_add_note: WRITE,
   akou_edit_note: IDEMPOTENT,
+  akou_note_done: IDEMPOTENT,
   akou_delete_note: DESTRUCTIVE,
   akou_get_notes: READ,
   akou_remember: WRITE,

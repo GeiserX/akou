@@ -7,7 +7,7 @@
  *
  * The box is the top of the side column, always there (WINDOW section 6.2). Under it the column
  * shows one question and its answer card: the last one asked here, or, until one is, the call's
- * last answered question from the log.
+ * last answered question from the log. A click on the question folds what is under it.
  *
  * Presets, in a small menu on the input, come from `GET /presets` (PROGRAMMABILITY PG-F2): the
  * shipped files ("Catch me up", "Was my name mentioned?", "Decisions so far", "Action items", and
@@ -108,6 +108,30 @@ const WORDS = {
 /** An excerpt line as the pack renders it, `#l000031 15:41:07 Ben: text`, without the line id. */
 export function excerptLine(line: string): string {
   return line.replace(/^#[lf]\d{6,} /, "");
+}
+
+/** A question as the button that folds what is under it, and opens it again. */
+function foldable(q: string, ...under: HTMLElement[]): HTMLElement[] {
+  const body = h("div", {}, ...under);
+  const word = h("span", { class: "fold-word", attrs: { "aria-hidden": "true" } }, "Hide");
+  const fold = h(
+    "button",
+    {
+      class: "fold",
+      type: "button",
+      attrs: { "aria-expanded": "true" },
+      on: {
+        click: () => {
+          body.hidden = !body.hidden;
+          fold.setAttribute("aria-expanded", String(!body.hidden));
+          word.textContent = body.hidden ? "Show" : "Hide";
+        },
+      },
+    },
+    h("span", { class: "question" }, q),
+    word,
+  );
+  return [fold, body];
 }
 
 /** The status words for one answer: who answered it. */
@@ -376,7 +400,7 @@ export class AskPane {
       h("div", { class: "lbl" }, "Answer", status),
       answer,
     );
-    const root = h("section", { class: "qa" }, h("p", { class: "question" }, q), card, cards);
+    const root = h("section", { class: "qa" }, ...foldable(q, card, cards));
     return { root, cards, status, answer, card };
   }
 
@@ -532,13 +556,8 @@ export class AskPane {
       "Looking in the call…",
     );
     const cards = h("div", { class: "evidence" });
-    const root = h(
-      "section",
-      { class: "qa search" },
-      h("p", { class: "question" }, q),
-      found,
-      cards,
-    );
+    const below = h("div", {}, found, cards);
+    const root = h("section", { class: "qa search" }, ...foldable(q, below));
     replace(this.out, root);
     const failed = (message: string) => {
       found.textContent = `The search failed: ${message}`;
@@ -586,7 +605,7 @@ export class AskPane {
             .then(
               (c) => {
                 if (!cancelled && c.status === 200 && typeof c.body?.handoff === "string")
-                  root.append(this.copyContext(c.body.handoff));
+                  below.append(this.copyContext(c.body.handoff));
               },
               () => {},
             );

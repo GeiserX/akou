@@ -9,7 +9,7 @@
  */
 
 import { formatWall } from "../core/log/clock.ts";
-import type { CallView } from "../core/log/fold.ts";
+import { type CallView, isAction, type NoteView } from "../core/log/fold.ts";
 import { foldText } from "../core/vocab/correct.ts";
 import { type FinalStep, finalText } from "../main/asr/final-text.ts";
 import { type ShownVoice, shownVoices, voiceLabel } from "../main/query/render.ts";
@@ -531,11 +531,69 @@ export function askUnavailable(reason: string | undefined, kind: string | undefi
 
 /** The markers the notepad knows: `- `, `[] ` (action), `? ` (open question), `# ` (section). */
 export function noteKind(text: string): "text" | "bullet" | "action" | "question" | "section" {
-  if (text.startsWith("[] ") || text.startsWith("[ ] ")) return "action";
+  if (isAction(text)) return "action";
   if (text.startsWith("? ")) return "question";
   if (text.startsWith("# ")) return "section";
   if (text.startsWith("- ")) return "bullet";
   return "text";
+}
+
+/** A note's words without the marker its kind is read from. */
+export function noteWords(text: string): string {
+  return noteKind(text) === "text" ? text : text.replace(/^(?:\[ ?\]|[-?#]) /, "");
+}
+
+/** The agent that wrote a note, by its client's name; null for the user's own and for a fix's. */
+export function noteAgent(n: NoteView): string | null {
+  return n.author === "agent" && n.from !== "fix"
+    ? (n.client ?? n.by.slice("agent:".length))
+    : null;
+}
+
+/**
+ * Who wrote the call's notes, with how many each: the user, the agents in the order they first
+ * wrote (so an agent keeps its line while others join), then the lines akou wrote from fixes. The
+ * counts add up to all the notes.
+ */
+export function noteAuthors(
+  notes: readonly NoteView[],
+): { name: string; count: number; agent: number | null }[] {
+  const agents = new Map<string, number>();
+  let mine = 0;
+  let fixes = 0;
+  for (const n of [...notes].sort((a, b) => a.seq - b.seq)) {
+    const agent = noteAgent(n);
+    if (agent !== null) agents.set(agent, (agents.get(agent) ?? 0) + 1);
+    else if (n.from === "fix") fixes++;
+    else mine++;
+  }
+  return [
+    { name: "You", count: mine, agent: null },
+    ...[...agents].map(([name, count], agent) => ({ name, count, agent })),
+    { name: "Fixes", count: fixes, agent: null },
+  ].filter((a) => a.count > 0);
+}
+
+export type NoteFilter = "all" | "action" | "question";
+
+/** The notes a filter shows, each under its own section's heading. `keep` always shows. */
+export function filterNotes(
+  notes: readonly NoteView[],
+  filter: NoteFilter,
+  keep: string | null = null,
+): NoteView[] {
+  if (filter === "all") return [...notes];
+  const out: NoteView[] = [];
+  let heading: NoteView | null = null;
+  for (const n of notes) {
+    const kind = noteKind(n.text);
+    if (kind === "section") heading = n;
+    if (kind !== filter && n.id !== keep) continue;
+    if (heading && heading !== n) out.push(heading);
+    heading = null;
+    out.push(n);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

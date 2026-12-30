@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { formatWall } from "../src/core/log/clock.ts";
-import { fold, type Line } from "../src/core/log/fold.ts";
+import { fold, type Line, type NoteView } from "../src/core/log/fold.ts";
 import { AnthropicProvider } from "../src/main/llm/anthropic.ts";
 import { pickHarness } from "../src/main/llm/harness.ts";
 import { OpenAiCompatibleProvider } from "../src/main/llm/openai-compatible.ts";
@@ -20,6 +20,7 @@ import {
   dayLabel,
   defaultWorkspace,
   FELL_BACK_FOR_MS,
+  filterNotes,
   finalNote,
   formatDuration,
   groupCalls,
@@ -29,7 +30,9 @@ import {
   healthDot,
   knownPeople,
   languages,
+  noteAuthors,
   noteMarks,
+  noteWords,
   playingLine,
   positionText,
   QUIET_AFTER_MS,
@@ -1245,5 +1248,78 @@ describe("[W8.3] the people the name field offers", () => {
   });
   test("your own side only takes the name, since it cannot be merged", () => {
     expect(knownPeople(call(), "you", ["Ben"])).toEqual([{ name: "Ben", from: "voice" }]);
+  });
+});
+
+describe("[W6.31] the notes as one document", () => {
+  const notes = (...texts: [string, string?, "fix"?][]): NoteView[] => {
+    const b = new LogBuilder();
+    b.created();
+    for (const [i, [text, by, from]] of texts.entries())
+      b.add({
+        type: "note",
+        id: `n${i + 1}`,
+        rev: 1,
+        text,
+        w: T0 + i * 1000,
+        afterSeq: 1,
+        by: by ?? "user",
+        ...(from ? { from } : {}),
+      } as never);
+    return fold(b.events).notes();
+  };
+
+  test("a note is read without its marker", () => {
+    expect(["- a", "[] b", "[ ] c", "? d", "# e", "f", "-g"].map(noteWords)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "-g",
+    ]);
+  });
+
+  test("the authors are you, each agent in the order it first wrote, and the fixes, with their counts", () => {
+    const all = notes(
+      ["a", "agent:codex"],
+      ["b"],
+      ["c", "agent:claude-code"],
+      ["d", "agent:codex"],
+      ["Fixed: versal -> Vercel", "user", "fix"],
+    );
+    expect(noteAuthors(all)).toEqual([
+      { name: "You", count: 1, agent: null },
+      { name: "codex", count: 2, agent: 0 },
+      { name: "claude-code", count: 1, agent: 1 },
+      { name: "Fixes", count: 1, agent: null },
+    ]);
+    // The list is by time, but an agent keeps its line when another writes a note timed earlier.
+    const late = [...all.slice(2), ...all.slice(0, 2)];
+    expect(noteAuthors(late)).toEqual(noteAuthors(all));
+    expect(noteAuthors([])).toEqual([]);
+  });
+
+  test("[W6.32] a filter keeps the heading over each note it shows, and no heading over none", () => {
+    const all = notes(
+      ["[] before any heading"],
+      ["# Launch"],
+      ["- a point"],
+      ["[] send the list"],
+      ["[] tell Ben"],
+      ["# Nothing here"],
+      ["- a point"],
+      ["# Billing"],
+      ["? who pays"],
+    );
+    const ids = (f: "all" | "action" | "question", keep?: string) =>
+      filterNotes(all, f, keep).map((n) => n.id);
+    expect(ids("all")).toHaveLength(9);
+    expect(ids("action")).toEqual(["n1", "n2", "n4", "n5"]);
+    expect(ids("question")).toEqual(["n8", "n9"]);
+    // The note being edited stays, under its heading, and a heading being edited shows once.
+    expect(ids("question", "n7")).toEqual(["n6", "n7", "n8", "n9"]);
+    expect(ids("action", "n2")).toEqual(["n1", "n2", "n4", "n5"]);
   });
 });

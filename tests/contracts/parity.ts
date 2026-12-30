@@ -247,6 +247,13 @@ export const PARITY: readonly Row[] = [
     ],
   },
   {
+    action: "Tick an action",
+    cli: ["note"],
+    api: ["PUT /calls/:id/notes/:nid/done"],
+    mcp: ["akou_note_done"],
+    window: [ui("notepad.ts", '"PUT", `/calls/#{call}/notes/#{id}/done`')],
+  },
+  {
     action: "Memory",
     cli: ["remember"],
     api: ["POST /calls/:id/remember", "DELETE /calls/:id/remember/:rid"],

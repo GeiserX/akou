@@ -97,6 +97,17 @@ describe("the accent's text", () => {
   });
 });
 
+describe("the amber under text", () => {
+  // How readable it is, as text and under text, in every theme, is tests/themes.test.ts's.
+  test("--warn-fill is under the banners and a held button alone", () => {
+    const css = readFileSync(join(UI_DIR, "theme.css"), "utf8");
+    expect(rulesUsing(css, "--warn-fill").sort()).toEqual([
+      "#banner.guess, #banner.lag, #banner.permission",
+      "button.on",
+    ]);
+  });
+});
+
 describe("the window's own Content Security Policy", () => {
   // The ElectroBun window loads index.html from views://, where no server adds the header: the
   // page carries the policy itself, or the window runs with none at all.

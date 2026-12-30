@@ -42,7 +42,9 @@ export const TOKENS = [
   "disc",
   "ok",
   "on-ok",
+  // Amber as text and as a mark; the same amber under text.
   "warn",
+  "warn-fill",
   "on-warn",
   // Information, never the accent: the glyph before a dim sentence.
   "info",
@@ -112,8 +114,9 @@ export const THEMES = {
       ok: "#017e1f",
       "on-ok": "#ffffff",
       // was #ffb340, 1.8:1
-      warn: "#9c5d04",
-      "on-warn": "#ffffff",
+      warn: "#8a4b00",
+      "warn-fill": "#ffb340",
+      "on-warn": "#1a1300",
       // was #0f8a82, 4.1:1
       info: "#077972",
       you: "#4f555d",
@@ -166,6 +169,7 @@ export const THEMES = {
       ok: "#32d74b",
       "on-ok": "#06130a",
       warn: "#ffb340",
+      "warn-fill": "#ffb340",
       "on-warn": "#1a1300",
       info: "#5ad1c8",
       you: "#b7bdc6",
@@ -217,6 +221,7 @@ export const THEMES = {
       ok: "#a6e3a1",
       "on-ok": "#11111b",
       warn: "#f9e2af",
+      "warn-fill": "#f9e2af",
       "on-warn": "#11111b",
       info: "#94e2d5",
       you: "#cdd6f4",
@@ -270,8 +275,10 @@ export const THEMES = {
       ok: "#1e7800",
       "on-ok": "#ffffff",
       // yellow #df8e1d, darker
-      warn: "#925a01",
-      "on-warn": "#ffffff",
+      warn: "#7f4e01",
+      // the fill is yellow itself; the text on it is Mocha's crust
+      "warn-fill": "#df8e1d",
+      "on-warn": "#11111b",
       // teal #179299, darker
       info: "#007379",
       you: "#4c4f69",
@@ -336,6 +343,7 @@ export const THEMES = {
       ok: "#50fa7b",
       "on-ok": "#21222c",
       warn: "#ffb86c",
+      "warn-fill": "#ffb86c",
       "on-warn": "#21222c",
       info: "#8be9fd",
       you: "#f8f8f2",
@@ -390,6 +398,7 @@ export const THEMES = {
       ok: "#a3be8c",
       "on-ok": "#2e3440",
       warn: "#ebcb8b",
+      "warn-fill": "#ebcb8b",
       "on-warn": "#2e3440",
       info: "#8fbcbb",
       you: "#e5e9f0",
@@ -450,6 +459,7 @@ export const THEMES = {
       ok: "#b8bb26",
       "on-ok": "#1d2021",
       warn: "#fabd2f",
+      "warn-fill": "#fabd2f",
       "on-warn": "#1d2021",
       info: "#8ec07c",
       you: "#ebdbb2",
@@ -513,8 +523,10 @@ export const THEMES = {
       ok: "#5f6e04",
       "on-ok": "#fdf6e3",
       // yellow #b58900, darker
-      warn: "#826202",
-      "on-warn": "#fdf6e3",
+      warn: "#705502",
+      // yellow itself, under base03
+      "warn-fill": "#b58900",
+      "on-warn": "#002b36",
       // cyan #2aa198, darker
       info: "#01746d",
       you: "#073642",
@@ -578,6 +590,7 @@ export const THEMES = {
       ok: "#9ece6a",
       "on-ok": "#16161e",
       warn: "#e0af68",
+      "warn-fill": "#e0af68",
       "on-warn": "#16161e",
       info: "#7dcfff",
       you: "#a9b1d6",
@@ -629,6 +642,7 @@ export const THEMES = {
       ok: "#9fd0a6",
       "on-ok": "#191724",
       warn: "#f6c177",
+      "warn-fill": "#f6c177",
       "on-warn": "#191724",
       info: "#9ccfd8",
       you: "#e0def4",
@@ -682,7 +696,9 @@ export const THEMES = {
       ok: "#1a7f37",
       "on-ok": "#ffffff",
       // fgColor-attention #9a6700, darker
-      warn: "#986605",
+      warn: "#855904",
+      // bgColor-attention-emphasis
+      "warn-fill": "#9a6700",
       "on-warn": "#ffffff",
       info: "#1b7c83",
       you: "#59636e",
@@ -732,6 +748,7 @@ export const THEMES = {
       ok: "#4be36a",
       "on-ok": "#000000",
       warn: "#ffc400",
+      "warn-fill": "#ffc400",
       "on-warn": "#000000",
       info: "#5fe0ff",
       you: "#ffffff",

@@ -397,7 +397,7 @@ Every action has the same name and the same effect through every door (PRINCIPLE
 | Search one call | `search` | `GET …/search` | `akou_search` | none | window find is in [WINDOW.md](WINDOW.md) |
 | Speakers | `name` | `POST …/speakers…` | `akou_name_speaker`, `akou_merge_speakers`, `akou_unmerge_speaker` | speaker chip | MCP has no clear: it also forgets a voice, which stays the user's |
 | Voices | `voices` | `GET /voices`, `POST /voices/rename`, `POST /voices/forget`, `POST …/speakers/refuse` | `akou_voices_list`, `akou_voice_forget`, `akou_voice_refuse` | none yet | MCP has no rename: who akou names by voice stays the user's to change |
-| Notes | `note` | `POST/PATCH/DELETE …/notes` | `akou_add_note`, `akou_get_notes`, `akou_edit_note`, `akou_delete_note` | notepad | none |
+| Notes | `note` | `POST/PATCH/DELETE …/notes`, `PUT …/notes/{nid}/done` | `akou_add_note`, `akou_get_notes`, `akou_edit_note`, `akou_note_done`, `akou_delete_note` | notepad | none |
 | Mark a moment | `mark` | notes route | `akou_add_note` | mark key | `mark` missing (CLI-34) |
 | Memory | `remember` | `…/remember` | `akou_remember`, `akou_forget` | none | window: no row yet in [WINDOW.md](WINDOW.md) |
 | Memo | none | `GET/PUT …/memo` | `akou_memo_get`, `akou_memo_put` | memo pane | CLI-28 |

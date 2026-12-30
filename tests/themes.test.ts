@@ -71,7 +71,7 @@ const TEXT: Rule[] = [
   [["on-accent"], ["accent"], 4.5],
   [["on-rec"], ["rec-fill"], 4.5],
   [["on-ok"], ["ok"], 4.5],
-  [["on-warn"], ["warn"], 4.5],
+  [["on-warn"], ["warn-fill"], 4.5],
 ];
 const MARKS: Rule[] = [
   // The focus ring.
@@ -81,6 +81,17 @@ const MARKS: Rule[] = [
   [["knob"], ["off"], 3],
   [["knob-on"], ["on"], 3],
 ];
+
+/** `a` laid over `b` at `share`, as `color-mix(in srgb, a share, transparent)` draws it. */
+const over = (a: string, b: string, share: number) =>
+  `#${[1, 3, 5]
+    .map((i) => {
+      const [x, y] = [a, b].map((h) => Number.parseInt(h.slice(i, i + 2), 16)) as [number, number];
+      return Math.round(x * share + y * (1 - share))
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
 
 /** What is too faint in a theme: `faint on panel 2.6 < 4.5`. */
 function tooFaint(t: Theme, rules: Rule[]): string[] {
@@ -126,6 +137,11 @@ describe("every theme", () => {
       });
       test("marks are at least 3:1: the focus ring, the recording red, the switches", () => {
         expect(tooFaint(t, MARKS)).toEqual([]);
+      });
+      test("the ? of an open question is at least 4.5:1 on its own amber tint", () => {
+        const { warn, bg, panel } = t.colours;
+        for (const on of [bg, panel])
+          expect(contrast(warn, over(warn, on, 0.16))).toBeGreaterThanOrEqual(4.5);
       });
       test("you and the eight speakers can be told apart", () => {
         expect(alike(t)).toEqual([]);

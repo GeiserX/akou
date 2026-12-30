@@ -162,15 +162,22 @@
     </div>
     <div id="ask-out"></div>
     <div id="notes-head">
-      <h2 id="notes-title">Notes</h2>
-      <span id="notes-count"></span>
+      <h2 id="notes-title" class="vh">Notes</h2>
+      <p id="note-authors"></p>
       <span id="side-text">
         <button id="side-smaller" class="icon" type="button" title="Smaller text" aria-label="Smaller text in this panel">A</button>
         <button id="side-larger" class="icon" type="button" title="Larger text" aria-label="Larger text in this panel">A</button>
       </span>
     </div>
+    <fieldset id="note-filter" aria-label="Notes to show" hidden>
+      <button type="button" data-show="all" aria-pressed="true">All <span id="notes-count"></span></button>
+      <button type="button" data-show="action" aria-pressed="false">Actions <span></span></button>
+      <button type="button" data-show="question" aria-pressed="false">Questions <span></span></button>
+    </fieldset>
     <section id="pane-notes" class="scrolls" aria-labelledby="notes-title">
+      <div id="notes-empty" hidden></div>
       <ul id="notes" aria-labelledby="notes-title"></ul>
+      <button id="notes-hidden" type="button" hidden></button>
     </section>
     <div id="compose">
       <textarea id="note-input" rows="1" placeholder="Enter to add, Shift+Enter for a new line" aria-label="New note" aria-describedby="note-hints" autocomplete="off"></textarea>

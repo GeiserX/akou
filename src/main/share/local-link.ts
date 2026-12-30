@@ -96,6 +96,8 @@ export interface SharedNote {
   time: string;
   text: string;
   author: "human" | "agent";
+  /** Actions only: whether it is ticked. */
+  done?: boolean;
 }
 
 function isTailnet(ip: string): boolean {
@@ -183,6 +185,7 @@ export function sharedNotes(v: CallView, tz: string): SharedNote[] {
     time: formatWall(n.w, tz),
     text: n.text,
     author: n.author,
+    ...(n.done !== undefined ? { done: n.done } : {}),
   }));
 }
 
@@ -434,7 +437,7 @@ export class LocalLink implements ShareTransport {
             return;
           }
           delta(e.seq);
-          if (e.type === "note" || e.type === "note.del") {
+          if (e.type === "note" || e.type === "note.del" || e.type === "note.done") {
             if (include.notes) send("notes", { notes: sharedNotes(v, tz) });
           }
           if (

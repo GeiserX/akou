@@ -103,6 +103,7 @@ export const ERROR_CODES = {
   not_imported: "Nothing to import.",
   not_kept: "The job did not ask `keep_audio`, so its upload was deleted when it ended.",
   not_live: "The call is not recording.",
+  not_action: "The note is not an action, so it cannot be ticked.",
   not_merged: "The speaker is not merged into anyone.",
   not_named: "The speaker has no typed name to clear.",
   speaker_changed: "The speaker was merged or split while the request ran. Try again.",

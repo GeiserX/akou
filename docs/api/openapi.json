@@ -3835,6 +3835,97 @@
         "x-akou-access": "admin"
       }
     },
+    "/v1/calls/{id}/notes/{nid}/done": {
+      "put": {
+        "operationId": "notes.done",
+        "tags": [
+          "notes"
+        ],
+        "description": "Tick an action of the notepad (`done: true`), or untick it. The note keeps its text and its author. Setting what it already is changes nothing and answers `changed: false`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The call: its id, or `live`. GET routes, the questions and the post-call actions also take `last`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "description": "The note id (`n0012`).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "done"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400.bad_field.bad_json.last_refused.missing_field.refused.unknown_field"
+          },
+          "401": {
+            "$ref": "#/components/responses/401.unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/403.bad_host.browser_request.forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404.no_live_call.not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/409.locked.log_closed.not_action"
+          },
+          "413": {
+            "$ref": "#/components/responses/413.body_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/415.json_required"
+          },
+          "500": {
+            "$ref": "#/components/responses/500.internal"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-akou-modes": [
+          "app"
+        ],
+        "x-akou-access": "admin"
+      }
+    },
     "/v1/calls/{id}/remember": {
       "post": {
         "operationId": "memory.remember",
@@ -10652,6 +10743,31 @@
           }
         }
       },
+      "409.locked.log_closed.not_action": {
+        "description": "Conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "locked",
+                        "log_closed",
+                        "not_action"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
       "409.locked.log_closed.not_ended.pass_running": {
         "description": "Conflict",
         "content": {
@@ -12317,6 +12433,10 @@
           {
             "const": "not_live",
             "description": "The call is not recording."
+          },
+          {
+            "const": "not_action",
+            "description": "The note is not an action, so it cannot be ticked."
           },
           {
             "const": "not_merged",

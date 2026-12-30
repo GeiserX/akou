@@ -246,6 +246,18 @@ export function openModal(dialog: HTMLDialogElement): void {
   dialog.showModal();
 }
 
+/** Whether a selection holds some of the text of `el`: Chromium also reports one it only touches. */
+export function holdsText(range: Range, el: Element): boolean {
+  if (!range.intersectsNode(el)) return false;
+  const part = document.createRange();
+  part.selectNodeContents(el);
+  if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
+    part.setStart(range.startContainer, range.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0)
+    part.setEnd(range.endContainer, range.endOffset);
+  return part.toString().trim() !== "";
+}
+
 /**
  * A one-line text box that wraps and grows with what it holds, so a long note or a long line being
  * fixed reads whole: one row when empty, then as many rows as the text takes, up to `maxRows`,

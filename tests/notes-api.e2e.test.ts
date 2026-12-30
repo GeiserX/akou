@@ -267,6 +267,60 @@ describe("the notepad over the API", () => {
     expect((await rig.api("DELETE", "/calls/live/notes/n9999")).status).toBe(404);
     expect((await rig.api("PATCH", "/calls/live/notes/n9999", { text: "x" })).status).toBe(404);
   });
+
+  test("an action is ticked and unticked; a repeat writes nothing; a plain note and an unknown one are refused", async () => {
+    const add = async (text: string) =>
+      (await rig.api("POST", "/calls/live/notes", { text })).body.note.id as string;
+    const nid = await add("[] send the list");
+    const plain = await add("a plain line");
+    const put = (n: string, done: unknown) =>
+      rig.api("PUT", `/calls/live/notes/${n}/done`, { done }, { "x-akou-client": "codex" });
+    const ticks = async () => (await events()).filter((e) => e.type === "note.done");
+    const before = (await ticks()).length;
+    const done = async () =>
+      (await rig.api("GET", "/calls/live/notes")).body.notes.find(
+        (n: { id: string }) => n.id === nid,
+      );
+    expect(await done()).toMatchObject({ done: false, rev: 1 });
+    expect((await put(nid, true)).body).toEqual({
+      ok: true,
+      call: id,
+      id: nid,
+      done: true,
+      changed: true,
+    });
+    expect((await put(nid, true)).body).toMatchObject({ done: true, changed: false });
+    expect(await done()).toMatchObject({ done: true, rev: 1, text: "[] send the list" });
+    expect((await put(nid, false)).body).toMatchObject({ done: false, changed: true });
+    expect((await put(nid, false)).body).toMatchObject({ done: false, changed: false });
+    expect((await ticks()).slice(before)).toEqual([
+      expect.objectContaining({ id: nid, done: true, by: "agent:codex" }),
+      expect.objectContaining({ id: nid, done: false, by: "agent:codex" }),
+    ]);
+    // Another request ticks it between this one's look and its write: this one changes nothing.
+    const { app } = rig;
+    const write = app.write.bind(app);
+    let raced = false;
+    app.write = async (cid, draft) => {
+      if (!raced) {
+        raced = true;
+        await write(cid, { type: "note.done", id: nid, done: true, by: "user" });
+      }
+      return write(cid, draft);
+    };
+    try {
+      expect((await put(nid, true)).body).toMatchObject({ done: true, changed: false });
+    } finally {
+      app.write = write;
+    }
+    expect(raced).toBe(true);
+    expect((await ticks()).length).toBe(before + 3);
+    const no = await put(plain, true);
+    expect([no.status, no.body.error]).toEqual([409, "not_action"]);
+    expect((await put("n9999", true)).status).toBe(404);
+    expect((await put(nid, "yes")).status).toBe(400);
+    expect((await ticks()).length).toBe(before + 3);
+  });
 });
 
 describe("enhanced notes", () => {
@@ -454,6 +508,19 @@ describe("the CLI", () => {
     expect(d.out[0]).toBe(`Deleted ${nid}`);
     const bad = io();
     expect(await runCli(["note", "--del", nid, "extra"], bad.io, { launch: null })).toBe(64);
+
+    const run = async (...args: string[]) => {
+      const x = io();
+      return [await runCli(["note", ...args], x.io, { launch: null }), x.out[0]];
+    };
+    const act = io();
+    expect(await runCli(["note", "[] call Ana", "--json"], act.io, { launch: null })).toBe(0);
+    const aid = JSON.parse(act.out[0] as string).note.id;
+    expect(await run("--done", aid)).toEqual([0, `${aid} is done`]);
+    expect(await run("--done", aid)).toEqual([0, `${aid} is done`]);
+    expect(await run("--undone", aid)).toEqual([0, `${aid} is open`]);
+    expect((await run("--done", aid, "extra"))[0]).toBe(64);
+    expect((await run("--done", aid, "--undone", aid))[0]).toBe(64);
 
     provider.answer = () => `## Summary\n- Deploy to Hetzner [#${callLine.id}]`;
     const en = io();
