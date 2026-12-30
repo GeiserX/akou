@@ -4,6 +4,7 @@
  * why Record waits. Pure, so the tests read it without a DOM.
  */
 
+import { lowMemory } from "../core/memory.ts";
 import { type ModelRow, sizeText } from "./models-rows.ts";
 import type { ModelsInfo } from "./protocol.ts";
 
@@ -15,6 +16,8 @@ export interface ModelsCardView {
   text: string;
   /** Where the files live and that nothing leaves the computer: the dim sentence. */
   where: string;
+  /** Why recording may fail here, on a computer with too little memory; else null. */
+  memory: string | null;
   /** The one button's label, or null while it downloads (no Cancel: the API has none). */
   button: string | null;
   /** 0 to 1 while it downloads, else null. */
@@ -28,7 +31,7 @@ export function modelsCardText(m: ModelsInfo | undefined): ModelsCardView | null
   const where = m.dir.includes("/Library/Application Support/")
     ? "Kept in Application Support on this Mac. Nothing leaves this computer."
     : `Kept in ${m.dir}. Nothing leaves this computer.`;
-  const base = { size, where, failed: false };
+  const base = { size, where, memory: lowMemory(m.memoryGb, m.memoryLimited), failed: false };
   if (m.state === "downloading") {
     const pct = m.total > 0 ? Math.floor((100 * m.bytes) / m.total) : 0;
     return {

@@ -34,6 +34,7 @@ import { TOKEN_FILE } from "../api/guard.ts";
 import { APP_LOCK, APP_VERSION, RUNTIME_FILE } from "../app-info.ts";
 import { APP_LOG } from "../app-log.ts";
 import { resolvePaths } from "../config/paths.ts";
+import { defaultWayland } from "../window/wayland.ts";
 import {
   ANSWER_MS,
   HANGS_DIR,
@@ -310,6 +311,7 @@ export function defaultLaunch(
     platform?: string;
     home?: string;
     exists?: (path: string) => boolean;
+    socket?: (at: string | number) => boolean;
     env?: Record<string, string | undefined>;
   } = {},
 ): readonly string[] | null {
@@ -319,7 +321,8 @@ export function defaultLaunch(
   const exists = o.exists ?? existsSync;
   if (platform === "linux") {
     const env = o.env ?? process.env;
-    if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return null;
+    // Not `WAYLAND_SOCKET`: that connection is this process's, and a program it starts has it closed.
+    if (!env.DISPLAY && !env.WAYLAND_DISPLAY && !defaultWayland(env, o.socket)) return null;
     // <prefix>/Resources/app/bun/akou, so the launcher is <prefix>/bin/launcher.
     const cli = o.execPath ?? process.execPath;
     const launcher = posix.join(posix.dirname(cli), "../../..", "bin", "launcher");

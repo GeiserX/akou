@@ -132,7 +132,7 @@ export class DiarizeHelper {
         "--threads",
         String(spec.threads),
       ],
-      { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+      { env: process.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
     );
     this.stdin = this.proc.stdin;
     // The exit is judged once stdout and stderr are drained: an error line or a stderr tail still

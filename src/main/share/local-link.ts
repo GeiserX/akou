@@ -524,6 +524,7 @@ export class LocalLink implements ShareTransport {
               }
               cursor = v.changesSince(Number.MAX_SAFE_INTEGER).cursor;
               send("lines", { lines, removed }, v.lastSeq);
+              if (include.notes) send("notes", { notes: sharedNotes(v, tz) });
               send("state", { state: v.state, live: v.live });
             }
           } else snapshot();

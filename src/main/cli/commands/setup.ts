@@ -8,7 +8,6 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { totalmem } from "node:os";
 import { rotateToken } from "../../api/guard.ts";
 import { type AcceleratorSetting, detectAccelerator, hostProbe } from "../../asr/accelerator.ts";
 import { alignerIds, alignerPlan, imageAligner } from "../../asr/aligner-catalog.ts";
@@ -32,6 +31,7 @@ import {
 } from "../../asr/models.ts";
 import { isPreset, PRESET_NAMES, presetModels } from "../../asr/presets.ts";
 import { isSettingKey, loadConfig, SETTINGS, type SettingSpec } from "../../config/schema.ts";
+import { memoryGb } from "../../machine-memory.ts";
 import { autoChoice, touchUsage } from "../../server/model-store.ts";
 import { str } from "../args.ts";
 import { EXIT } from "../client.ts";
@@ -107,7 +107,9 @@ const config: Command = {
         value = parseValue(rest.join(" "));
       }
       const r = await api(ctx, "PATCH", "/config", { body: { [key]: value } });
-      return finish(ctx, r, (b) => `${key} = ${JSON.stringify(b.settings[key])}\n${b.note}`);
+      // Every open window takes the theme at once.
+      const note = (b: { note: string }) => (key === "app.theme" ? "" : `\n${b.note}`);
+      return finish(ctx, r, (b) => `${key} = ${JSON.stringify(b.settings[key])}${note(b)}`);
     }
     if (sub === "unset") {
       if (!key || rest.length > 0) return usage(ctx, "config unset needs one key");
@@ -245,7 +247,7 @@ function pullPlan(
             present: (id) => all.some((m) => m.id === id && quickState(dir, m) === "present"),
             catalog: all.map((m) => m.id),
             runtime,
-            machine: { gpu: detected.gpu !== null, memoryGb: totalmem() / 1024 ** 3 },
+            machine: { gpu: detected.gpu !== null, memoryGb: memoryGb() },
           }).preset
         : name;
     // The word-time aligner and its CrispASR, where Qwen runs on Metal or Vulkan.

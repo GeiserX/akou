@@ -238,8 +238,14 @@ export function composeNotes(
 ): Composed {
   const byId = new Map(o.notes.map((n) => [n.id, n]));
   const placed = new Set<string>();
+  const raws = raw.replace(/\r\n/g, "\n").split("\n");
+  /** The notes named by id: a line with the same words is another note's, or a repeat. */
+  const named = new Set(raws.map((line) => PLACEHOLDER.exec(line)?.[1]));
+  /** Whether a line, without its marker or box, is this note's. */
+  const says = (n: NoteView, bare: string) =>
+    bare === stripMarker(userLine(n, o.tz)) || bare === stripMarker(oneLine(n.text));
   const lines: string[] = [];
-  for (const line of raw.replace(/\r\n/g, "\n").split("\n")) {
+  for (const line of raws) {
     const m = PLACEHOLDER.exec(line);
     if (m) {
       const n = byId.get(m[1] as string);
@@ -250,17 +256,23 @@ export function composeNotes(
       }
       continue;
     }
-    lines.push(line);
+    // The user's line written out: akou puts its own in, so the model's box never decides the tick.
+    // A heading that has a note's words is that note, and stays the heading.
+    const heading = /^\s*#{1,6}\s/.test(line);
+    const bare = stripMarker(line);
+    const same = bare === "" ? [] : o.notes.filter((n) => says(n, bare));
+    const n = same.find((x) => !placed.has(x.id) && !named.has(x.id));
+    if (n) placed.add(n.id);
+    if (n && !heading) lines.push(userLine(n, o.tz));
+    else if (heading || same.length === 0) lines.push(line);
   }
   const body = lines.join("\n");
   const userLines = o.notes.flatMap((n) => [oneLine(n.text), userLine(n, o.tz)]);
   const check = citeCheck(body, { view: o.view, maxSeq: o.maxSeq, userLines });
-  // A note counts as placed only when a whole kept line is it (by its id, or written out verbatim
-  // by an agent). A substring, or the user's words inside a longer bullet, is not their line.
-  const kept = new Set(check.markdown.split("\n").map((l) => stripMarker(l)));
-  const isKept = (n: NoteView) =>
-    kept.has(stripMarker(userLine(n, o.tz))) || kept.has(stripMarker(oneLine(n.text)));
-  const missing = o.notes.filter((n) => !isKept(n));
+  // A note counts as placed only when a whole line is it (by its id, or written out verbatim by an
+  // agent). A substring, or the user's words inside a longer bullet, is not their line. The check
+  // keeps every line of the user's.
+  const missing = o.notes.filter((n) => !placed.has(n.id));
   const appended = missing.map((n) => userLine(n, o.tz));
   const markdown =
     appended.length > 0

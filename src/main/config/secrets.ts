@@ -60,13 +60,13 @@ export function keychainStore(o: KeychainOptions = {}): SecretStore {
   const spawnOptions = {
     stdout: "pipe",
     stderr: "pipe",
-    env: (o.env ?? process.env) as Record<string, string>,
     // A Keychain that never answers must not hold akou: a killed run is a failed one.
     timeout: o.timeoutMs ?? 10_000,
   } as const;
   const run = async (args: string[], stdin?: string) => {
     const p = Bun.spawn([...command, ...args], {
       ...spawnOptions,
+      env: { ...(o.env ?? process.env) },
       stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
     });
     // Both pipes drained, so a chatty `security` never fills one and stalls.

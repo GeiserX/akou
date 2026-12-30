@@ -30,6 +30,7 @@
  */
 
 import { statSync } from "node:fs";
+import { lowMemory, memoryText } from "../../../core/memory.ts";
 import { ensureToken, tokenFileAccess } from "../../api/guard.ts";
 import type { DiarizerKind } from "../../asr/engine.ts";
 import { chosenModelsHere } from "../../asr/model-set.ts";
@@ -38,6 +39,7 @@ import { DIARIZE_HELPER_NAME } from "../../asr/nemotron.ts";
 import { findHelper, type HelperFound } from "../../capture/helper.ts";
 import { loadConfig } from "../../config/schema.ts";
 import { findProgram } from "../../llm/harness.ts";
+import { machineMemory } from "../../machine-memory.ts";
 import { bool, UsageError } from "../args.ts";
 import { EXIT, type RemoteTarget, remoteTarget, Unreachable } from "../client.ts";
 import type { Command, Ctx, Grant } from "../context.ts";
@@ -78,9 +80,13 @@ async function remoteCheck(ctx: Ctx, remote: RemoteTarget): Promise<Check> {
   }
 }
 
-async function apiChecks(
-  ctx: Ctx,
-): Promise<{ checks: Check[]; helper: HelperFound | null; diarizeHelper: HelperFound | null }> {
+async function apiChecks(ctx: Ctx): Promise<{
+  checks: Check[];
+  helper: HelperFound | null;
+  diarizeHelper: HelperFound | null;
+  /** The memory the running app has: its limit may not be this shell's. */
+  memory?: { memoryGb: number; memoryLimited: boolean };
+}> {
   const remote = remoteTarget(ctx.io.env);
   if (remote)
     return { checks: [await remoteCheck(ctx, remote)], helper: null, diarizeHelper: null };
@@ -117,14 +123,18 @@ async function apiChecks(
   });
   let helper: HelperFound | null = null;
   let diarizeHelper: HelperFound | null = null;
+  let memory: { memoryGb: number; memoryLimited: boolean } | undefined;
   try {
     const st = await ctx.client.request("GET", "/status", { launch: false, timeoutMs: 2000 });
     helper = st.status === 200 ? (st.body?.helper ?? null) : null;
     diarizeHelper = st.status === 200 ? (st.body?.diarizeHelper ?? null) : null;
     const p = st.status === 200 ? st.body?.provider : null;
     if (p) out.push(providerCheck(p));
+    const m = st.status === 200 ? st.body?.models : null;
+    if (typeof m?.memoryGb === "number")
+      memory = { memoryGb: m.memoryGb, memoryLimited: m.memoryLimited === true };
   } catch {}
-  return { checks: out, helper, diarizeHelper };
+  return { checks: out, helper, diarizeHelper, memory };
 }
 
 /**
@@ -338,6 +348,16 @@ function grantCheck(g: GrantState): Check {
   return { name: g.name, state, detail: `${what} (${g.detail})` };
 }
 
+/** The machine's memory: too little is a warning, since a short call can still go through. */
+export function memoryCheck(memoryGb: number, limited = false): Check {
+  const low = lowMemory(memoryGb, limited);
+  return {
+    name: "memory",
+    state: low ? "warn" : "ok",
+    detail: low ?? memoryText(memoryGb, limited),
+  };
+}
+
 export async function doctor(
   ctx: Ctx,
   grant: boolean,
@@ -403,6 +423,9 @@ export async function doctor(
           detail: `${bad.map((s) => `${s.model}/${s.name} ${s.state === "missing" ? "missing" : s.state === "size" ? "has the wrong size" : "fails its checksum"}`).join("; ")}; run \`akou models pull\``,
         },
   );
+
+  const memory = api.memory ?? machineMemory();
+  checks.push(memoryCheck(memory.memoryGb, memory.memoryLimited));
 
   checks.push(
     helperCheck(

@@ -104,8 +104,12 @@ export interface DesktopRigOptions extends RigOptions {
    * a test refuses one to see the page ask again.
    */
   indicatorFit?: (width: number, shell: () => Promise<boolean>) => Promise<boolean>;
+  /** The one display's work area; 1440 by 875 by default. */
+  workArea?: Rect;
   /** The indicator's page runs on Playwright's clock, so a test can move its time forward. */
   indicatorClock?: boolean;
+  /** Nothing on this computer opens a link. */
+  noOpener?: boolean;
 }
 
 export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig> {
@@ -216,9 +220,11 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
         ? { ...w.rpc.handlers, fit: (p: { width: number }) => gate(p.width, () => shellFit(p)) }
         : w.rpc.handlers;
       const p = open("indicator", handlers);
-      // The page is as big as the window, as a webview fills its window.
+      // The page is as big as the window, as a webview fills its window. One resize at a time: sent
+      // together, an earlier one can finish last and leave the page at its size.
       const size = (f: Rect) => {
-        sizing = p.ready
+        sizing = sizing
+          .then(() => p.ready)
           .then((page) => page.setViewportSize({ width: f.width, height: f.height }))
           .catch(() => {});
       };
@@ -272,11 +278,12 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
       exits++;
     },
     openExternal: (url) => {
+      if (o.noOpener) return false;
       openedExternals.push(url);
       return true;
     },
     onReopen: () => {},
-    workAreas: () => [{ x: 0, y: 0, width: 1440, height: 875 }],
+    workAreas: () => [o.workArea ?? { x: 0, y: 0, width: 1440, height: 875 }],
     // As native.ts does: the open pages now, and each later one before its first paint.
     setTheme: (next) => {
       theme = next;

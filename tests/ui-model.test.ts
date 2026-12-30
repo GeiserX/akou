@@ -212,17 +212,21 @@ describe("the state label (hark-viewer's states)", () => {
         if (reason !== "crashed")
           b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
       });
-    const says = (v: ReturnType<typeof live>) => status(v.call?.id ?? null);
-    for (const reason of ["crashed", "helper-exit"] as const)
-      for (const newer of [true, false])
-        expect(resumedCall(over(reason), says(over(reason)), newer)?.state).toBe("recording");
-    // Saved: only a status that came after the last event is about a restart.
-    expect(resumedCall(over("stop"), says(over("stop")), true)?.state).toBe("recording");
-    expect(resumedCall(over("stop"), says(over("stop")), false)).toBeNull();
+    /** The status of `v`'s call, read `ahead` events after the last one the view has. */
+    const says = (v: ReturnType<typeof live>, ahead: number) => {
+      const s = status(v.call?.id ?? null);
+      return { ...s, live: s.live && { ...s.live, seq: v.lastSeq + ahead } };
+    };
+    for (const reason of ["crashed", "helper-exit", "stop"] as const) {
+      // Read after the restart, whose events have not come yet.
+      expect(resumedCall(over(reason), says(over(reason), 1))?.state).toBe("recording");
+      // Read before the end, and here only after it, however late.
+      expect(resumedCall(over(reason), says(over(reason), -1))).toBeNull();
+    }
     // Another call's status, no live call, and events that caught up.
-    expect(resumedCall(over("crashed"), status("another"), true)).toBeNull();
-    expect(resumedCall(over("crashed"), status(null), true)).toBeNull();
-    expect(resumedCall(live(), says(live()), true)).toBeNull();
+    expect(resumedCall(over("crashed"), status("another"))).toBeNull();
+    expect(resumedCall(over("crashed"), status(null))).toBeNull();
+    expect(resumedCall(live(), says(live(), 1))).toBeNull();
     const v = over("crashed");
     const paused = { call: "x", state: "paused", muted: false } as never;
     expect(stateLabel({ ...base, view: v, status: null, resumed: paused }).label).toBe("paused");
@@ -677,6 +681,28 @@ describe("the welcome's speech models step (WINDOW section 10)", () => {
     // A file that fails its checksum is deleted and fetched again: the step must not say it is kept.
     expect(failed?.text).not.toContain("What arrived is kept");
     expect(failed?.text).toContain("the one that failed is fetched again");
+  });
+
+  test("too little memory is said before the download, while it runs and on a retry; enough says nothing", () => {
+    const base = { dir: "/m", bytes: 0, total: 700_000_000 };
+    for (const state of ["missing", "downloading", "failed"] as const) {
+      expect(modelsCardText({ ...base, state, memoryGb: 2 })?.memory).toBe(
+        "This computer has 2 GB of memory, and akou needs about 6 GB. The system may close akou during a call.",
+      );
+    }
+    // A limit is exact: 5.5 GB is under 6, and 6 GB is enough. Below 1 GB it is said in MB.
+    const limit = (memoryGb: number) =>
+      modelsCardText({ ...base, state: "missing", memoryGb, memoryLimited: true })?.memory;
+    expect(limit(5.5)).toStartWith(
+      "This computer has 5.5 GB of memory, and akou needs about 6 GB.",
+    );
+    expect(limit(5.99)).toStartWith("This computer has 5.9 GB of memory,");
+    expect(limit(0.25)).toStartWith("This computer has 256 MB of memory,");
+    expect(limit(6)).toBeNull();
+    // A 6 GB computer reports a little under 6.
+    for (const memoryGb of [5.7, 8, 64, undefined]) {
+      expect(modelsCardText({ ...base, state: "missing", memoryGb })?.memory).toBeNull();
+    }
   });
 
   test("where the models live is one sentence, and names Application Support only on a Mac", () => {

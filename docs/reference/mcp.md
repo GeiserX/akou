@@ -227,7 +227,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: fa
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `id` | `string` | yes | The note's id from akou_get_notes, such as "n0003". |
-| `call` | `string` | no | Which call: "live" (the one recording now), "last", or a call id. Use the live call unless the user names another one. |
+| `call` | `string` | no | Which call: "live" (the one recording now) or a call id. Use the live call unless the user names another one. |
 
 <details markdown>
 <summary>Input schema</summary>
@@ -243,7 +243,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: fa
     },
     "call": {
       "default": "live",
-      "description": "Which call: \"live\" (the one recording now), \"last\", or a call id. Use the live call unless the user names another one.",
+      "description": "Which call: \"live\" (the one recording now) or a call id. Use the live call unless the user names another one.",
       "type": "string"
     }
   },
@@ -369,7 +369,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: t
 |---|---|---|---|
 | `id` | `string` | yes | The note's id from akou_get_notes, such as "n0003". |
 | `text` | `string` | yes | The note's new text. |
-| `call` | `string` | no | Which call: "live" (the one recording now), "last", or a call id. Use the live call unless the user names another one. |
+| `call` | `string` | no | Which call: "live" (the one recording now) or a call id. Use the live call unless the user names another one. |
 
 <details markdown>
 <summary>Input schema</summary>
@@ -390,7 +390,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: t
     },
     "call": {
       "default": "live",
-      "description": "Which call: \"live\" (the one recording now), \"last\", or a call id. Use the live call unless the user names another one.",
+      "description": "Which call: \"live\" (the one recording now) or a call id. Use the live call unless the user names another one.",
       "type": "string"
     }
   },
@@ -1098,7 +1098,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: t
 |---|---|---|---|
 | `id` | `string` | yes | The action's id from akou_get_notes, such as "n0003". |
 | `done` | `boolean` | no | False unticks it. |
-| `call` | `string` | no | Which call: "live" (the one recording now), "last", or a call id. Use the live call unless the user names another one. |
+| `call` | `string` | no | Which call: "live" (the one recording now) or a call id. Use the live call unless the user names another one. |
 
 <details markdown>
 <summary>Input schema</summary>
@@ -1119,7 +1119,7 @@ Annotations: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: t
     },
     "call": {
       "default": "live",
-      "description": "Which call: \"live\" (the one recording now), \"last\", or a call id. Use the live call unless the user names another one.",
+      "description": "Which call: \"live\" (the one recording now) or a call id. Use the live call unless the user names another one.",
       "type": "string"
     }
   },

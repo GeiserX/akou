@@ -116,6 +116,7 @@ export class DictationAudio {
     const part = join(this.dir, `${id}${OPUS}.part`);
     try {
       const proc = Bun.spawn([...helper, "encode", "--out", part], {
+        env: process.env,
         stdin: new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength),
         stdout: "ignore",
         stderr: "pipe",
@@ -137,6 +138,7 @@ export class DictationAudio {
     const helper = this.o.helper?.() ?? null;
     if (!helper) throw new Error(`no capture helper to decode ${kept.path}`);
     const proc = Bun.spawn([...helper, "decode", "--in", kept.path], {
+      env: process.env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

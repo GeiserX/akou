@@ -450,7 +450,12 @@ export class LlamaServer {
     this.port = await freePort();
     const args = llamaArgs({ ...this.o, accelerator, command }, this.port);
     this.stderr = [];
-    const proc = Bun.spawn(args, { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+    const proc = Bun.spawn(args, {
+      env: process.env,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "pipe",
+    });
     this.proc = proc;
     this.starts++;
     const pid = proc.pid;

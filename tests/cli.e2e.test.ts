@@ -13,7 +13,7 @@ import { type ModelSpecEntry, RETIRED_MODELS } from "../src/main/asr/models.ts";
 import type { HelperFound } from "../src/main/capture/helper.ts";
 import { parseArgs } from "../src/main/cli/args.ts";
 import { ApiClient, EXIT, exitFor, type RequestOptions } from "../src/main/cli/client.ts";
-import { diarizeHelperCheck, helperCheck } from "../src/main/cli/commands/doctor.ts";
+import { diarizeHelperCheck, helperCheck, memoryCheck } from "../src/main/cli/commands/doctor.ts";
 import { followCommands } from "../src/main/cli/commands/follow.ts";
 import type { Command } from "../src/main/cli/context.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
@@ -413,6 +413,11 @@ describe("settings and the token", () => {
     const ok = await run(["config", "set", "asr.threads", "3"]);
     expect(ok.code).toBe(0);
     expect(ok.out).toContain("asr.threads = 3");
+    expect(ok.out).toContain("at the next start of akou");
+    // The theme is on every open window at once, so it says nothing of a next start.
+    const theme = await run(["config", "set", "app.theme", "nord"]);
+    expect(theme.out.trim()).toBe('app.theme = "nord"');
+    expect((await run(["config", "unset", "app.theme"])).code).toBe(0);
     const show = await run(["config", "show"]);
     expect(show.out).toContain("asr.threads = 3\n");
     expect(show.out).toMatch(/asr\.segmentPause = 0\.7 {2}\(default\)/);
@@ -438,6 +443,16 @@ describe("settings and the token", () => {
 });
 
 describe("doctor and models", () => {
+  test("doctor: too little memory is a warning that says how much is needed", () => {
+    expect(memoryCheck(1.9)).toEqual({
+      name: "memory",
+      state: "warn",
+      detail:
+        "This computer has 2 GB of memory, and akou needs about 6 GB. The system may close akou during a call.",
+    });
+    expect(memoryCheck(15.6)).toEqual({ name: "memory", state: "ok", detail: "16 GB" });
+  });
+
   const tiny = new TextEncoder().encode("not a real model\n");
   const tinyModel: ModelSpecEntry = {
     id: "tiny",
@@ -493,6 +508,24 @@ describe("doctor and models", () => {
         expect(sec.detail).toContain("answered 200");
       } finally {
         await open.close();
+      }
+    },
+    LONG,
+  );
+
+  test(
+    "doctor tells the memory the running app has, which may have a limit this shell has not",
+    async () => {
+      const app = await appRig({ memoryGb: 3 });
+      try {
+        const memory = async () =>
+          (await cli({ ...process.env, ...app.env }, ["doctor", "--json"])).json.checks.find(
+            (c: { name: string }) => c.name === "memory",
+          );
+        expect(await memory()).toMatchObject({ state: "warn" });
+        expect((await memory()).detail).toContain("has 3 GB of memory");
+      } finally {
+        await app.close();
       }
     },
     LONG,

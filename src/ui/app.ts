@@ -12,6 +12,7 @@
 
 import { formatZone } from "../core/log/clock.ts";
 import type { CallView, LearnedTerm } from "../core/log/fold.ts";
+import { lowMemory } from "../core/memory.ts";
 import { tokenize } from "../core/vocab/correct.ts";
 import { AskPane } from "./ask.ts";
 import { CallPicker } from "./call-picker.ts";
@@ -219,10 +220,6 @@ class App {
   /** The last live call the window saw, so each new one takes the window over once. */
   private seenLive: string | null = null;
   private follower: Follower | null = null;
-  /** Which came last, the app's status or the call's events, in order of arrival. */
-  private arrivals = 0;
-  private statusAt = 0;
-  private eventAt = 0;
   private hues = new HueBook();
   private disconnectedSince: number | null = null;
   /** When the app's status stream was lost, by the page's clock; apart, so a call switch keeps it. */
@@ -423,7 +420,6 @@ class App {
   private onStatus(s: AppStatus): void {
     const first = this.status === null;
     this.status = s;
-    this.statusAt = ++this.arrivals;
     titleBar(this.t.kind === "window" && s.app.platform === "darwin");
     this.modelsCard.update(s.models, true);
     this.askRoute();
@@ -500,7 +496,6 @@ class App {
     const f = new Follower(this.t, id, {
       changed: (c) => {
         if (f !== this.follower) return;
-        this.eventAt = ++this.arrivals;
         const animate = c.events.length < 20;
         // The final pass ending makes every live speaker label solid (W4.2): each row may change.
         const done = c.events.some((e) => e.type === "final.done");
@@ -649,11 +644,15 @@ class App {
     document.body.classList.toggle("welcoming", on);
     // The readiness row (WINDOW section 13): what is missing, and the page that fixes it.
     const s = this.status;
-    byId("readiness").dataset.state = !s ? "none" : missing ? "missing" : "ready";
+    const low = lowMemory(s?.models?.memoryGb, s?.models?.memoryLimited);
+    byId("readiness").dataset.state = !s ? "none" : missing ? "missing" : low ? "low" : "ready";
+    byId("readiness").title = (!missing && low) || "";
     byId("readiness-text").textContent = !s
       ? ""
       : !missing
-        ? "Ready"
+        ? low
+          ? "Low memory"
+          : "Ready"
         : s.models?.state === "downloading"
           ? "Downloading models"
           : s.models?.state === "failed"
@@ -905,7 +904,7 @@ class App {
   }
 
   private resumed() {
-    return resumedCall(this.view(), this.status, this.statusAt > this.eventAt);
+    return resumedCall(this.view(), this.status);
   }
 
   /** What the call on screen does now: by its events, or by the status while they lag behind. */

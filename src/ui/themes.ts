@@ -18,8 +18,10 @@ export const TOKENS = [
   "raised",
   // Hairlines, and the row under the pointer.
   "line",
-  // A control's border, and the row chosen in a menu.
+  // A control's border.
   "line2",
+  // The row chosen in a menu, and a tag: text is on it.
+  "row",
   // The chosen segment.
   "chosen",
   "fg",
@@ -94,6 +96,7 @@ export const THEMES = {
       raised: "#ffffff",
       line: "#e4e4e1",
       line2: "#d6d6d2",
+      row: "#d6d6d2",
       chosen: "#d6d6d2",
       fg: "#15171a",
       // was #6b7079, 4.4:1 on the panel
@@ -151,6 +154,7 @@ export const THEMES = {
       raised: "#1b1e22",
       line: "#1f2226",
       line2: "#2a2e34",
+      row: "#2a2e34",
       chosen: "#3a3f46",
       fg: "#f2f3f5",
       // was #8b9099, 4.2:1 on a menu's chosen row
@@ -204,6 +208,7 @@ export const THEMES = {
       raised: "#313244",
       line: "#313244",
       line2: "#45475a",
+      row: "#45475a",
       chosen: "#45475a",
       fg: "#cdd6f4",
       // subtext0 #a6adc8, lighter
@@ -255,6 +260,7 @@ export const THEMES = {
       raised: "#eff1f5",
       line: "#dce0e8",
       line2: "#ccd0da",
+      row: "#ccd0da",
       chosen: "#ccd0da",
       fg: "#4c4f69",
       // subtext1 #5c5f77, darker
@@ -325,6 +331,7 @@ export const THEMES = {
       raised: "#343746",
       line: "#343746",
       line2: "#44475a",
+      row: "#44475a",
       chosen: "#44475a",
       fg: "#f8f8f2",
       // comment #6272a4, lighter
@@ -379,6 +386,7 @@ export const THEMES = {
       raised: "#3b4252",
       line: "#3b4252",
       line2: "#434c5e",
+      row: "#434c5e",
       chosen: "#4c566a",
       fg: "#eceff4",
       dim: "#d8dee9",
@@ -440,6 +448,7 @@ export const THEMES = {
       raised: "#3c3836",
       line: "#3c3836",
       line2: "#504945",
+      row: "#504945",
       chosen: "#504945",
       fg: "#ebdbb2",
       // light3 #bdae93, lighter
@@ -501,6 +510,7 @@ export const THEMES = {
       raised: "#fdf6e3",
       line: "#e6dfca",
       line2: "#dbd3bb",
+      row: "#dbd3bb",
       chosen: "#dbd3bb",
       // base02: base00 #657b83 is 4.1:1
       fg: "#073642",
@@ -573,6 +583,7 @@ export const THEMES = {
       raised: "#202330",
       line: "#202330",
       line2: "#363b54",
+      row: "#363b54",
       chosen: "#363b54",
       fg: "#c0caf5",
       // #787c99, lighter
@@ -624,6 +635,7 @@ export const THEMES = {
       raised: "#26233a",
       line: "#26233a",
       line2: "#403d52",
+      row: "#403d52",
       chosen: "#403d52",
       fg: "#e0def4",
       // subtle #908caa, lighter
@@ -680,6 +692,7 @@ export const THEMES = {
       raised: "#ffffff",
       line: "#e6eaef",
       line2: "#d1d9e0",
+      row: "#d1d9e0",
       chosen: "#d1d9e0",
       fg: "#1f2328",
       // fgColor-muted #59636e, darker
@@ -738,6 +751,7 @@ export const THEMES = {
       // The row under the pointer and the open call: its times are 7.3:1 on it.
       line: "#484848",
       line2: "#6b6b6b",
+      row: "#484848",
       chosen: "#484848",
       fg: "#ffffff",
       dim: "#f0f0f0",

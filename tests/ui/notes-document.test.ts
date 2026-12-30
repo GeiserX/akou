@@ -12,6 +12,7 @@ import { tempDir } from "../helpers.ts";
 import {
   launch,
   seedCall,
+  settle,
   standardCall,
   T0,
   textContrast,
@@ -75,6 +76,8 @@ async function withNotes(
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForSelector("#lines .row >> nth=3");
     if (notes.length > 0) await page.waitForSelector("#notes .note");
+    // The page has seen the size set above: a scroll by script in the same frame reads as its doing.
+    await frames(page);
     await fn(page, rig, id);
   } finally {
     await rig.close();
@@ -82,6 +85,11 @@ async function withNotes(
   }
 }
 
+/** Two frames: the page's observers have seen every size and scroll from before. */
+const frames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
 const nid = (n: number) => `n${String(n).padStart(4, "0")}`;
 const row = (n: number) => `#notes li.note[data-id="${nid(n)}"]`;
 const words = (page: Page) =>
@@ -530,6 +538,18 @@ describe("[W6.33] an action is ticked", () => {
         await until(async () => !(await box.isChecked()), 5000, "the box put back");
         expect(await page.textContent("#toast")).toContain("the disk is full");
         expect(await ticks(rig, id)).toHaveLength(3);
+        // Two quick clicks that both fail leave it as it is stored, not as the first click had it.
+        let refused = 0;
+        page.on("response", (r) => {
+          if (r.url().endsWith("/done")) refused++;
+        });
+        await box.evaluate((el: HTMLInputElement) => {
+          el.click();
+          el.click();
+        });
+        await until(async () => refused === 2, 5000, "both refused");
+        await settle(page);
+        expect(await box.isChecked()).toBe(false);
       });
     },
     UI_TIMEOUT,
@@ -615,7 +635,10 @@ describe("[W6.26] a scroll the page has not reported yet", () => {
           await until(async () => (await gap(page)) <= END, 3000, "the end");
           await page.evaluate((what) => {
             const pane = document.querySelector("#pane-notes") as HTMLElement;
+            // At a new size, only a scroll by hand is the reader's.
             const up = () => {
+              if (what !== "new note")
+                pane.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 }));
               pane.scrollTop = 40;
             };
             if (what === "text size") {
@@ -653,6 +676,169 @@ describe("[W6.26] a scroll the page has not reported yet", () => {
           expect([what, top < 100]).toEqual([what, true]);
         });
       }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "two window sizes before the page reports the first are not one: the list stays at its newest note",
+    async () => {
+      await withNotes([...many, ["so many words ".repeat(120)]], async (page) => {
+        // Wider then narrower lines, and a taller then lower pane.
+        for (const [name, sizes] of [
+          ["--side-width", ["480px", "290px"]],
+          ["--room", ["900px", "300px"]],
+        ] as const) {
+          await until(async () => (await gap(page)) <= END, 3000, "the end");
+          await settle(page);
+          // Each size is laid out, with no frame between them, as when a window is resized fast.
+          const seen = await page.evaluate(
+            ([name, sizes]) => {
+              const pane = document.querySelector("#pane-notes") as HTMLElement;
+              if (name === "--room") pane.style.flex = "0 0 var(--room, 600px)";
+              // Chromium keeps the place by itself; WebKit, the app's engine, cannot.
+              pane.style.setProperty("overflow-anchor", "none");
+              pane.scrollTop = pane.scrollHeight;
+              const before = pane.scrollTop;
+              document.documentElement.style.setProperty(name, sizes[0]);
+              const moved = pane.scrollTop < before;
+              document.documentElement.style.setProperty(name, sizes[1]);
+              return [moved, pane.scrollHeight - pane.scrollTop - pane.clientHeight > 100];
+            },
+            [name, sizes] as const,
+          );
+          // Positive control: the browser moved the list up, then left it off its end.
+          expect([name, ...seen]).toEqual([name, true, true]);
+          await page.waitForTimeout(200);
+          expect([name, (await gap(page)) <= END]).toEqual([name, true]);
+        }
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "two real window sizes in a row keep the newest note",
+    async () => {
+      await withNotes([["so many words ".repeat(120)]], async (page) => {
+        for (let i = 0; i < 20; i++) {
+          await page.setViewportSize({ width: 1280, height: 720 });
+          // Two frames: the page has seen this size. The next one it may not see.
+          await frames(page);
+          await until(async () => (await gap(page)) <= END, 3000, "the end");
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.setViewportSize({ width: 900, height: 700 });
+          await until(async () => (await gap(page)) <= END, 3000, `the end after resize ${i + 1}`);
+        }
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "at a steady size every way up counts, with no wheel, touch or key on the list: by script, a selection dragged up, the focus moved to a note above",
+    async () => {
+      for (const way of ["script", "selection", "focus"] as const) {
+        await withNotes(many, async (page, rig, id) => {
+          await until(async () => (await gap(page)) <= END, 3000, "the end");
+          if (way === "script") {
+            // As a screen reader or a search does: the page is told of the scroll only.
+            await page.$eval("#pane-notes", (p) => {
+              p.scrollTop -= 300;
+            });
+          } else if (way === "selection") {
+            const b = await page.locator("#pane-notes").boundingBox();
+            if (!b) throw new Error("no notes pane");
+            await page.mouse.move(b.x + 120, b.y + b.height - 60);
+            await page.mouse.down();
+            await page.mouse.move(b.x + 120, b.y + 60);
+            // Held past the edge, the browser scrolls the list by itself.
+            await page.mouse.move(b.x + 120, b.y - 20);
+            await until(async () => (await gap(page)) > 100, 5000, "the list to scroll");
+            await page.mouse.up();
+          } else {
+            // The key goes to the note box; the focus lands in the list.
+            await page.focus("#note-input");
+            await page.$eval(`${row(20)} .edit`, (el) => (el as HTMLElement).focus());
+          }
+          await until(async () => (await gap(page)) > 100, 3000, `${way}: the list moved up`);
+          await frames(page);
+          const top = await page.$eval("#pane-notes", (p) => p.scrollTop);
+          await rig.api("POST", `/calls/${id}/notes`, { text: "the late one" });
+          await until(async () => (await words(page)).length === 61, 5000, "the new note");
+          await frames(page);
+          expect([way, await page.$eval("#pane-notes", (p) => p.scrollTop)]).toEqual([way, top]);
+        });
+      }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a size that changed while the reader was up is not new when the list follows again",
+    async () => {
+      await withNotes(many, async (page) => {
+        const to = (top: number) =>
+          page.$eval(
+            "#pane-notes",
+            (p, top) => {
+              p.scrollTop = top;
+            },
+            top,
+          );
+        await to(900);
+        await frames(page);
+        await page.click("#side-larger");
+        await frames(page);
+        // The reader's own note makes the list follow; until it is saved, they scroll up again.
+        let save: () => void = () => {};
+        const saved = new Promise<void>((done) => {
+          save = done;
+        });
+        await page.route("**/notes", async (route) => {
+          await saved;
+          await route.fallback();
+        });
+        await page.fill("#note-input", "mine");
+        await page.press("#note-input", "Enter");
+        await frames(page);
+        await to(300);
+        await frames(page);
+        save();
+        await until(async () => (await words(page)).length === 61, 5000, "the new note");
+        await frames(page);
+        expect(await page.$eval("#pane-notes", (p) => p.scrollTop)).toBe(300);
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a real wheel up right before a new size still leaves the newest note",
+    async () => {
+      await withNotes(many, async (page) => {
+        await until(async () => (await gap(page)) <= END, 3000, "the end");
+        await page.evaluate(() => {
+          // At the first move the pane gets shorter, in a task before the frame that reports the move.
+          const pane = document.querySelector("#pane-notes") as HTMLElement;
+          const end = pane.scrollTop;
+          const wait = () => {
+            if (pane.scrollTop < end - 10)
+              (document.querySelector("#note-input") as HTMLElement).style.height = "110px";
+            else setTimeout(wait);
+          };
+          wait();
+        });
+        await page.hover("#pane-notes");
+        await page.mouse.wheel(0, -400);
+        await until(
+          () => page.$eval("#note-input", (el) => (el as HTMLElement).style.height === "110px"),
+          3000,
+          "the new size",
+        );
+        await page.waitForTimeout(400);
+        expect(await gap(page)).toBeGreaterThan(100);
+      });
     },
     UI_TIMEOUT,
   );

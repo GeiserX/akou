@@ -26,6 +26,7 @@
  * a running call keeps its setup.
  */
 
+import { memoryText } from "../../core/memory.ts";
 import { type ScoreView, scoreView } from "../server/model-store.ts";
 import {
   chooseLiveEngine,
@@ -343,7 +344,7 @@ export function qwenRoom(c: LiveSetupContext): string | null {
   if (!m) return null;
   if (!m.gpu) return "Qwen would run on the processor here, too slow to keep up with a call.";
   if (m.memoryGb < QWEN_MIN_MEMORY_GB)
-    return `Needs ${QWEN_MIN_MEMORY_GB} GB of memory; this computer has ${Math.round(m.memoryGb)} GB.`;
+    return `Needs ${QWEN_MIN_MEMORY_GB} GB of memory; this computer has ${memoryText(m.memoryGb)}.`;
   return null;
 }
 

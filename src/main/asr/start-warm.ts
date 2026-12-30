@@ -16,6 +16,7 @@
 import { readFileSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import type { Clock } from "../capture/engine.ts";
+import { memoryGb } from "../machine-memory.ts";
 
 export const WARM_SETTINGS = ["auto", "on", "off"] as const;
 export type WarmSetting = (typeof WARM_SETTINGS)[number];
@@ -33,17 +34,20 @@ const gb = (bytes: number) => (bytes / GB).toFixed(1);
  * The memory the system can give a process now, bytes. Not `os.freemem()` on macOS: it counts only
  * free pages, which the system keeps near zero by caching files in the rest (0.2 GB on a 24 GB Mac
  * that had 9 GB to give). macOS: the kernel's available percentage (`kern.memorystatus_level`, the
- * figure `memory_pressure` prints). Linux: `MemAvailable`. Elsewhere, and on any failure, freemem.
+ * figure `memory_pressure` prints). Linux: `MemAvailable`, or the limit set on akou when that is less, since
+ * `MemAvailable` is the whole computer's. Elsewhere, and on any failure, freemem.
  */
 export function availableMemory(platform: NodeJS.Platform = process.platform): number {
   try {
     if (platform === "darwin") {
-      const r = Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level"]);
+      const r = Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level"], {
+        env: process.env,
+      });
       const n = r.exitCode === 0 ? fromStatusLevel(r.stdout.toString(), totalmem()) : null;
       if (n !== null) return n;
     } else if (platform === "linux") {
       const n = fromMeminfo(readFileSync("/proc/meminfo", "utf8"));
-      if (n !== null) return n;
+      if (n !== null) return Math.min(n, memoryGb() * GB);
     }
   } catch {
     // The fallback below.

@@ -3296,6 +3296,48 @@ describe("the share viewer (DESIGN 8.3)", () => {
   );
 });
 
+describe("[W3.1] a status read before the stop that arrives after it", () => {
+  test(
+    "the ended call says saved, not recording",
+    async () => {
+      await withRig({}, async (rig) => {
+        const id = await rig.startCall({ title: "Sync" });
+        const page = await rig.open(id);
+        await until(async () => (await text(page, "#state")) === "rec", 8000, "recording");
+        // Every status from here on is the one read while the call recorded.
+        const read = rig.app.status.bind(rig.app);
+        const old = await read();
+        let sent = 0;
+        rig.app.status = async () => {
+          sent++;
+          return old;
+        };
+        // The page draws at each status and event: any draw that says recording again is kept.
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          (window as unknown as { __said: string[] }).__said = seen;
+          new MutationObserver(() => {
+            const now = document.getElementById("state")?.textContent ?? "";
+            if (seen.at(-1) !== now) seen.push(now);
+          }).observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        await rig.api("POST", `/calls/${id}/stop`);
+        await until(async () => (await text(page, "#state")) === "saved", 8000, "saved");
+        const before = sent;
+        await rig.api("POST", "/share", { call: id });
+        await until(async () => sent > before, 5000, "one more old status");
+        await Bun.sleep(500);
+        expect(await text(page, "#state")).toBe("saved");
+        expect(await page.isVisible("#stop")).toBe(false);
+        const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+        expect(said.slice(said.indexOf("saved"))).toEqual(["saved"]);
+        rig.app.status = read;
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
 describe("[W3.1] a call restarted while its events are slow to arrive", () => {
   for (const [how, reason] of [
     ["ended unexpectedly", "crashed"],
@@ -3487,6 +3529,55 @@ describe("the welcome: readiness drives the shell (WINDOW section 10)", () => {
         );
       } finally {
         release();
+        reg.stop();
+        home.cleanup();
+      }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "with too little memory the models step says so before the download, and the readiness row never says Ready",
+    async () => {
+      const reg = modelRegistry(64 * 1024);
+      const home = tempDir("akou-ui-memory-");
+      try {
+        await withRig(
+          {
+            memoryGb: 2,
+            modelRegistry: [reg.entry(RECOGNIZER, ["a.onnx"])],
+            settings: { "asr.modelsDir": join(home.dir, "models") },
+          },
+          async (rig) => {
+            const page = await rig.open(undefined, { before: setupDone });
+            await page.waitForSelector("#models-pull:not([hidden])");
+            expect(await text(page, "#models-memory")).toContain(
+              "This computer has 2 GB of memory, and akou needs about 6 GB.",
+            );
+            await page.click("#models-pull");
+            await until(
+              async () => (await text(page, "#readiness-text")) === "Low memory",
+              10_000,
+              "the readiness row",
+            );
+            expect(await page.getAttribute("#readiness", "data-state")).toBe("low");
+            expect(await page.getAttribute("#readiness", "title")).toContain("may close akou");
+            // A warning, not a block: a short call can still go through.
+            expect(await page.isDisabled("#record")).toBe(false);
+          },
+        );
+        // Positive control: with enough memory neither shows.
+        await withRig({ memoryGb: 16 }, async (rig) => {
+          const page = await rig.open();
+          await until(
+            async () => (await text(page, "#readiness-text")) === "Ready",
+            10_000,
+            "ready",
+          );
+          expect(await page.isVisible("#models-memory")).toBe(false);
+          expect(await page.getAttribute("#readiness", "title")).toBe("");
+        });
+      } finally {
         reg.stop();
         home.cleanup();
       }

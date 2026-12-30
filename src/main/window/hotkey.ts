@@ -19,13 +19,13 @@ export const MAC_HOTKEY = "Alt+Command+R";
 export const DEFAULT_HOTKEY = "Control+Shift+F9";
 
 /**
- * Whether the session is Wayland, where akou can hold no global shortcut: ElectroBun runs its
- * windows through XWayland and grabs keys the X11 way, which sees a key only while an X11 window
- * has the keyboard, and the SDK reports the grab as done all the same.
+ * Whether the session is Wayland, where akou can hold no global shortcut: ElectroBun grabs keys the
+ * X11 way, which sees a key only while an X11 window has the keyboard, and the SDK reports the grab
+ * as done all the same.
  */
 export function waylandSession(platform: string, env: Record<string, string | undefined>): boolean {
   if (platform !== "linux") return false;
-  return !!env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === "wayland";
+  return !!env.WAYLAND_DISPLAY || !!env.WAYLAND_SOCKET || env.XDG_SESSION_TYPE === "wayland";
 }
 
 /**

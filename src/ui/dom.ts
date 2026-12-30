@@ -119,6 +119,16 @@ export function toast(
 ): void {
   const el = byId("toast");
   holdAction(el);
+  // An open dialog covers the page and shuts it off from a pointer and a screen reader: the message
+  // goes in the dialog, and comes back out when it closes.
+  const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  if (dialog && el.parentElement !== dialog) {
+    dialog.append(el);
+    const back = () => {
+      if (el.parentElement === dialog) document.body.append(el);
+    };
+    dialog.addEventListener("close", back, { once: true });
+  }
   el.textContent = message;
   el.className = kind;
   el.hidden = false;
@@ -294,16 +304,14 @@ export function autosize(area: HTMLTextAreaElement, maxRows = 12, breaks = false
 }
 
 /**
- * Wires a `.scrolls` pane (theme.css): its scrollbar shows on hover and while the user scrolls it
- * (wheel, touch, keys or a press on the bar), then fades. A scroll the code makes, such as a pane
- * following its newest line, shows nothing, so a live call does not flash the bar.
+ * Tells whether the user is scrolling `el` now: a wheel, a touch or a key in it within `holdMs`, or
+ * its scrollbar held.
  */
-export function quietScrollbar(el: HTMLElement, holdMs = 800): void {
-  let lastHand = Number.NEGATIVE_INFINITY;
+export function scrollHand(el: HTMLElement, holdMs = 800): () => boolean {
+  let last = Number.NEGATIVE_INFINITY;
   let held = false;
-  let hide: ReturnType<typeof setTimeout> | null = null;
   const hand = () => {
-    lastHand = performance.now();
+    last = performance.now();
   };
   for (const type of ["wheel", "touchmove", "keydown"]) {
     el.addEventListener(type, hand, { passive: true });
@@ -315,8 +323,19 @@ export function quietScrollbar(el: HTMLElement, holdMs = 800): void {
   document.addEventListener("mouseup", () => {
     held = false;
   });
+  return () => held || performance.now() - last <= holdMs;
+}
+
+/**
+ * Wires a `.scrolls` pane (theme.css): its scrollbar shows on hover and while the user scrolls it
+ * (wheel, touch, keys or a press on the bar), then fades. A scroll the code makes, such as a pane
+ * following its newest line, shows nothing, so a live call does not flash the bar.
+ */
+export function quietScrollbar(el: HTMLElement, holdMs = 800): void {
+  const byHand = scrollHand(el, holdMs);
+  let hide: ReturnType<typeof setTimeout> | null = null;
   el.addEventListener("scroll", () => {
-    if (!held && performance.now() - lastHand > holdMs) return;
+    if (!byHand()) return;
     el.dataset.scrolling = "";
     if (hide) clearTimeout(hide);
     // clock: the bar stays a moment after the last scroll by hand, then fades.

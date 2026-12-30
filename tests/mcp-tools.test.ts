@@ -313,6 +313,31 @@ describe("the list of calls says what `failed` returns", () => {
   });
 });
 
+describe("a change to a call's notes offers only the calls it takes", () => {
+  test("[W6.33] ticking, editing and deleting a note name `live` and ids, never the `last` the app refuses", async () => {
+    const c = await mcpClient(sampleApi());
+    try {
+      const tools = (await c.client.listTools()).tools;
+      const call = (name: string) => {
+        const props = tools.find((t) => t.name === name)?.inputSchema.properties ?? {};
+        return (props as Record<string, { description?: string; default?: string }>).call;
+      };
+      for (const name of ["akou_note_done", "akou_edit_note", "akou_delete_note"]) {
+        expect([name, call(name)?.description]).toEqual([name, expect.stringContaining('"live"')]);
+        expect([name, call(name)?.description]).not.toEqual([
+          name,
+          expect.stringContaining('"last"'),
+        ]);
+        expect(call(name)?.default).toBe("live");
+      }
+      // Positive control: a read offers `last`, which it takes.
+      expect(call("akou_read")?.description).toContain('"last"');
+    } finally {
+      await c.close();
+    }
+  });
+});
+
 describe("an approval that found no word says so", () => {
   const answer = (approved: string[], unmatched: string[]) =>
     recorder((m, path) =>

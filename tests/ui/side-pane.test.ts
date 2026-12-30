@@ -262,7 +262,9 @@ describe("the notes follow a new size", () => {
         const top = () => page.$eval("#pane-notes", (p) => p.scrollTop);
         await until(async () => (await top()) > 60, 3000, "the end");
         await page.evaluate(() => {
-          (document.querySelector("#pane-notes") as HTMLElement).scrollTop = 20;
+          const pane = document.querySelector("#pane-notes") as HTMLElement;
+          pane.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true }));
+          pane.scrollTop = 20;
           (document.querySelector("#note-input") as HTMLElement).style.height = "110px";
         });
         await page.waitForTimeout(200);

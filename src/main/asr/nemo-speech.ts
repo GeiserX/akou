@@ -161,7 +161,7 @@ async function portOwner(
         "-sTCP:LISTEN",
         "-t",
       ],
-      { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5000 },
+      { env: process.env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 5000 },
     );
     return (await new Response(p.stdout).text()).trim();
   };

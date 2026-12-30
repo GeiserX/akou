@@ -64,6 +64,14 @@ const CALL = z
     'Which call: "live" (the one recording now), "last", or a call id. Use the live call unless the user names another one.',
   );
 
+/** The same for a change to its notes, which refuses `last` (`resolveRef`). */
+const CALL_TO_CHANGE = z
+  .string()
+  .default("live")
+  .describe(
+    'Which call: "live" (the one recording now) or a call id. Use the live call unless the user names another one.',
+  );
+
 /** A call named by id, `live` or `last`, where the tool has no default. */
 const CALL_REF = z
   .string()
@@ -1433,7 +1441,7 @@ export function createMcpServer(o: McpOptions): McpServer {
       inputSchema: z.object({
         id: z.string().min(1).describe('The note\'s id from akou_get_notes, such as "n0003".'),
         text: z.string().min(1).describe("The note's new text."),
-        call: CALL,
+        call: CALL_TO_CHANGE,
       }),
       outputSchema: OUT.note,
     },
@@ -1456,7 +1464,7 @@ export function createMcpServer(o: McpOptions): McpServer {
       inputSchema: z.object({
         id: z.string().min(1).describe('The action\'s id from akou_get_notes, such as "n0003".'),
         done: z.boolean().default(true).describe("False unticks it."),
-        call: CALL,
+        call: CALL_TO_CHANGE,
       }),
       outputSchema: OUT.noteDone,
     },
@@ -1478,7 +1486,7 @@ export function createMcpServer(o: McpOptions): McpServer {
         "Delete one notepad line, by its id from akou_get_notes. Only when the user asks: the line may be theirs.",
       inputSchema: z.object({
         id: z.string().min(1).describe('The note\'s id from akou_get_notes, such as "n0003".'),
-        call: CALL,
+        call: CALL_TO_CHANGE,
       }),
       outputSchema: OUT.id,
     },

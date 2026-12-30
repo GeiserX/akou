@@ -93,7 +93,7 @@ async function run(
 ): Promise<{ code: number; out: string } | null> {
   try {
     const p = Bun.spawn(cmd, {
-      env: env as Record<string, string>,
+      env: { ...env } as Record<string, string>,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
@@ -510,6 +510,7 @@ async function sendKill(
       }
       if (!running(proc)) return;
       const kill = Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
+        env: process.env,
         stdio: ["ignore", "ignore", "ignore"],
         // One that no other call ends is ended here, once the wait of a second one would be over.
         timeout: KILL_GRACE_MS + TASKKILL_MS,
@@ -561,7 +562,7 @@ function startHarness(
   try {
     const proc = Bun.spawn([...t.command, ...harnessArgs(t.kind, system, session)], {
       cwd: scratch,
-      env: env as Record<string, string>,
+      env: { ...env } as Record<string, string>,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
