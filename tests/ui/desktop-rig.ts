@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { Bridge } from "../../src/main/window/bridge.ts";
+import { stylesheet } from "../../src/main/window/bundle.ts";
 import type { IndicatorRpcHandlers } from "../../src/main/window/indicator.ts";
 import type { WindowRpc } from "../../src/main/window/rpc.ts";
 import {
@@ -21,6 +22,8 @@ import {
   Shell,
   WINDOW_URL,
 } from "../../src/main/window/shell.ts";
+import { themeScript } from "../../src/main/window/theme.ts";
+import type { ThemeId } from "../../src/ui/themes.ts";
 import { type AppRig, appRig, type RigOptions } from "../api-helpers.ts";
 import { launch } from "./rig.ts";
 
@@ -53,12 +56,12 @@ async function views(): Promise<Record<string, Record<string, string>>> {
   return {
     main: {
       "index.html": read("index.html"),
-      "theme.css": read("theme.css"),
+      "theme.css": stylesheet("theme.css"),
       "index.js": await buildEntry("window.ts"),
     },
     indicator: {
       "index.html": read("indicator.html"),
-      "indicator.css": read("indicator.css"),
+      "indicator.css": stylesheet("indicator.css"),
       "index.js": await buildEntry("indicator-window.ts"),
     },
   };
@@ -118,6 +121,7 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
   let main: Page | null = null;
   let indicator: Page | null = null;
   let shown = false;
+  let theme: ThemeId | null = null;
   let indicatorFrame: Rect | null = null;
   /** The indicator's last resize: a close waits for it, or the resize lands on a closed page. */
   let sizing: Promise<unknown> = Promise.resolve();
@@ -130,6 +134,7 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
   const open = (view: "main" | "indicator", handlers: object) => {
     const ready = (async () => {
       const page = await browser.newPage();
+      if (theme) await page.addInitScript(themeScript(theme));
       pages.push(page);
       page.on("pageerror", (err) => console.error(`${view} page error: ${err.message}`));
       if (view === "indicator" && o.indicatorClock) await page.clock.install();
@@ -272,6 +277,11 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
     },
     onReopen: () => {},
     workAreas: () => [{ x: 0, y: 0, width: 1440, height: 875 }],
+    // As native.ts does: the open pages now, and each later one before its first paint.
+    setTheme: (next) => {
+      theme = next;
+      for (const p of pages) if (!p.isClosed()) void p.evaluate(themeScript(next)).catch(() => {});
+    },
   };
 
   const shell = new Shell(appForShell(rig.app), new Bridge(rig.app), ui, {

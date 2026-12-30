@@ -44,7 +44,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { BUILT, cliBuildPath } from "../electrobun.config.ts";
 import pkg from "../package.json" with { type: "json" };
-import { writeUi } from "../src/main/window/bundle.ts";
+import { writeUi, writeViewCss } from "../src/main/window/bundle.ts";
 import {
   compileCli,
   developerId,
@@ -335,6 +335,7 @@ async function main(argv: string[]): Promise<void> {
   // 3. The pieces Hutch's bundler does not make.
   rmSync(join(ROOT, "dist", "ui"), { recursive: true, force: true });
   await writeUi(join(ROOT, BUILT.ui));
+  writeViewCss(join(ROOT, BUILT.css));
   for (const out of BUILT.workers) {
     const name = out.split("/").pop()?.replace(/\.js$/, "") as string;
     const r = await Bun.build({

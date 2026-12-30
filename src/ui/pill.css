@@ -1,34 +1,19 @@
 /* The dictation pill (DC-O1) as the island at the top (docs/ux/design-explorations/README.md):
    a black island that changes width, and grows to hold the words while listening (H-11), black in
-   both appearances like a notch. Red is the
+   every theme, like a notch. Red is the
    recording dot only, green the inserted check only. The hint line, the error sheet and the learn
-   chip hang under it and switch material with the appearance. */
+   chip hang under it in the colours of the theme (src/ui/themes.ts). */
 :root {
-  color-scheme: light dark;
-  --island: #000;
-  --island-fg: #fff;
-  --island-dim: rgba(255, 255, 255, 0.5);
-  --island-ring: rgba(255, 255, 255, 0.1);
-  --under-bg: rgba(255, 255, 255, 0.92);
-  --under-fg: rgba(0, 0, 0, 0.88);
-  --under-dim: rgba(0, 0, 0, 0.58);
-  --under-ring: rgba(0, 0, 0, 0.1);
-  --key-bg: rgba(0, 0, 0, 0.07);
-  --btn-bg: rgba(0, 0, 0, 0.07);
-  --pri-bg: #0b0b0c;
-  --pri-fg: #f5f5f7;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --under-bg: rgba(10, 10, 11, 0.94);
-    --under-fg: #fff;
-    --under-dim: rgba(255, 255, 255, 0.58);
-    --under-ring: rgba(255, 255, 255, 0.1);
-    --key-bg: rgba(255, 255, 255, 0.14);
-    --btn-bg: rgba(255, 255, 255, 0.11);
-    --pri-bg: #f5f5f7;
-    --pri-fg: #0b0b0c;
-  }
+  --island-dim: color-mix(in srgb, var(--island-fg) 50%, transparent);
+  --island-ring: color-mix(in srgb, var(--island-fg) 10%, transparent);
+  --under-bg: color-mix(in srgb, var(--bg) 94%, transparent);
+  --under-fg: var(--fg);
+  --under-dim: var(--dim);
+  --under-ring: color-mix(in srgb, var(--fg) 12%, transparent);
+  --key-bg: color-mix(in srgb, var(--fg) 12%, transparent);
+  --btn-bg: color-mix(in srgb, var(--fg) 10%, transparent);
+  --pri-bg: var(--fg);
+  --pri-fg: var(--bg);
 }
 [hidden] {
   /* biome-ignore lint/complexity/noImportantStyles: the attribute must beat every display rule, whatever its specificity */
@@ -86,7 +71,7 @@ button:focus-visible {
   color: var(--island-fg);
   box-shadow:
     0 0 0 0.5px var(--island-ring),
-    0 8px 24px rgba(0, 0, 0, 0.5);
+    0 8px 24px var(--island-shadow);
   cursor: grab;
 }
 #pill[data-edge="bottom"] #island {
@@ -123,26 +108,26 @@ button:focus-visible {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.35);
+  background: color-mix(in srgb, var(--island-fg) 35%, transparent);
 }
 #rec {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #ff5a45;
+  background: var(--island-rec);
   animation: glow 1.6s ease-in-out infinite;
 }
 @keyframes glow {
   0%,
   100% {
     box-shadow:
-      0 0 0 3px rgba(255, 90, 69, 0.16),
-      0 0 8px rgba(255, 90, 69, 0.5);
+      0 0 0 3px color-mix(in srgb, var(--island-rec) 16%, transparent),
+      0 0 8px color-mix(in srgb, var(--island-rec) 50%, transparent);
   }
   50% {
     box-shadow:
-      0 0 0 4px rgba(255, 90, 69, 0.24),
-      0 0 12px rgba(255, 90, 69, 0.7);
+      0 0 0 4px color-mix(in srgb, var(--island-rec) 24%, transparent),
+      0 0 12px color-mix(in srgb, var(--island-rec) 70%, transparent);
   }
 }
 #ring .arc {
@@ -169,13 +154,13 @@ button:focus-visible {
   width: 10px;
   height: 6px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--island-fg) 16%, transparent);
 }
 #level i.on {
-  background: #fff;
+  background: var(--island-fg);
 }
 #level i.half {
-  background: rgba(255, 255, 255, 0.5);
+  background: color-mix(in srgb, var(--island-fg) 50%, transparent);
 }
 /* The words so far, the whole dictation: wrapping, newest at the bottom, up to `--preview-max`
    (about eight lines, or 40 % of the display when that is less), then scrolling with a thin
@@ -208,11 +193,11 @@ button:focus-visible {
   border: 3px solid transparent;
   border-radius: 5px;
   background-clip: padding-box;
-  background-color: rgba(255, 255, 255, 0.3);
+  background-color: color-mix(in srgb, var(--island-fg) 30%, transparent);
 }
 /* Words the last partial had too are white; the phrase still changing is dimmer. */
 #preview-changing {
-  color: rgba(255, 255, 255, 0.42);
+  color: color-mix(in srgb, var(--island-fg) 42%, transparent);
 }
 /* The language chip (akou-5v8): the language the session is heard in. */
 #lang {
@@ -220,8 +205,8 @@ button:focus-visible {
   height: 20px;
   padding: 0 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.88);
+  background: color-mix(in srgb, var(--island-fg) 12%, transparent);
+  color: color-mix(in srgb, var(--island-fg) 88%, transparent);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.5px;
@@ -237,11 +222,11 @@ button:focus-visible {
   cursor: default;
 }
 #lang[data-switchable]:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--island-fg) 20%, transparent);
 }
 /* A language the chip chose, rather than the one the engine heard, wears a thin ring. */
 #lang[data-forced] {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--island-fg) 60%, transparent);
 }
 #word {
   font-weight: 500;
@@ -251,7 +236,7 @@ button:focus-visible {
 }
 #pill[data-state="chip"] #word {
   font-weight: 400;
-  color: rgba(255, 255, 255, 0.75);
+  color: color-mix(in srgb, var(--island-fg) 75%, transparent);
 }
 #word .note {
   color: var(--island-dim);
@@ -270,7 +255,7 @@ button:focus-visible {
   margin-left: auto;
 }
 #pill[data-state="transcribing"] #elapsed {
-  color: rgba(255, 255, 255, 0.55);
+  color: color-mix(in srgb, var(--island-fg) 55%, transparent);
   font-weight: 400;
 }
 #controls {
@@ -285,10 +270,10 @@ button:focus-visible {
   height: 24px;
   padding: 0;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.11);
+  background: color-mix(in srgb, var(--island-fg) 11%, transparent);
 }
 .round:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--island-fg) 20%, transparent);
 }
 
 /* What hangs under the island. */
@@ -299,7 +284,7 @@ button:focus-visible {
   backdrop-filter: blur(24px);
   box-shadow:
     0 0 0 0.5px var(--under-ring),
-    0 12px 32px rgba(0, 0, 0, 0.35);
+    0 12px 32px var(--menu-shadow);
 }
 #hints {
   display: flex;

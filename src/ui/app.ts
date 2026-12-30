@@ -52,6 +52,7 @@ import {
   knownPeople,
   languages,
   recordKey,
+  speakerColour,
   speakerTotals,
   stateLabel,
   suggestReopen,
@@ -812,7 +813,10 @@ class App {
       if (li.dataset.drawn !== drawn) {
         li.dataset.drawn = drawn;
         li.classList.toggle("voice", t.voice?.status === "named");
-        (li.querySelector("i") as HTMLElement).style.setProperty("--h", hue);
+        (li.querySelector("i") as HTMLElement).style.setProperty(
+          "--spk",
+          speakerColour(this.hues.hue(t.spk)),
+        );
         const who = li.querySelector(".who") as HTMLElement;
         fillWho(who, t.label, t.voice);
         // A name found by voice reads as one, unconfirmed; an offer says who it sounds like. The

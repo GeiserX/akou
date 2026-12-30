@@ -106,6 +106,8 @@ The **Models** page lists the speech models on this Mac with their sizes, downlo
 
 The **Settings** page is plain rows grouped by topic, with a search box at the top. Every change saves on its own. There is no account to sign in to.
 
+**Appearance** shows each theme as a small picture of akou. Click one, or move with the arrow keys, and every open akou window changes at once. **System** follows your desktop's light or dark. The others stay as they are: akou Light, akou Dark, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord, Gruvbox Dark, Solarized Light, Tokyo Night, Rosé Pine, GitHub Light and High Contrast. From a terminal, use `akou config set app.theme nord`.
+
 ![The Settings page: your name, open at login, the recordings folder, the workspaces, the call audio, the languages, the live transcript, the floating bar and the record shortcut](images/screenshots/settings.png)
 
 Every setting, including the ones the page does not show, is listed with its default in [Configuration](configuration.md).

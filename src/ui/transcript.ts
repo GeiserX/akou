@@ -27,6 +27,7 @@ import {
   callVoices,
   formatDuration,
   speakerChip,
+  speakerColour,
   speakerText,
   UNKNOWN_SPEAKER,
   voiceWords,
@@ -128,7 +129,7 @@ export function fillRow(
   row.dataset.id = l.id;
   row.dataset.spk = l.spk;
   row.dataset.h = String(hue);
-  row.style.setProperty("--h", String(hue));
+  row.style.setProperty("--spk", speakerColour(hue));
   row.classList.toggle("mine", l.ch === "mic");
   const [time, body] = row.children as unknown as [HTMLElement, HTMLElement];
   time.textContent = l.time;

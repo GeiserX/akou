@@ -83,6 +83,8 @@ export interface FakeUi {
   moveIndicator: (r: Rect) => void;
   /** What the shell pushed to the indicator page. */
   indicatorPushes: unknown[];
+  /** Each theme the windows were told (W15.7). */
+  themes: (string | null)[];
 }
 
 /**
@@ -213,6 +215,9 @@ export function fakeUi(opts: { focusOnShow?: boolean; platform?: string } = {}):
       reopenFn = fn;
     },
     workAreas: () => f.areas,
+    setTheme: (scheme) => {
+      f.themes.push(scheme);
+    },
     openIndicator: (o) => {
       log.push("indicator open");
       const opened = (ind?.opened ?? 0) + 1;
@@ -307,6 +312,7 @@ export function fakeUi(opts: { focusOnShow?: boolean; platform?: string } = {}):
       indFrame(r);
     },
     indicatorPushes: [],
+    themes: [],
   };
   return f;
 }
