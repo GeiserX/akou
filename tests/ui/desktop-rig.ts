@@ -220,9 +220,11 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
         ? { ...w.rpc.handlers, fit: (p: { width: number }) => gate(p.width, () => shellFit(p)) }
         : w.rpc.handlers;
       const p = open("indicator", handlers);
-      // The page is as big as the window, as a webview fills its window.
+      // The page is as big as the window, as a webview fills its window. One resize at a time: sent
+      // together, an earlier one can finish last and leave the page at its size.
       const size = (f: Rect) => {
-        sizing = p.ready
+        sizing = sizing
+          .then(() => p.ready)
           .then((page) => page.setViewportSize({ width: f.width, height: f.height }))
           .catch(() => {});
       };

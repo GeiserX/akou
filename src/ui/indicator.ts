@@ -70,23 +70,24 @@ export function mountIndicator(
   // again on the next second's tick. It is measured without the limit the window sets on it, or a
   // pill cut short would never ask for more room.
   const bar = el("bar");
+  // The last width asked decides, also when an earlier answer comes after it.
   let fitted = 0;
   let asking = 0;
+  let asks = 0;
   const fit = () => {
     bar.style.maxWidth = "none";
     const width = Math.ceil(bar.getBoundingClientRect().width);
     bar.style.maxWidth = "";
-    if (width <= 0 || width === fitted || width === asking) return;
+    if (width <= 0 || width === (asking || fitted)) return;
     asking = width;
-    void host.fit(width).then(
-      (ok) => {
-        if (asking === width) asking = 0;
-        if (ok) fitted = width;
-      },
-      () => {
-        if (asking === width) asking = 0;
-      },
-    );
+    const ask = ++asks;
+    const answered = (ok: boolean) => {
+      if (ask !== asks) return;
+      asking = 0;
+      // Refused, the window is as wide as an earlier ask left it: not known here.
+      fitted = ok ? width : 0;
+    };
+    void host.fit(width).then(answered, () => answered(false));
   };
 
   const draw = () => {
