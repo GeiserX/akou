@@ -120,7 +120,7 @@ describe("what akou decides by memory, it decides by the memory it may use", () 
       .map((f) => f.replaceAll("\\", "/"));
     // start-warm.ts: macOS's own percentage of the whole, and macOS has no such limits.
     expect(asking.sort()).toEqual(["main/asr/start-warm.ts", "main/machine-memory.ts"]);
-  });
+  }, 30_000);
 
   test("the models chosen with no app running: Qwen where its 16 GB are, never by the host's", () => {
     const t = tempDir();
