@@ -30,6 +30,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **akou warns when the computer has too little memory.** Under 6 GB, the setup says so before it downloads the speech models, the window says **Low memory** in place of **Ready**, and `akou doctor` gives a warning. You can still record.
 - **In a container or a service with a memory limit, akou goes by that limit.** It decided by the memory of the whole computer when it picked a model by itself, made room for the final pass and set the memory budget of `fusion`. A model you chose stays as you set it.
 - **The recording bar keeps Mute, Stop and its grip on a narrow screen or with large text.** The word in it shortens.
+- **The notes stay at the newest one after a fast window resize.** Two quick sizes could leave the list higher up, and it then stopped following new notes.
 
 ### Notes
 - **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.
