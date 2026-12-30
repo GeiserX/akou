@@ -3296,6 +3296,48 @@ describe("the share viewer (DESIGN 8.3)", () => {
   );
 });
 
+describe("[W3.1] a status read before the stop that arrives after it", () => {
+  test(
+    "the ended call says saved, not recording",
+    async () => {
+      await withRig({}, async (rig) => {
+        const id = await rig.startCall({ title: "Sync" });
+        const page = await rig.open(id);
+        await until(async () => (await text(page, "#state")) === "rec", 8000, "recording");
+        // Every status from here on is the one read while the call recorded.
+        const read = rig.app.status.bind(rig.app);
+        const old = await read();
+        let sent = 0;
+        rig.app.status = async () => {
+          sent++;
+          return old;
+        };
+        // The page draws at each status and event: any draw that says recording again is kept.
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          (window as unknown as { __said: string[] }).__said = seen;
+          new MutationObserver(() => {
+            const now = document.getElementById("state")?.textContent ?? "";
+            if (seen.at(-1) !== now) seen.push(now);
+          }).observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        await rig.api("POST", `/calls/${id}/stop`);
+        await until(async () => (await text(page, "#state")) === "saved", 8000, "saved");
+        const before = sent;
+        await rig.api("POST", "/share", { call: id });
+        await until(async () => sent > before, 5000, "one more old status");
+        await Bun.sleep(500);
+        expect(await text(page, "#state")).toBe("saved");
+        expect(await page.isVisible("#stop")).toBe(false);
+        const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+        expect(said.slice(said.indexOf("saved"))).toEqual(["saved"]);
+        rig.app.status = read;
+      });
+    },
+    UI_TIMEOUT,
+  );
+});
+
 describe("[W3.1] a call restarted while its events are slow to arrive", () => {
   for (const [how, reason] of [
     ["ended unexpectedly", "crashed"],

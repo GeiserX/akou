@@ -177,6 +177,8 @@ export interface AppStatus {
     title: string;
     workspace: string;
     state: string;
+    /** The call's last event when this was read; absent from an older app. */
+    seq?: number;
     muted: boolean;
     lag: number;
     /** The live model the call runs (`asr.live`); null before its audio reaches the recognizer, absent from an older app. */

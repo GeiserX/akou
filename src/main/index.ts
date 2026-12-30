@@ -2841,6 +2841,8 @@ export class AkouApp implements ApiApp {
             title: live.view.call?.title ?? "",
             workspace: live.view.call?.workspace ?? "",
             state: live.view.state,
+            // The last event this state counts, so the window can tell a snapshot older than its own.
+            seq: live.view.lastSeq,
             status: live.status,
             muted: live.muted,
             parts: live.view.parts().length,

@@ -117,19 +117,14 @@ const RECORDS = new Set(["starting", "recording", "paused", "restarting"]);
 
 /**
  * The live status of the call on screen when its events lag behind it: a restarted call whose
- * stream is slow still reads as crashed, interrupted or saved. The status wins, with one exception:
- * right after a stop it is the older of the two, so an ended call needs a status newer than its
- * last event (`statusNewer`).
+ * stream is slow still reads as crashed, interrupted or saved. The status wins unless it was read
+ * before the view's last event: right after a stop, one can arrive that still says recording.
  */
-export function resumedCall(
-  v: CallView | null,
-  status: AppStatus | null,
-  statusNewer: boolean,
-): LiveStatus | null {
+export function resumedCall(v: CallView | null, status: AppStatus | null): LiveStatus | null {
   const live = status?.live;
   if (!live || !v?.call || v.live || live.call !== v.call.id || !RECORDS.has(live.state))
     return null;
-  return v.state === "crashed" || v.state === "interrupted" || statusNewer ? live : null;
+  return (live.seq ?? 0) >= v.lastSeq ? live : null;
 }
 
 /** Channel health states that mean nothing is being recorded on that side. */

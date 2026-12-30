@@ -212,17 +212,21 @@ describe("the state label (hark-viewer's states)", () => {
         if (reason !== "crashed")
           b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
       });
-    const says = (v: ReturnType<typeof live>) => status(v.call?.id ?? null);
-    for (const reason of ["crashed", "helper-exit"] as const)
-      for (const newer of [true, false])
-        expect(resumedCall(over(reason), says(over(reason)), newer)?.state).toBe("recording");
-    // Saved: only a status that came after the last event is about a restart.
-    expect(resumedCall(over("stop"), says(over("stop")), true)?.state).toBe("recording");
-    expect(resumedCall(over("stop"), says(over("stop")), false)).toBeNull();
+    /** The status of `v`'s call, read `ahead` events after the last one the view has. */
+    const says = (v: ReturnType<typeof live>, ahead: number) => {
+      const s = status(v.call?.id ?? null);
+      return { ...s, live: s.live && { ...s.live, seq: v.lastSeq + ahead } };
+    };
+    for (const reason of ["crashed", "helper-exit", "stop"] as const) {
+      // Read after the restart, whose events have not come yet.
+      expect(resumedCall(over(reason), says(over(reason), 1))?.state).toBe("recording");
+      // Read before the end, and here only after it, however late.
+      expect(resumedCall(over(reason), says(over(reason), -1))).toBeNull();
+    }
     // Another call's status, no live call, and events that caught up.
-    expect(resumedCall(over("crashed"), status("another"), true)).toBeNull();
-    expect(resumedCall(over("crashed"), status(null), true)).toBeNull();
-    expect(resumedCall(live(), says(live()), true)).toBeNull();
+    expect(resumedCall(over("crashed"), status("another"))).toBeNull();
+    expect(resumedCall(over("crashed"), status(null))).toBeNull();
+    expect(resumedCall(live(), says(live(), 1))).toBeNull();
     const v = over("crashed");
     const paused = { call: "x", state: "paused", muted: false } as never;
     expect(stateLabel({ ...base, view: v, status: null, resumed: paused }).label).toBe("paused");
