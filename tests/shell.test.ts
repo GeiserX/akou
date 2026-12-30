@@ -321,6 +321,7 @@ describe("the desktop shell over a fake NativeUi", () => {
   test("[DK-K8] A hotkey Wayland never delivers: none is registered or shown, and the log names the way that works", async () => {
     expect(waylandSession("linux", { WAYLAND_DISPLAY: "wayland-0" })).toBe(true);
     expect(waylandSession("linux", { XDG_SESSION_TYPE: "wayland", DISPLAY: ":0" })).toBe(true);
+    expect(waylandSession("linux", { WAYLAND_SOCKET: "7" })).toBe(true);
     expect(waylandSession("linux", { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" })).toBe(false);
     expect(waylandSession("darwin", { WAYLAND_DISPLAY: "wayland-0" })).toBe(false);
     for (const wayland of [true, false]) {

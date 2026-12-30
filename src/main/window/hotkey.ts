@@ -25,7 +25,7 @@ export const DEFAULT_HOTKEY = "Control+Shift+F9";
  */
 export function waylandSession(platform: string, env: Record<string, string | undefined>): boolean {
   if (platform !== "linux") return false;
-  return !!env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === "wayland";
+  return !!env.WAYLAND_DISPLAY || !!env.WAYLAND_SOCKET || env.XDG_SESSION_TYPE === "wayland";
 }
 
 /**

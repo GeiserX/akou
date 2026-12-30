@@ -7,6 +7,7 @@
 
 import { Electroview } from "electrobun/view";
 import { askQuit, boot, showCall, showSettings } from "./app.ts";
+import { toast } from "./dom.ts";
 import { takeFollowed } from "./followed.ts";
 import type {
   AkouRpc,
@@ -152,7 +153,9 @@ class RpcTransport implements Transport {
   }
 
   async openExternal(url: string): Promise<boolean> {
-    return (await rpc.request.openExternal({ url })) as boolean;
+    const ok = (await rpc.request.openExternal({ url })) as boolean;
+    if (!ok) toast(`akou found nothing to open this link with: ${url}`);
+    return ok;
   }
 
   dictationKeys(fn: (name: string) => void): { close(): void; hearing: Promise<boolean> } {

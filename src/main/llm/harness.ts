@@ -93,7 +93,7 @@ async function run(
 ): Promise<{ code: number; out: string } | null> {
   try {
     const p = Bun.spawn(cmd, {
-      env: env as Record<string, string>,
+      env: { ...env } as Record<string, string>,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
@@ -562,7 +562,7 @@ function startHarness(
   try {
     const proc = Bun.spawn([...t.command, ...harnessArgs(t.kind, system, session)], {
       cwd: scratch,
-      env: env as Record<string, string>,
+      env: { ...env } as Record<string, string>,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",

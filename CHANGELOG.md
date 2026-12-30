@@ -11,7 +11,9 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ### Linux
 - **Sharp text on Hyprland, sway and similar desktops at 125% or 150%.** There akou's windows now open on Wayland itself, not through XWayland. On GNOME and KDE they stay on XWayland, where the text was sharp already. If you set `GDK_BACKEND`, akou follows your list in its order.
-- **The recording bar floats on Hyprland and sway.** It took half the screen as a window of its own and moved the meeting aside.
+- **The recording bar floats on Hyprland and sway.** It took half the screen as a window of its own and moved the meeting aside. This also holds with `GDK_BACKEND=x11`.
+- **akou opens in a Wayland session that does not set `WAYLAND_DISPLAY`,** when the desktop listens on the default `wayland-0`.
+- **Links open with `gio` where `xdg-open` is missing.** With neither installed, akou says that it found nothing to open the link with.
 
 ### Speakers
 - **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
@@ -26,6 +28,8 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **After Restart, the window shows the recording and Stop at once,** also when the call's events arrive late.
 - **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
 - **akou warns when the computer has too little memory.** Under 6 GB, the setup says so before it downloads the speech models, the window says **Low memory** in place of **Ready**, and `akou doctor` gives a warning. You can still record.
+- **In a container or a service with a memory limit, akou goes by that limit.** It decided by the memory of the whole computer when it picked a model by itself, made room for the final pass and set the memory budget of `fusion`. A model you chose stays as you set it.
+- **The recording bar keeps Mute, Stop and its grip on a narrow screen or with large text.** The word in it shortens.
 
 ### Notes
 - **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.

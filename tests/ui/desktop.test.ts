@@ -243,6 +243,81 @@ describe("[DK-F1] the indicator's window is as wide as its pill", () => {
   );
 });
 
+describe("[DK-F1] a pill wider than its screen", () => {
+  /** The controls that must stay, each with its left and right edge in the window. */
+  const edges = (page: Page) =>
+    page.evaluate(() => {
+      const at = (id: string) =>
+        (document.getElementById(id) as HTMLElement).getBoundingClientRect();
+      return {
+        room: innerWidth,
+        inside: ["grip", "mute", "stop"].every(
+          (id) => at(id).width > 0 && at(id).left >= 0 && at(id).right <= innerWidth,
+        ),
+        // The word gave way, and the time beside it did not.
+        shortened:
+          (document.getElementById("state") as HTMLElement).scrollWidth > at("state").width + 1,
+        time: at("elapsed").right <= at("open").right,
+        apart: at("mute").right <= at("stop").left && at("open").right <= at("mute").left,
+        stopWhole: (() => {
+          const s = document.getElementById("stop") as HTMLElement;
+          return s.scrollWidth <= s.clientWidth;
+        })(),
+      };
+    });
+
+  for (const [what, font, width] of [
+    ["440 px of room", 13, 440],
+    ["30 px text, at the bar's limit of 800 px", 30, 1440],
+    ["30 px text and 600 px of room", 30, 600],
+  ] as const)
+    test(
+      `${what}: the word shortens, and the grip, Mute and Stop stay inside`,
+      async () => {
+        await withDesktop(
+          async (rig) => {
+            await rig.startCall({ title: "Sync" });
+            const page = await indicatorPage(rig);
+            // As a user's own minimum font size does.
+            await page.evaluate((px) => {
+              document.body.style.fontSize = `${px}px`;
+            }, font);
+            // The widest words there are.
+            const widest = () =>
+              page.evaluate(() => {
+                const set = (id: string, text: string) => {
+                  (document.getElementById(id) as HTMLElement).textContent = text;
+                };
+                set("mute", "Unmute");
+                set("elapsed", "1:02:03");
+                set("state", "call side silent");
+              });
+            const room = Math.min(width, 800);
+            await until(
+              async () => {
+                await widest();
+                return rig.indicatorFrame()?.width === room && (await edges(page)).room === room;
+              },
+              5000,
+              `the window to be ${room} px wide, not ${rig.indicatorFrame()?.width}`,
+            );
+            await widest();
+            expect(await edges(page)).toEqual({
+              room,
+              inside: true,
+              shortened: true,
+              time: true,
+              apart: true,
+              stopWhole: true,
+            });
+          },
+          { workArea: { x: 0, y: 0, width, height: 875 } },
+        );
+      },
+      UI_TIMEOUT,
+    );
+});
+
 /** Where the pill's left edge is on the screen: the window's x plus the pill's place in it. */
 const pillOnScreen = async (rig: DesktopRig, page: Page) =>
   (rig.indicatorFrame()?.x ?? 0) +
@@ -748,6 +823,29 @@ describe("[DK-T4] the tray's Ask about this call", () => {
 });
 
 describe("Useful tools external links in desktop webview", () => {
+  test(
+    "a link that nothing on this computer opens is said, with its address",
+    async () => {
+      await withDesktop(
+        async (rig) => {
+          rig.shell.show();
+          await until(() => rig.main() !== null, 10_000, "the main window");
+          const page = rig.main() as Page;
+          await page.waitForSelector("#settings-open", { timeout: 10_000 });
+          await page.click("#settings-open");
+          await page.click("#settings-tools");
+          await page.click('#tools-dialog a[href^="https://github.com/sponsors"]');
+          await page.waitForSelector("#toast:not([hidden])");
+          expect(await page.textContent("#toast")).toBe(
+            "akou found nothing to open this link with: https://github.com/sponsors/geiserx",
+          );
+        },
+        { noOpener: true },
+      );
+    },
+    UI_TIMEOUT,
+  );
+
   test(
     "routes every link click through NativeUi.openExternal instead of target=_blank",
     async () => {
