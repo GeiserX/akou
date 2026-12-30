@@ -1292,6 +1292,15 @@ describe("[DK-F1] fitIndicator and placeIndicator", () => {
     expect(fitIndicator(zoomed, 440, wide)).toEqual({ x: 1464, y: 16, width: 440, height: 40 });
   });
 
+  test("a bar that grows with the zoom stays on its display, also where most of it would be on the next", () => {
+    const two = [
+      { x: 0, y: 0, width: 1920, height: 1200 },
+      { x: 1920, y: 0, width: 1920, height: 1200 },
+    ];
+    const at = { x: 1930, y: 16, width: 480, height: 40 };
+    expect(fitIndicator(at, 459, two, 3)).toEqual({ x: 1920, y: 16, width: 1377, height: 120 });
+  });
+
   test("a place saved wider than the bar opens at keeps its right edge", () => {
     const wide = [{ x: 0, y: 0, width: 1920, height: 1200 }];
     expect(placeIndicator({ x: 1024, y: 16, width: 880, height: 80 }, wide)).toEqual({

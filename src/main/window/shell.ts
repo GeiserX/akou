@@ -564,7 +564,9 @@ export function fitIndicator(frame: Rect, width: number, areas: readonly Rect[],
   const up = (n: number) => Math.ceil(Number((n * z).toFixed(3)));
   const size = { width: up(indicatorWidth(width)), height: up(INDICATOR_SIZE.height) };
   const want = { x: frame.x + frame.width - size.width, y: frame.y, ...size };
-  return areas.some(hasArea) ? fitInto(want, areas, size) : want;
+  // The display it is on, not the one a larger bar would reach onto.
+  const area = areaOf(frame, areas);
+  return area ? fitInto(want, [area], size) : want;
 }
 
 /** The same rectangle. */

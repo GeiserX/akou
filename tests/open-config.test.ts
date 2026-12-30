@@ -10,7 +10,7 @@ import { until } from "./capture-helpers.ts";
 import { tempDir } from "./helpers.ts";
 
 test.skipIf(process.platform === "win32")(
-  "[DK-W1] the config file opens through gio where xdg-open is missing, without GTK's used socket, and says when nothing opened it",
+  "[DK-W1] the config file opens through gio where xdg-open is missing, without GTK's used socket, and says when nothing opened it (POSIX shell; skipped on Windows)",
   async () => {
     const t = tempDir();
     const rig = await appRig({ platform: "linux" });
