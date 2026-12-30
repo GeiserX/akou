@@ -107,7 +107,7 @@ export class NotepadPane {
 
   /** Where the pane was at the last scroll seen or made. */
   private lastTop = 0;
-  /** The list's and the pane's heights at that scroll, or when the list was last at its newest note. */
+  /** The list's and the pane's heights when last looked at: at most a frame old while they show. */
   private seen = { list: 0, pane: 0 };
   private readonly byHand = scrollHand(this.pane);
 
@@ -193,9 +193,13 @@ export class NotepadPane {
 
   /** Scrolls to the newest note, unless the user scrolled up to read. */
   private follow(): void {
-    if (!this.pinned || this.pane.clientHeight === 0) return;
-    if (!this.atEnd()) this.pane.scrollTop = this.pane.scrollHeight;
-    this.lastTop = this.pane.scrollTop;
+    if (this.pane.clientHeight === 0) return;
+    if (this.pinned) {
+      if (!this.atEnd()) this.pane.scrollTop = this.pane.scrollHeight;
+      this.lastTop = this.pane.scrollTop;
+    }
+    // Also for a user who scrolled up: at every change of size, so that the sizes are never old when
+    // the list follows again.
     this.remember();
   }
 
