@@ -72,7 +72,7 @@ async function unpack(file: string, into: string): Promise<void> {
     return;
   }
   // Windows 10 and later, and macOS, ship bsdtar, which reads zip.
-  const r = Bun.spawnSync(["tar", "-xf", file, "-C", into], { stderr: "pipe" });
+  const r = Bun.spawnSync(["tar", "-xf", file, "-C", into], { env: process.env, stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`tar -xf ${file}: ${r.stderr.toString().trim()}`);
 }
 

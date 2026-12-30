@@ -4,6 +4,10 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
+### Linux
+- **Sharp text on Hyprland, sway and similar desktops at 125% or 150%.** There akou's windows now open on Wayland itself, not through XWayland. On GNOME and KDE they stay on XWayland, where the text was sharp already. If you set `GDK_BACKEND`, akou follows your list in its order.
+- **The recording bar floats on Hyprland and sway.** It took half the screen as a window of its own and moved the meeting aside.
+
 ### Speakers
 - **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
 - **The name field offers people.** It lists the names already used in this call and the voices akou knows and, as you type, the words you gave this call. You can still type any name. Someone who already speaks in the call shows as `Ben (c1)`, and picking them merges the two speakers under that name.

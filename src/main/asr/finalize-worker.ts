@@ -281,6 +281,7 @@ export class OpusParts implements FinalAudio {
   private run(part: number, args: string[]): Uint8Array {
     const file = this.files[part] as string;
     const r = Bun.spawnSync([...this.command, "decode", "--in", file, ...args], {
+      env: process.env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

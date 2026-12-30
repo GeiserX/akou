@@ -403,7 +403,7 @@ export function makePrivateDir(dir: string): void {
 function system32(exe: string, args: string[]): string | null {
   const bin = join(process.env.SystemRoot ?? "C:\\Windows", "System32", exe);
   try {
-    const r = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe" });
+    const r = Bun.spawnSync([bin, ...args], { env: process.env, stdout: "pipe", stderr: "pipe" });
     return r.exitCode === 0 ? r.stdout.toString() : null;
   } catch {
     return null;

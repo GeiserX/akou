@@ -19,20 +19,26 @@ type Env = Readonly<Record<string, string | undefined>>;
 /** The desktops that draw an X11 window at the screen's real scale. */
 const SHARP_X11 = new Set(["gnome", "kde"]);
 
-/** Whether the window opens on Wayland. A `GDK_BACKEND` the user set decides. */
-export function opensOnWayland(env: Env): boolean {
-  if (!env.WAYLAND_DISPLAY) return false;
-  if (env.GDK_BACKEND) return env.GDK_BACKEND.split(",")[0] === "wayland";
-  if (!env.DISPLAY) return true;
+/**
+ * The displays GTK tries, in order, or null to leave the start to ElectroBun, which is X11 alone. A
+ * `GDK_BACKEND` the user set decides: GTK gets their list whole, and tries the next when one fails.
+ */
+export function gtkBackends(env: Env): string | null {
+  if (env.GDK_BACKEND) return env.GDK_BACKEND === "x11" ? null : env.GDK_BACKEND;
+  if (!env.WAYLAND_DISPLAY) return null;
+  if (!env.DISPLAY) return "wayland";
   const desktops = (env.XDG_CURRENT_DESKTOP ?? "").toLowerCase().split(":");
-  return !desktops.some((d) => SHARP_X11.has(d));
+  return desktops.some((d) => SHARP_X11.has(d)) ? null : "wayland";
 }
 
 /**
- * Starts GTK on Wayland, under the name the desktop entry has (its icon). False when it cannot:
- * ElectroBun's own start then opens the window on X11, as before.
+ * Starts GTK on the first of `backends` that opens, under the name the desktop entry has (its icon).
+ * False when none does: ElectroBun's own start then opens the window on X11, as before.
+ *
+ * `GDK_BACKEND` changes in the process alone. What akou starts through Bun gets the environment Bun
+ * read before this, so the user's own value; a link opens that way too (`open-link.ts`).
  */
-export function startGtkOnWayland(): boolean {
+export function startGtk(backends: string): boolean {
   const text = (s: string) => Buffer.from(`${s}\0`);
   const glib = dlopen("libglib-2.0.so.0", {
     g_setenv: { args: [FFIType.ptr, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
@@ -42,27 +48,69 @@ export function startGtkOnWayland(): boolean {
     gtk_disable_setlocale: { args: [], returns: FFIType.void },
     gtk_init_check: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
   }).symbols;
-  glib.g_setenv(text("GDK_BACKEND"), text("wayland"), 1);
+  glib.g_setenv(text("GDK_BACKEND"), text(backends), 1);
   glib.g_set_prgname(text("akou"));
   gtk.gtk_disable_setlocale();
   return gtk.gtk_init_check(null, null) !== 0;
+}
+
+/**
+ * What the prelude runs: GTK on the user's display, and the recording bar kept out of the tiles
+ * there. Any failure leaves the window to ElectroBun's own start, on X11.
+ */
+export function startDisplay(env: Env, o = { startGtk, floatTheBar, say: console.error }): void {
+  const backends = gtkBackends(env);
+  if (!backends) return;
+  try {
+    if (o.startGtk(backends)) o.floatTheBar();
+    else o.say(`akou: GTK did not start on ${backends}; using X11`);
+  } catch (err) {
+    o.say(`akou: GTK did not start on ${backends}; using X11 (${err})`);
+  }
 }
 
 /** GdkGeometry: eight ints, two doubles and an int. */
 const GEOMETRY_BYTES = 56;
 const MIN_AND_MAX_SIZE = 2 | 4;
 /**
- * The recording bar as the shell opens it (`INDICATOR_SIZE` and its least width in shell.ts, which
- * is too much to load before ElectroBun). No other window with no title bar is this low.
+ * The recording bar's height and the limits of its width, as the shell has them (`INDICATOR_SIZE`,
+ * `INDICATOR_MIN_WIDTH`, `INDICATOR_MAX_WIDTH` in shell.ts, which is too much to load before
+ * ElectroBun). No other window with no title bar is this low.
  */
-export const BAR = { minWidth: 160, width: 480, height: 40 } as const;
+export const BAR = { height: 40, minWidth: 160, maxWidth: 800 } as const;
+
+/** The lowest and highest size of a bar `width` wide, as GdkGeometry has them: both the same. */
+export function barLimits(width: number): [number, number, number, number] {
+  const w = Math.min(BAR.maxWidth, Math.max(BAR.minWidth, Math.ceil(width)));
+  return [w, BAR.height, w, BAR.height];
+}
+
+/** Where `askBarWidth` leaves the next width on the window, and the last one the limits had. */
+const ASKED = Buffer.from("akou-bar-asked\0");
+const APPLIED = Buffer.from("akou-bar-applied\0");
+
+/**
+ * Names the bar's next width, just before the window is resized to it. It may run on any thread:
+ * GObject locks what it stores, and `floatTheBar` reads it on GTK's.
+ */
+export function askBarWidth(window: Pointer, width: number): void {
+  const { symbols } = dlopen("libgobject-2.0.so.0", {
+    g_object_set_data: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+  });
+  symbols.g_object_set_data(window, ptr(ASKED), barLimits(width)[0] as unknown as Pointer);
+}
+
+/** GTK calls these for as long as akou runs, so nothing may collect them. */
+const hooks: JSCallback[] = [];
 
 /**
  * Keeps the recording bar out of a tiling layout (docs/TRAPS.md DK-W2). Hyprland and sway float a
  * window whose lowest and highest height are the same, and tile every other: the bar took half the
  * screen. ElectroBun has no call for it, so this sets it as GTK makes a window with no title bar.
- * The width can only shrink, as the bar fits its words: without a limit it would keep the tile's
- * width that Hyprland offers first.
+ *
+ * The width is fixed the same way, to what the page measured, or the bar would keep the width of
+ * the tile Hyprland offers first. It changes with the bar's words: `askBarWidth` names it, and the
+ * limits move just before GTK works out the new size.
  *
  * It runs on GTK's own thread, where the prelude runs too.
  */
@@ -75,6 +123,8 @@ export function floatTheBar(): void {
     },
     g_type_check_instance_is_a: { args: [FFIType.ptr, FFIType.u64], returns: FFIType.i32 },
     g_value_get_object: { args: [FFIType.ptr], returns: FFIType.ptr },
+    g_object_get_data: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
+    g_object_set_data: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
   }).symbols;
   const gtk = dlopen("libgtk-3.so.0", {
     gtk_window_get_type: { args: [], returns: FFIType.u64 },
@@ -89,26 +139,34 @@ export function floatTheBar(): void {
     },
   }).symbols;
   const windowType = gtk.gtk_window_get_type();
-  const onRealize = new JSCallback(
-    (_hint: Pointer, _n: number, values: Pointer) => {
-      const w = gobject.g_value_get_object(values);
-      if (
-        w &&
-        gobject.g_type_check_instance_is_a(w, windowType) &&
-        !gtk.gtk_window_get_decorated(w)
-      ) {
-        const size = new Int32Array(2);
-        gtk.gtk_window_get_default_size(w, ptr(size), ptr(size, 4));
-        if (size[1] === BAR.height) {
-          const geometry = new Int32Array(GEOMETRY_BYTES / 4);
-          geometry.set([BAR.minWidth, BAR.height, BAR.width, BAR.height]);
-          gtk.gtk_window_set_geometry_hints(w, null, ptr(geometry), MIN_AND_MAX_SIZE);
-        }
-      }
-      return 1; // keep the hook
-    },
-    { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
-  );
-  const realize = gobject.g_signal_lookup(Buffer.from("realize\0"), windowType);
-  gobject.g_signal_add_emission_hook(realize, 0, onRealize.ptr, null, null);
+  const limit = (w: Pointer, width: number) => {
+    const geometry = new Int32Array(GEOMETRY_BYTES / 4);
+    geometry.set(barLimits(width));
+    gobject.g_object_set_data(w, ptr(APPLIED), width as unknown as Pointer);
+    gtk.gtk_window_set_geometry_hints(w, null, ptr(geometry), MIN_AND_MAX_SIZE);
+  };
+  const on = (signal: string, fn: (window: Pointer) => void) => {
+    const hook = new JSCallback(
+      (_hint: Pointer, _n: number, values: Pointer) => {
+        const w = gobject.g_value_get_object(values);
+        if (w && gobject.g_type_check_instance_is_a(w, windowType)) fn(w as Pointer);
+        return 1; // keep the hook
+      },
+      { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    );
+    hooks.push(hook);
+    const id = gobject.g_signal_lookup(Buffer.from(`${signal}\0`), windowType);
+    gobject.g_signal_add_emission_hook(id, 0, hook.ptr, null, null);
+  };
+  on("realize", (w) => {
+    if (gtk.gtk_window_get_decorated(w)) return;
+    const size = new Int32Array(2);
+    gtk.gtk_window_get_default_size(w, ptr(size), ptr(size, 4));
+    if (size[1] === BAR.height) limit(w, size[0] as number);
+  });
+  // Emitted for a resize, before GTK works out the size the limits allow.
+  on("check-resize", (w) => {
+    const asked = Number(gobject.g_object_get_data(w, ptr(ASKED)) ?? 0);
+    if (asked && asked !== Number(gobject.g_object_get_data(w, ptr(APPLIED)) ?? 0)) limit(w, asked);
+  });
 }
