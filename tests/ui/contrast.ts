@@ -55,6 +55,10 @@ export async function faintText(page: Page, least = 4.5): Promise<string[]> {
     for (const el of document.querySelectorAll<HTMLInputElement>(":placeholder-shown"))
       if (el.placeholder.trim() && shown(el))
         measure(el, getComputedStyle(el, "::placeholder").color, el.placeholder);
+    // What a field holds is no text node.
+    const typed = "textarea, input:not([type=checkbox], [type=radio], [type=range])";
+    for (const el of document.querySelectorAll<HTMLInputElement>(typed))
+      if (el.value.trim() && shown(el)) measure(el, getComputedStyle(el).color, el.value);
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       const el = n.parentElement;

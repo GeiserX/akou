@@ -66,7 +66,7 @@ const SURFACES: Token[] = ["bg", "panel", "raised"];
 /** A colour, what it is drawn on, and the least contrast it may have there. */
 type Rule = [colours: Token[], on: Token[], least: number];
 const TEXT: Rule[] = [
-  [["fg", "dim"], [...SURFACES, "line", "line2"], 4.5],
+  [["fg", "dim"], [...SURFACES, "line", "row"], 4.5],
   [["fg"], ["chosen"], 4.5],
   // Times and hints, on the row under the pointer too.
   [["faint"], [...SURFACES, "line"], 4.5],
@@ -81,7 +81,7 @@ const TEXT: Rule[] = [
 ];
 const MARKS: Rule[] = [
   // The focus ring.
-  [["accent"], [...SURFACES, "line", "line2"], 3],
+  [["accent"], [...SURFACES, "line", "row"], 3],
   [["rec"], SURFACES, 3],
   [["stop"], ["rec"], 3],
   [["knob"], ["off"], 3],
@@ -191,8 +191,10 @@ describe("every theme", () => {
   test("High Contrast has its text at 7:1 and its controls' borders at 3:1", () => {
     const rules: Rule[] = [
       [["fg", "dim", "faint", "info", "accent", "rec-text", "ok", "warn"], SURFACES, 7],
-      // The open call and the one under the pointer; the chosen segment.
-      [["fg", "dim", "faint"], ["line"], 7],
+      // The open call, the one under the pointer and a menu's chosen row; the chosen segment.
+      [["fg", "dim", "faint"], ["line", "row"], 7],
+      // What moves to the Trash, chosen in its menu.
+      [["on-rec"], ["rec-fill"], 7],
       [["fg"], ["chosen"], 7],
       [["line2"], SURFACES, 3],
     ];

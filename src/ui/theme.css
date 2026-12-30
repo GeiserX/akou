@@ -367,7 +367,7 @@ body.welcoming #composer #controls {
 }
 #workspace-menu .ws-item:hover,
 #workspace-menu .ws-item:focus-visible {
-  background: var(--line2);
+  background: var(--row);
   outline: none;
 }
 #workspace-menu .ws-label {
@@ -628,7 +628,7 @@ body.welcoming #composer #controls {
 #live-menu .live-item:focus-visible,
 #call-menu .call-item:hover,
 #call-menu .call-item:focus-visible {
-  background: var(--line2);
+  background: var(--row);
   outline: none;
 }
 #live-menu .live-item:disabled {
@@ -715,7 +715,7 @@ body.welcoming #composer #controls {
   border-right: 0;
 }
 #live-menu .live-every-one[aria-checked="true"] {
-  background: var(--line2);
+  background: var(--row);
   color: var(--fg);
   font-weight: 500;
 }
@@ -743,7 +743,7 @@ body.welcoming #composer #controls {
 }
 #live-menu .live-add:hover,
 #live-menu .live-add:focus-visible {
-  background: var(--line2);
+  background: var(--row);
   outline: none;
 }
 #live-menu .live-plus {
@@ -2215,7 +2215,7 @@ main {
 }
 #ask-form > button:hover {
   color: var(--fg);
-  background: var(--line2);
+  background: var(--row);
 }
 #ask-go kbd {
   font:
@@ -2248,7 +2248,7 @@ main {
 }
 #ask-presets .preset:hover,
 #ask-presets .preset:focus-visible {
-  background: var(--line2);
+  background: var(--row);
 }
 #ask-out {
   flex: none;
@@ -3055,7 +3055,7 @@ body:has(#player-bar:not([hidden])) #jump {
 }
 #name-options li:hover,
 #name-options li[aria-selected="true"] {
-  background: var(--line2);
+  background: var(--row);
 }
 #name-options .known {
   flex: 1;
@@ -3301,10 +3301,14 @@ p.pop-note {
 #line-menu [role="menuitem"]:hover,
 #calls-menu [role="menuitem"]:focus,
 #calls-menu [role="menuitem"]:hover {
-  background: var(--line2);
+  background: var(--row);
 }
 #calls-menu [role="menuitem"].danger {
   color: var(--rec-text);
+}
+#calls-menu [role="menuitem"].danger:not([aria-disabled="true"]):is(:focus, :hover) {
+  background: var(--rec-fill);
+  color: var(--on-rec);
 }
 #calls-menu [role="menuitem"][aria-disabled="true"] {
   color: var(--faint);
@@ -3342,7 +3346,7 @@ p.pop-note {
   flex: 1;
 }
 #server-nav button[aria-current="page"] {
-  background: var(--line2);
+  background: var(--row);
   border-color: var(--line2);
   color: var(--fg);
 }
@@ -4081,7 +4085,7 @@ select.pg-chip.add,
   cursor: pointer;
 }
 .pg-menu > div.hi {
-  background: var(--line2);
+  background: var(--row);
 }
 .pg-menu > div > span:first-child {
   overflow: hidden;
@@ -4173,7 +4177,7 @@ input.pg-radio:focus-visible {
   height: 20px;
   padding: 0 8px;
   border-radius: 10px;
-  background: var(--line2);
+  background: var(--row);
   color: var(--fg);
   font-size: 11px;
   white-space: nowrap;
@@ -4609,7 +4613,7 @@ ul.pg-list {
 }
 .hist-menu > button:hover,
 .hist-menu > button:focus-visible {
-  background: var(--line2);
+  background: var(--row);
 }
 /* The press that deletes, once the first one asked. */
 .pg-textlink.armed,

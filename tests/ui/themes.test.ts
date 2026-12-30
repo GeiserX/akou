@@ -383,6 +383,19 @@ describe("[W15.2] every text can be read in every theme", () => {
           await page.waitForSelector("#popover");
           bad.push(...(await faintText(page)).map((x) => `${theme}: ${x}`));
           await page.keyboard.press("Escape");
+          // The menu of a call: each row under the pointer, and what moves it to the Trash.
+          await page.click("#calls li .what", { button: "right" });
+          const least = theme === "high-contrast" ? 7 : 4.5;
+          for (const item of await page.locator('#calls-menu [role="menuitem"]').all()) {
+            await item.hover({ force: true });
+            await settle(page);
+            const faint = await faintText(page, least);
+            bad.push(...faint.filter((x) => x.includes("calls-menu")).map((x) => `${theme}: ${x}`));
+          }
+          expect([theme, await ground(page, '#calls-menu [data-action="call.trash"]')]).not.toEqual(
+            [theme, css(c.row)],
+          );
+          await page.keyboard.press("Escape");
           for (const name of ["models", "dictation", "settings"]) {
             await w.page.click(`#${name}-open`);
             await w.page.waitForSelector(`#page-${name} .pg-row`);
@@ -395,6 +408,27 @@ describe("[W15.2] every text can be read in every theme", () => {
         await w.page.hover("#calls li button");
         await settle(w.page);
         expect((await faintText(w.page, 7)).filter((x) => x.includes(" calls"))).toEqual([]);
+        // The review interval the user chose, in the menu of live models.
+        await page.evaluate(themeScript("high-contrast"));
+        await page.click("#live");
+        await page.evaluate(() => {
+          const b = document.createElement("button");
+          b.className = "live-every-one";
+          b.setAttribute("aria-checked", "true");
+          b.textContent = "30 s";
+          document.getElementById("live-menu")?.append(b);
+        });
+        await settle(page);
+        expect(await page.isVisible("#live-menu .live-every-one")).toBe(true);
+        expect((await faintText(page, 7)).filter((x) => x.includes("live-every-one"))).toEqual([]);
+        await page.keyboard.press("Escape");
+        // Positive control: what a field holds is measured too.
+        const name = w.page.locator("#page-settings input[type=text]").first();
+        await name.evaluate((el: HTMLInputElement) => {
+          el.value = "faint";
+          el.style.color = "#444";
+        });
+        expect((await faintText(w.page)).filter((x) => x.includes('"faint"'))).toHaveLength(1);
         // Positive control: one faint word is found.
         await page.evaluate(() => {
           (document.querySelector("#lines .row time") as HTMLElement).style.color = "#444";
