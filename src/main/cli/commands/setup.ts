@@ -107,7 +107,9 @@ const config: Command = {
         value = parseValue(rest.join(" "));
       }
       const r = await api(ctx, "PATCH", "/config", { body: { [key]: value } });
-      return finish(ctx, r, (b) => `${key} = ${JSON.stringify(b.settings[key])}\n${b.note}`);
+      // Every open window takes the theme at once.
+      const note = (b: { note: string }) => (key === "app.theme" ? "" : `\n${b.note}`);
+      return finish(ctx, r, (b) => `${key} = ${JSON.stringify(b.settings[key])}${note(b)}`);
     }
     if (sub === "unset") {
       if (!key || rest.length > 0) return usage(ctx, "config unset needs one key");

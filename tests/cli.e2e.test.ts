@@ -413,6 +413,11 @@ describe("settings and the token", () => {
     const ok = await run(["config", "set", "asr.threads", "3"]);
     expect(ok.code).toBe(0);
     expect(ok.out).toContain("asr.threads = 3");
+    expect(ok.out).toContain("at the next start of akou");
+    // The theme is on every open window at once, so it says nothing of a next start.
+    const theme = await run(["config", "set", "app.theme", "nord"]);
+    expect(theme.out.trim()).toBe('app.theme = "nord"');
+    expect((await run(["config", "unset", "app.theme"])).code).toBe(0);
     const show = await run(["config", "show"]);
     expect(show.out).toContain("asr.threads = 3\n");
     expect(show.out).toMatch(/asr\.segmentPause = 0\.7 {2}\(default\)/);
