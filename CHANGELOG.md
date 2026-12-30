@@ -13,6 +13,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 ### Fixes
 - **Splitting off a speaker works after a chain of merges.** With c3 merged into c2 and c2 into c1, splitting off c3 did nothing.
 - **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
+- **akou warns when the computer has too little memory.** Under 6 GB, the setup says so before it downloads the speech models, the window says **Low memory** in place of **Ready**, and `akou doctor` gives a warning. You can still record.
 
 ### Notes
 - **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow. A note's author is now on the line under its text, so the text has the full width.

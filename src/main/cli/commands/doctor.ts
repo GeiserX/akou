@@ -30,7 +30,6 @@
  */
 
 import { statSync } from "node:fs";
-import { totalmem } from "node:os";
 import { lowMemory } from "../../../core/memory.ts";
 import { ensureToken, tokenFileAccess } from "../../api/guard.ts";
 import type { DiarizerKind } from "../../asr/engine.ts";
@@ -40,6 +39,7 @@ import { DIARIZE_HELPER_NAME } from "../../asr/nemotron.ts";
 import { findHelper, type HelperFound } from "../../capture/helper.ts";
 import { loadConfig } from "../../config/schema.ts";
 import { findProgram } from "../../llm/harness.ts";
+import { memoryGb } from "../../machine-memory.ts";
 import { bool, UsageError } from "../args.ts";
 import { EXIT, type RemoteTarget, remoteTarget, Unreachable } from "../client.ts";
 import type { Command, Ctx, Grant } from "../context.ts";
@@ -416,7 +416,7 @@ export async function doctor(
         },
   );
 
-  checks.push(memoryCheck(totalmem() / 1024 ** 3));
+  checks.push(memoryCheck(memoryGb()));
 
   checks.push(
     helperCheck(
