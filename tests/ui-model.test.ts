@@ -42,6 +42,7 @@ import {
   recordKey,
   resolveTimeCitation,
   restoreRate,
+  resumedCall,
   seekBy,
   speakerChip,
   speakerText,
@@ -204,6 +205,29 @@ describe("the state label (hark-viewer's states)", () => {
     expect(stateLabel({ ...base, view: v, status: null, levelAt: T0 }).label).toBe("not capturing");
   });
 
+  test("[W3.1] a restarted call records by the status while its events lag; a stopped one stays ended", () => {
+    const over = (reason: "crashed" | "helper-exit" | "stop") =>
+      live((b) => {
+        b.partEnded(1, reason);
+        if (reason !== "crashed")
+          b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
+      });
+    const says = (v: ReturnType<typeof live>) => status(v.call?.id ?? null);
+    for (const reason of ["crashed", "helper-exit"] as const)
+      for (const newer of [true, false])
+        expect(resumedCall(over(reason), says(over(reason)), newer)?.state).toBe("recording");
+    // Saved: only a status that came after the last event is about a restart.
+    expect(resumedCall(over("stop"), says(over("stop")), true)?.state).toBe("recording");
+    expect(resumedCall(over("stop"), says(over("stop")), false)).toBeNull();
+    // Another call's status, no live call, and events that caught up.
+    expect(resumedCall(over("crashed"), status("another"), true)).toBeNull();
+    expect(resumedCall(over("crashed"), status(null), true)).toBeNull();
+    expect(resumedCall(live(), says(live()), true)).toBeNull();
+    const v = over("crashed");
+    const paused = { call: "x", state: "paused", muted: false } as never;
+    expect(stateLabel({ ...base, view: v, status: null, resumed: paused }).label).toBe("paused");
+  });
+
   test("saved, ended unexpectedly, interrupted, failed", () => {
     const ended = live((b) => {
       b.partEnded(1, "stop");
@@ -214,7 +238,11 @@ describe("the state label (hark-viewer's states)", () => {
       meta: "3 lines",
     });
     const crashed = live((b) => b.partEnded(1, "crashed"));
-    expect(stateLabel({ ...base, view: crashed, status: null }).label).toBe("ended unexpectedly");
+    // It says what happened, that the audio is safe, and the way on: the three things a person asks.
+    expect(stateLabel({ ...base, view: crashed, status: null, lines: 3 })).toMatchObject({
+      label: "ended unexpectedly",
+      meta: "akou stopped during the call and kept the audio it had saved  ·  3 lines  ·  press Restart to carry on",
+    });
     const interrupted = live((b) => {
       b.partEnded(1, "helper-exit");
       b.add({ type: "call.ended", reason: "interrupted" });

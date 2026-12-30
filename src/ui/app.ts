@@ -52,6 +52,7 @@ import {
   knownPeople,
   languages,
   recordKey,
+  resumedCall,
   speakerColour,
   speakerTotals,
   stateLabel,
@@ -218,6 +219,10 @@ class App {
   /** The last live call the window saw, so each new one takes the window over once. */
   private seenLive: string | null = null;
   private follower: Follower | null = null;
+  /** Which came last, the app's status or the call's events, in order of arrival. */
+  private arrivals = 0;
+  private statusAt = 0;
+  private eventAt = 0;
   private hues = new HueBook();
   private disconnectedSince: number | null = null;
   /** When the app's status stream was lost, by the page's clock; apart, so a call switch keeps it. */
@@ -418,6 +423,7 @@ class App {
   private onStatus(s: AppStatus): void {
     const first = this.status === null;
     this.status = s;
+    this.statusAt = ++this.arrivals;
     titleBar(this.t.kind === "window" && s.app.platform === "darwin");
     this.modelsCard.update(s.models, true);
     this.askRoute();
@@ -494,6 +500,7 @@ class App {
     const f = new Follower(this.t, id, {
       changed: (c) => {
         if (f !== this.follower) return;
+        this.eventAt = ++this.arrivals;
         const animate = c.events.length < 20;
         // The final pass ending makes every live speaker label solid (W4.2): each row may change.
         const done = c.events.some((e) => e.type === "final.done");
@@ -578,6 +585,7 @@ class App {
       reopen: suggestReopen(this.t.kind, this.disconnectedSince, now),
       lines: this.transcript.count,
       setup: this.welcoming(),
+      resumed: this.resumed(),
     });
     const body = document.body;
     for (const c of ["ready", "recording", "paused", "saved", "offline", "failed", "other"]) {
@@ -896,9 +904,21 @@ class App {
     byId("copy-transcript").hidden = !v?.call;
   }
 
+  private resumed() {
+    return resumedCall(this.view(), this.status, this.statusAt > this.eventAt);
+  }
+
+  /** What the call on screen does now: by its events, or by the status while they lag behind. */
+  private doing(): { mine: boolean; muted: boolean; paused: boolean } {
+    const r = this.resumed();
+    if (r) return { mine: true, muted: r.muted, paused: r.state === "paused" };
+    const v = this.view();
+    return { mine: !!v?.live, muted: !!v?.muted, paused: v?.state === "paused" };
+  }
+
   private controls(v: CallView | null): void {
     const live = this.status?.live ?? null;
-    const mine = !!v?.live;
+    const { mine, muted, paused } = this.doing();
     const other = !!live && live.call !== this.callId;
     // The Call menu is for the next call: it waits while a start is on its way.
     this.callPicker.follow(this.starting || mine || other);
@@ -925,14 +945,13 @@ class App {
       byId("elapsed-text").textContent = formatDuration((Date.now() - first) / 1000);
     }
     // Quiet icon buttons: the label is their name for a screen reader and their tooltip.
-    const muteLabel = v?.muted ? "Unmute mic" : "Mute mic";
+    const muteLabel = muted ? "Unmute mic" : "Mute mic";
     const mute = byId<HTMLButtonElement>("mute");
     label(byId("mute-label"), muteLabel);
     mute.title = muteLabel;
-    mute.classList.toggle("on", !!v?.muted);
-    mute.setAttribute("aria-pressed", String(!!v?.muted));
+    mute.classList.toggle("on", muted);
+    mute.setAttribute("aria-pressed", String(muted));
     mute.disabled = !mine;
-    const paused = v?.state === "paused";
     const pause = byId<HTMLButtonElement>("pause");
     label(byId("pause-label"), paused ? "Resume" : "Pause");
     pause.title = paused ? "Resume" : "Pause";
@@ -1421,12 +1440,12 @@ class App {
     byId("record").addEventListener("click", () => void this.record());
     byId("stop").addEventListener("click", () => void this.control("stop", this.liveTarget()));
     byId("mute").addEventListener("click", () => {
-      const v = this.view();
-      void this.control(v?.muted ? "unmute" : "mute", v?.live ? this.callId : null);
+      const { mine, muted } = this.doing();
+      void this.control(muted ? "unmute" : "mute", mine ? this.callId : null);
     });
     byId("pause").addEventListener("click", () => {
-      const v = this.view();
-      void this.control(v?.state === "paused" ? "resume" : "pause", v?.live ? this.callId : null);
+      const { mine, paused } = this.doing();
+      void this.control(paused ? "resume" : "pause", mine ? this.callId : null);
     });
     byId("restart").addEventListener("click", () => void this.control("restart", this.callId));
     byId("banner-action").addEventListener("click", (e) => {

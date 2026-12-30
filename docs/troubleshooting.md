@@ -106,6 +106,22 @@ xattr -dr com.apple.quarantine /Applications/akou.app
 
 **Fix.** Use named volumes, or `chown 1000:1000` the host folders and mount them read-write.
 
+## A call says "ended unexpectedly"
+
+**Why.** akou itself stopped while the call was recording: the computer lost power or restarted, someone ended akou, or the system closed it because memory ran out. akou finds this out at its next start, so it cannot say which one it was. `~/.config/akou/app.log` has a line with the call's id and the time of that start.
+
+**What is kept.** The audio and the lines akou had saved. The last seconds of both can be missing, most of all after a power cut.
+
+**Fix.** Press **Restart** to carry on in the same call. To get the accurate transcript of what was recorded, run `akou finalize` with the call's id from `akou calls`.
+
+On Linux, this shows whether the system closed akou for lack of memory:
+
+```sh
+journalctl -k | grep -i "out of memory"
+```
+
+If it did, close other programs before a call, or use a computer with more memory. More swap may not help: akou was closed in a test with free swap left.
+
 ## akou does not answer
 
 **What you see.** A command waits a few seconds, then prints `akou was not answering; restarted it (12 s)` and goes on. Or it stops with `akou is not answering`, and exit code 69.
