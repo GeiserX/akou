@@ -80,9 +80,13 @@ async function remoteCheck(ctx: Ctx, remote: RemoteTarget): Promise<Check> {
   }
 }
 
-async function apiChecks(
-  ctx: Ctx,
-): Promise<{ checks: Check[]; helper: HelperFound | null; diarizeHelper: HelperFound | null }> {
+async function apiChecks(ctx: Ctx): Promise<{
+  checks: Check[];
+  helper: HelperFound | null;
+  diarizeHelper: HelperFound | null;
+  /** The memory the running app has: its limit may not be this shell's. */
+  memory?: { memoryGb: number; memoryLimited: boolean };
+}> {
   const remote = remoteTarget(ctx.io.env);
   if (remote)
     return { checks: [await remoteCheck(ctx, remote)], helper: null, diarizeHelper: null };
@@ -119,14 +123,18 @@ async function apiChecks(
   });
   let helper: HelperFound | null = null;
   let diarizeHelper: HelperFound | null = null;
+  let memory: { memoryGb: number; memoryLimited: boolean } | undefined;
   try {
     const st = await ctx.client.request("GET", "/status", { launch: false, timeoutMs: 2000 });
     helper = st.status === 200 ? (st.body?.helper ?? null) : null;
     diarizeHelper = st.status === 200 ? (st.body?.diarizeHelper ?? null) : null;
     const p = st.status === 200 ? st.body?.provider : null;
     if (p) out.push(providerCheck(p));
+    const m = st.status === 200 ? st.body?.models : null;
+    if (typeof m?.memoryGb === "number")
+      memory = { memoryGb: m.memoryGb, memoryLimited: m.memoryLimited === true };
   } catch {}
-  return { checks: out, helper, diarizeHelper };
+  return { checks: out, helper, diarizeHelper, memory };
 }
 
 /**
@@ -416,7 +424,7 @@ export async function doctor(
         },
   );
 
-  const memory = machineMemory();
+  const memory = api.memory ?? machineMemory();
   checks.push(memoryCheck(memory.memoryGb, memory.memoryLimited));
 
   checks.push(

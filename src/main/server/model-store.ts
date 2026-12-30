@@ -199,7 +199,7 @@ export function autoChoice(c: AutoContext): AutoChoice {
       ? "Parakeet is downloaded here and Qwen3-ASR is not."
       : !m?.gpu
         ? `${none}, and this server has no GPU for Qwen3-ASR.`
-        : `${none}, and this server has ${memoryText(m.memoryGb)} of memory; Qwen3-ASR needs ${QWEN_MIN_MEMORY_GB}.`;
+        : `${none}, and this server has ${memoryText(m.memoryGb)} of memory; Qwen3-ASR needs ${QWEN_MIN_MEMORY_GB} GB.`;
   return { ...hardwareChoice(), preset: "fast", reason };
 }
 

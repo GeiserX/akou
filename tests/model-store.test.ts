@@ -273,7 +273,7 @@ describe("[SV-R2] what auto runs: the desktop's final-pass rule over what is on 
       reason: "No speech model is downloaded yet, and this server has no GPU for Qwen3-ASR.",
     });
     expect(autoChoice(ctx([], { gpu: true, memoryGb: 7.6 })).reason).toBe(
-      "No speech model is downloaded yet, and this server has 8 GB of memory; Qwen3-ASR needs 16.",
+      "No speech model is downloaded yet, and this server has 8 GB of memory; Qwen3-ASR needs 16 GB.",
     );
   });
 

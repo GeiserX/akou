@@ -514,6 +514,24 @@ describe("doctor and models", () => {
   );
 
   test(
+    "doctor tells the memory the running app has, which may have a limit this shell has not",
+    async () => {
+      const app = await appRig({ memoryGb: 3 });
+      try {
+        const memory = async () =>
+          (await cli({ ...process.env, ...app.env }, ["doctor", "--json"])).json.checks.find(
+            (c: { name: string }) => c.name === "memory",
+          );
+        expect(await memory()).toMatchObject({ state: "warn" });
+        expect((await memory()).detail).toContain("has 3 GB of memory");
+      } finally {
+        await app.close();
+      }
+    },
+    LONG,
+  );
+
+  test(
     "doctor: a CLI with no helper beside it asks the running app, and only warns when none runs",
     async () => {
       // The released CLI has no helper beside it (it ships inside the app) and none on PATH.
