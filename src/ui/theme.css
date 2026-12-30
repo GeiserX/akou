@@ -2950,6 +2950,7 @@ button.cite:hover {
   padding: 9px 16px;
   border-radius: 8px;
   max-width: 80vw;
+  overflow-wrap: anywhere;
   z-index: 10;
 }
 #toast.info {
@@ -2967,6 +2968,7 @@ button.cite:hover {
   flex-direction: column;
   gap: 6px;
   max-width: 80vw;
+  overflow-wrap: anywhere;
   z-index: 10;
 }
 #toast-held[hidden] {

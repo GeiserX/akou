@@ -839,6 +839,13 @@ describe("Useful tools external links in desktop webview", () => {
           expect(await page.textContent("#toast")).toBe(
             "akou found nothing to open this link with: https://github.com/sponsors/geiserx",
           );
+          // A long address without a place to break stays inside the message.
+          const inside = await page.evaluate(() => {
+            const el = document.getElementById("toast") as HTMLElement;
+            el.textContent = `${el.textContent}?q=${"x".repeat(400)}`;
+            return el.scrollWidth <= el.clientWidth;
+          });
+          expect(inside).toBe(true);
         },
         { noOpener: true },
       );
