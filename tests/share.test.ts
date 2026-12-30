@@ -293,6 +293,16 @@ describe("the share link, end to end over the wire", () => {
       [undefined, false],
       [undefined, true],
     ]);
+    // A viewer that was away while an action was unticked gets the notes as they are now.
+    const [before] = await frames(url, 1);
+    await rig.api("PUT", `/calls/${id}/notes/${nid}/done`, { done: false });
+    const back = await frames(url, 2, { "last-event-id": before?.id as string });
+    expect(back.map((f) => f.event)).toEqual(["lines", "notes"]);
+    expect(JSON.parse(back[1]?.data ?? "{}").notes.map((x: { done?: boolean }) => x.done)).toEqual([
+      undefined,
+      false,
+    ]);
+    await rig.api("PUT", `/calls/${id}/notes/${nid}/done`, { done: true });
     const put = await fetch(`${new URL(url).origin}/v1/calls/${id}/notes/${nid}/done`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
