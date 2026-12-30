@@ -45,6 +45,7 @@ This release also records a new reading of the Anthropic and OpenAI terms, with 
 - **akou warns when the computer has too little memory.** Under 6 GB, the setup says so before it downloads the speech models, the window says **Low memory** in place of **Ready**, and `akou doctor` gives a warning. You can still record.
 - **In a container or a service with a memory limit, akou goes by that limit.** It decided by the memory of the whole computer when it picked a model by itself, made room for the final pass and set the memory budget of `fusion`. A model you chose stays as you set it.
 - **The recording bar keeps Mute, Stop and its grip on a narrow screen or with large text.** The word in it shortens, and **Open transcript** can become an icon.
+- **Open config file in Settings works on Linux without `xdg-open`.** akou then uses `gio`, as it does for links.
 - **The notes stay at the newest one after a fast window resize.** Two quick sizes could leave the list higher up, and it then stopped following new notes.
 
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux

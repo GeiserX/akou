@@ -54,6 +54,8 @@ export interface AppRig {
 }
 
 export interface RigOptions {
+  /** The system the app takes itself to be on; this computer's own by default. */
+  platform?: string;
   guard?: Guard;
   /** Extra switches for the fake helper. */
   helperArgs?: string[];
@@ -180,6 +182,7 @@ export async function appRig(o: RigOptions = {}): Promise<AppRig> {
     secrets: o.secrets,
     discover: o.discover,
     ...(o.cloudCodex ? { cloudCodex: o.cloudCodex } : {}),
+    ...(o.platform ? { platform: o.platform } : {}),
     openExternal: o.openExternal,
     clock: o.clock,
     jobs: o.jobs,

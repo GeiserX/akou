@@ -311,6 +311,7 @@ import { appBundle, relaunchCommand, startWatchdog, type Watchdog } from "./watc
 import { Bridge } from "./window/bridge.ts";
 import { buildUi } from "./window/bundle.ts";
 import { dictationHotkeyDefault, fixLastDefault } from "./window/hotkey.ts";
+import { openLink, startOpener } from "./window/open-link.ts";
 import { MAC_PANES, PageServer, type SettingsPane } from "./window/page-server.ts";
 
 export { APP_LOCK, APP_VERSION, RUNTIME_FILE };
@@ -2281,12 +2282,9 @@ export class AkouApp implements ApiApp {
     const file = this.cfg.paths.configFile;
     if (!existsSync(file)) writePrivate(file, "{}\n");
     if (this.o.openExternal) return this.o.openExternal(file);
-    const cmd =
-      platform === "darwin"
-        ? ["open", "-t", file]
-        : platform === "win32"
-          ? ["notepad.exe", file]
-          : ["xdg-open", file];
+    if (platform === "linux")
+      return openLink(file, { platform, start: startOpener, native: () => false });
+    const cmd = platform === "darwin" ? ["open", "-t", file] : ["notepad.exe", file];
     try {
       const p = Bun.spawn(cmd, { env: process.env, stdout: "ignore", stderr: "ignore" });
       // Notepad stays open until it is closed: its start is the answer.
