@@ -65,6 +65,30 @@ export function mountIndicator(
   let events: IndicatorEvent[] = [];
   let health: Health = { mic: "ok", call: "ok" };
 
+  // The pill is as wide as what it shows (indicator.css); the window follows it. A width counts as
+  // fitted only once the main process answered true; one that was refused or failed is asked
+  // again on the next second's tick. It is measured without the limit the window sets on it, or a
+  // pill cut short would never ask for more room.
+  const bar = el("bar");
+  let fitted = 0;
+  let asking = 0;
+  const fit = () => {
+    bar.style.maxWidth = "none";
+    const width = Math.ceil(bar.getBoundingClientRect().width);
+    bar.style.maxWidth = "";
+    if (width <= 0 || width === fitted || width === asking) return;
+    asking = width;
+    void host.fit(width).then(
+      (ok) => {
+        if (asking === width) asking = 0;
+        if (ok) fitted = width;
+      },
+      () => {
+        if (asking === width) asking = 0;
+      },
+    );
+  };
+
   const draw = () => {
     const dot = el("dot");
     const state = el("state");
@@ -81,6 +105,7 @@ export function mountIndicator(
     mute.setAttribute("aria-pressed", String(!!live?.muted));
     for (const id of ["show", "mute", "stop"]) el<HTMLButtonElement>(id).disabled = !live;
     tick();
+    fit();
   };
 
   const tick = () => {
@@ -154,26 +179,6 @@ export function mountIndicator(
     if (live) host.open();
   });
 
-  // The pill is as wide as what it shows (indicator.css); the window follows it. A width counts as
-  // fitted only once the main process answered true; one that was refused or failed is asked
-  // again on the next second's tick.
-  const bar = el("bar");
-  let fitted = 0;
-  let asking = 0;
-  const fit = () => {
-    const width = Math.ceil(bar.getBoundingClientRect().width);
-    if (width <= 0 || width === fitted || width === asking) return;
-    asking = width;
-    void host.fit(width).then(
-      (ok) => {
-        if (asking === width) asking = 0;
-        if (ok) fitted = width;
-      },
-      () => {
-        if (asking === width) asking = 0;
-      },
-    );
-  };
   const sized = new ResizeObserver(fit);
   sized.observe(bar);
 
@@ -183,7 +188,6 @@ export function mountIndicator(
     fit();
   }, 1000);
   draw();
-  fit();
   return {
     close: () => {
       sized.disconnect();

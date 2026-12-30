@@ -1,8 +1,10 @@
 /*
  * The floating indicator (DK-F1): one row, readable over any desktop, in the colours of the
  * theme (themes.ts). Only the pill is painted: the window is transparent and the shell makes it
- * exactly as wide as #bar, which takes the width of what it holds, never the window's. The pill sits at the window's right edge,
- * which a fit keeps, so it does not move when the window first shrinks to it.
+ * exactly as wide as #bar, which takes the width of what it holds. The pill sits at the window's
+ * right edge, which a fit keeps, so it does not move when the window first shrinks to it. Where the
+ * window cannot be that wide, the state word shortens first and Open transcript next: the grip, Mute
+ * and Stop stay inside.
  */
 :root {
   --edge: color-mix(in srgb, var(--fg) 26%, var(--panel));
@@ -29,6 +31,7 @@ body {
   display: flex;
   flex-shrink: 0;
   width: max-content;
+  max-width: 100%;
   background: var(--panel);
   align-items: center;
   gap: 6px;
@@ -37,6 +40,18 @@ body {
   box-sizing: border-box;
   border: 1px solid var(--edge);
   border-radius: 10px;
+  white-space: nowrap;
+}
+#bar > *,
+#open > * {
+  flex-shrink: 0;
+}
+#show,
+#state {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #grip {
   cursor: grab;
@@ -66,6 +81,10 @@ button:focus-visible {
   gap: 4px;
   align-items: center;
   padding: 3px 4px;
+  flex-shrink: 1000;
+  /* Room for the mark and the time: only the word between them gives way. */
+  min-width: 6.5em;
+  overflow: hidden;
 }
 #dot[data-state="recording"] {
   color: var(--rec);
