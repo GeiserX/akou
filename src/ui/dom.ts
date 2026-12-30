@@ -119,6 +119,16 @@ export function toast(
 ): void {
   const el = byId("toast");
   holdAction(el);
+  // An open dialog covers the page and shuts it off from a pointer and a screen reader: the message
+  // goes in the dialog, and comes back out when it closes.
+  const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  if (dialog && el.parentElement !== dialog) {
+    dialog.append(el);
+    const back = () => {
+      if (el.parentElement === dialog) document.body.append(el);
+    };
+    dialog.addEventListener("close", back, { once: true });
+  }
   el.textContent = message;
   el.className = kind;
   el.hidden = false;

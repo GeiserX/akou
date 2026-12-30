@@ -276,32 +276,51 @@ describe("[DK-F1] a pill wider than its screen", () => {
       async () => {
         await withDesktop(
           async (rig) => {
-            await rig.startCall({ title: "Sync" });
+            const id = await rig.startCall({ title: "Sync" });
             const page = await indicatorPage(rig);
             // As a user's own minimum font size does.
             await page.evaluate((px) => {
               document.body.style.fontSize = `${px}px`;
             }, font);
-            // The widest words there are.
-            const widest = () =>
-              page.evaluate(() => {
-                const set = (id: string, text: string) => {
-                  (document.getElementById(id) as HTMLElement).textContent = text;
-                };
-                set("mute", "Unmute");
-                set("elapsed", "1:02:03");
-                set("state", "call side silent");
-              });
+            // The widest words there are, each put there by the page: it writes the time again every
+            // second, and measures the pill when its own words change.
+            await rig.app.write(id, {
+              type: "health",
+              part: 1,
+              ch: "call",
+              state: "dead",
+              silentFor: 12,
+              rebuilds: 1,
+              detail: "no call audio",
+            } as EventDraft);
+            await page.click("#mute");
+            await page.clock.fastForward("01:02:03");
             const room = Math.min(width, 800);
+            const shows = () =>
+              page.evaluate(() => [
+                ...["state", "mute", "elapsed"].map(
+                  (id) => document.getElementById(id)?.textContent,
+                ),
+                innerWidth,
+              ]);
             await until(
               async () => {
-                await widest();
-                return rig.indicatorFrame()?.width === room && (await edges(page)).room === room;
+                const [state, mute, time, wide] = await shows();
+                return (
+                  state === "call side silent" &&
+                  mute === "Unmute" &&
+                  /^1:02:\d\d$/.test(String(time)) &&
+                  wide === room &&
+                  rig.indicatorFrame()?.width === room
+                );
               },
               5000,
-              `the window to be ${room} px wide, not ${rig.indicatorFrame()?.width}`,
-            );
-            await widest();
+              `the widest words in a window ${room} px wide`,
+            ).catch(async (err: Error) => {
+              throw new Error(
+                `${err.message}: it is ${rig.indicatorFrame()?.width} px, and the page shows ${await shows()}`,
+              );
+            });
             expect(await edges(page)).toEqual({
               room,
               inside: true,
@@ -311,7 +330,7 @@ describe("[DK-F1] a pill wider than its screen", () => {
               stopWhole: true,
             });
           },
-          { workArea: { x: 0, y: 0, width, height: 875 } },
+          { workArea: { x: 0, y: 0, width, height: 875 }, indicatorClock: true },
         );
       },
       UI_TIMEOUT,
@@ -385,6 +404,57 @@ describe("[DK-F1] the indicator's first fit", () => {
     },
     UI_TIMEOUT,
   );
+});
+
+describe("[DK-F1] words that change back before the window is resized", () => {
+  for (const [what, first] of [
+    ["wider and back: the window is not left too wide", "Mute"],
+    ["narrower and back: the window is not left too narrow", "Unmute"],
+  ] as const)
+    test(
+      what,
+      async () => {
+        const held: (() => void)[] = [];
+        let hold = false;
+        await withDesktop(
+          async (rig) => {
+            await rig.startCall({ title: "Sync" });
+            const page = await indicatorPage(rig);
+            const press = async (now: string) => {
+              await page.click("#mute");
+              await until(
+                async () => (await page.textContent("#mute")) === now,
+                5000,
+                `the button to say ${now}`,
+              );
+            };
+            const other = first === "Mute" ? "Unmute" : "Mute";
+            if (first === "Unmute") await press("Unmute");
+            // No tick from here on: only the words' own change may ask for a width.
+            await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+            const width = Math.ceil((await pill(page)).width);
+            await until(() => rig.indicatorFrame()?.width === width, 5000, "the first fit");
+            hold = true;
+            await press(other);
+            await until(() => held.length === 1, 5000, "the other width to be asked");
+            await press(first);
+            await Bun.sleep(100);
+            hold = false;
+            for (const go of held) go();
+            await Bun.sleep(200);
+            expect(rig.indicatorFrame()?.width).toBe(width);
+          },
+          {
+            indicatorClock: true,
+            indicatorFit: async (_w, shell) => {
+              if (hold) await new Promise<void>((go) => held.push(go));
+              return shell();
+            },
+          },
+        );
+      },
+      UI_TIMEOUT,
+    );
 });
 
 describe("[DK-F1] Open transcript on the indicator", () => {
@@ -838,6 +908,22 @@ describe("Useful tools external links in desktop webview", () => {
           await page.waitForSelector("#toast:not([hidden])");
           expect(await page.textContent("#toast")).toBe(
             "akou found nothing to open this link with: https://github.com/sponsors/geiserx",
+          );
+          // In reach with the dialog still open: on top, and not shut off as the page behind it is.
+          const reach = () =>
+            page.evaluate(() => {
+              const el = document.getElementById("toast") as HTMLElement;
+              const b = el.getBoundingClientRect();
+              const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+              const open = document.querySelector("dialog[open]");
+              return [open !== null, el === top, open === null || open.contains(el)];
+            });
+          expect(await reach()).toEqual([true, true, true]);
+          await page.click("#tools-close");
+          await until(
+            async () => String(await reach()) === "false,true,true",
+            3000,
+            "the message on the page again",
           );
           // A long address without a place to break stays inside the message.
           const inside = await page.evaluate(() => {
