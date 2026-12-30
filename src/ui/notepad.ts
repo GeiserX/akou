@@ -18,7 +18,7 @@
 import { formatWall } from "../core/log/clock.ts";
 import type { CallView, NoteView } from "../core/log/fold.ts";
 import { noteLine } from "../core/log/notes.ts";
-import { autosize, byId, h, holdsText, replace, toast } from "./dom.ts";
+import { autosize, byId, h, holdsText, replace, scrollHand, toast } from "./dom.ts";
 import {
   filterNotes,
   type NoteFilter,
@@ -107,6 +107,9 @@ export class NotepadPane {
 
   /** Where the pane was at the last scroll seen or made. */
   private lastTop = 0;
+  /** The list's and the pane's heights at that scroll, or when the list was last at its newest note. */
+  private seen = { list: 0, pane: 0 };
+  private readonly byHand = scrollHand(this.pane);
 
   constructor(private readonly d: NotepadDeps) {
     this.input.addEventListener("input", () => {
@@ -166,22 +169,34 @@ export class NotepadPane {
    * this also runs before the page changes the list or its room, and never between such a change
    * and `follow`. Only a move up leaves the newest note. A list that got shorter, or a pane that got
    * taller, is moved up too, but by the browser and to its end; a pane that got shorter is off its
-   * end without having moved.
+   * end without having moved. Two sizes before the first look, as when a window is resized fast, do
+   * both: moved up by the first, off its end by the second. So at a new size only the user's hand
+   * counts.
    */
   private look(): void {
     const top = this.pane.scrollTop;
     // Behind another page the pane has no size and no position.
     if (this.pane.clientHeight === 0 || top === this.lastTop) return;
     if (this.atEnd()) this.pinned = true;
-    else if (top < this.lastTop) this.pinned = false;
+    else if (top < this.lastTop && (!this.resized() || this.byHand())) this.pinned = false;
     this.lastTop = top;
+    this.remember();
+  }
+
+  private resized(): boolean {
+    return this.pane.scrollHeight !== this.seen.list || this.pane.clientHeight !== this.seen.pane;
+  }
+
+  private remember(): void {
+    this.seen = { list: this.pane.scrollHeight, pane: this.pane.clientHeight };
   }
 
   /** Scrolls to the newest note, unless the user scrolled up to read. */
   private follow(): void {
-    if (!this.pinned || this.atEnd()) return;
-    this.pane.scrollTop = this.pane.scrollHeight;
+    if (!this.pinned || this.pane.clientHeight === 0) return;
+    if (!this.atEnd()) this.pane.scrollTop = this.pane.scrollHeight;
     this.lastTop = this.pane.scrollTop;
+    this.remember();
   }
 
   reset(): void {

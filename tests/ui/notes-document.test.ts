@@ -628,7 +628,10 @@ describe("[W6.26] a scroll the page has not reported yet", () => {
           await until(async () => (await gap(page)) <= END, 3000, "the end");
           await page.evaluate((what) => {
             const pane = document.querySelector("#pane-notes") as HTMLElement;
+            // At a new size, only a scroll by hand is the reader's.
             const up = () => {
+              if (what !== "new note")
+                pane.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 }));
               pane.scrollTop = 40;
             };
             if (what === "text size") {
@@ -666,6 +669,93 @@ describe("[W6.26] a scroll the page has not reported yet", () => {
           expect([what, top < 100]).toEqual([what, true]);
         });
       }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "two window sizes before the page reports the first are not one: the list stays at its newest note",
+    async () => {
+      await withNotes([...many, ["so many words ".repeat(120)]], async (page) => {
+        // Wider then narrower lines, and a taller then lower pane.
+        for (const [name, sizes] of [
+          ["--side-width", ["480px", "290px"]],
+          ["--room", ["900px", "300px"]],
+        ] as const) {
+          await until(async () => (await gap(page)) <= END, 3000, "the end");
+          await settle(page);
+          // Each size is laid out, with no frame between them, as when a window is resized fast.
+          const seen = await page.evaluate(
+            ([name, sizes]) => {
+              const pane = document.querySelector("#pane-notes") as HTMLElement;
+              if (name === "--room") pane.style.flex = "0 0 var(--room, 600px)";
+              // Chromium keeps the place by itself; WebKit, the app's engine, cannot.
+              pane.style.setProperty("overflow-anchor", "none");
+              pane.scrollTop = pane.scrollHeight;
+              const before = pane.scrollTop;
+              document.documentElement.style.setProperty(name, sizes[0]);
+              const moved = pane.scrollTop < before;
+              document.documentElement.style.setProperty(name, sizes[1]);
+              return [moved, pane.scrollHeight - pane.scrollTop - pane.clientHeight > 100];
+            },
+            [name, sizes] as const,
+          );
+          // Positive control: the browser moved the list up, then left it off its end.
+          expect([name, ...seen]).toEqual([name, true, true]);
+          await page.waitForTimeout(200);
+          expect([name, (await gap(page)) <= END]).toEqual([name, true]);
+        }
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "two real window sizes in a row keep the newest note",
+    async () => {
+      await withNotes([["so many words ".repeat(120)]], async (page) => {
+        for (let i = 0; i < 20; i++) {
+          await page.setViewportSize({ width: 1280, height: 720 });
+          // Two frames: the page has seen this size. The next one it may not see.
+          await page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+          );
+          await until(async () => (await gap(page)) <= END, 3000, "the end");
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.setViewportSize({ width: 900, height: 700 });
+          await until(async () => (await gap(page)) <= END, 3000, `the end after resize ${i + 1}`);
+        }
+      });
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
+    "a real wheel up right before a new size still leaves the newest note",
+    async () => {
+      await withNotes(many, async (page) => {
+        await until(async () => (await gap(page)) <= END, 3000, "the end");
+        await page.evaluate(() => {
+          // At the first move the pane gets shorter, in a task before the frame that reports the move.
+          const pane = document.querySelector("#pane-notes") as HTMLElement;
+          const end = pane.scrollTop;
+          const wait = () => {
+            if (pane.scrollTop < end - 10)
+              (document.querySelector("#note-input") as HTMLElement).style.height = "110px";
+            else setTimeout(wait);
+          };
+          wait();
+        });
+        await page.hover("#pane-notes");
+        await page.mouse.wheel(0, -400);
+        await until(
+          () => page.$eval("#note-input", (el) => (el as HTMLElement).style.height === "110px"),
+          3000,
+          "the new size",
+        );
+        await page.waitForTimeout(400);
+        expect(await gap(page)).toBeGreaterThan(100);
+      });
     },
     UI_TIMEOUT,
   );
