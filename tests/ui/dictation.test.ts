@@ -79,6 +79,21 @@ const visible = (page: Page, sel: string) => page.isVisible(sel);
 const ids = (page: Page, sel: string) =>
   page.$$eval(sel, (els) => els.map((e) => (e as HTMLElement).id));
 
+/**
+ * What the page has asked for, once `n` requests are here. A request comes to the test on its own
+ * time, maybe after the key that made it is done. They come in order, so a last one, which the
+ * rig keeps no record of, brings in all the page sent before it: one too many is seen as well.
+ */
+async function sent(from: ViewPage, n: number) {
+  await until(() => from.requests.length >= n, 5000, `${n} requests from the page`);
+  await from.page.evaluate(() => window.__akouRequest("layout", {}));
+  return from.requests;
+}
+
+async function forget(from: ViewPage) {
+  (await sent(from, 0)).length = 0;
+}
+
 describe("DC-O1: the pill, the island at the top", () => {
   let v: ViewPage;
   beforeAll(async () => {
@@ -137,10 +152,10 @@ describe("DC-O1: the pill, the island at the top", () => {
       expect(await segments(p)).toEqual(["on", "on", "on", "on", "on"]);
       expect(await p.getAttribute("#level", "data-db")).toBe("0");
 
-      v.requests.length = 0;
+      await forget(v);
       await p.click("#stop");
       await p.click("#cancel");
-      expect(v.requests).toEqual([
+      expect(await sent(v, 2)).toEqual([
         { name: "control", params: { action: "stop" } },
         { name: "control", params: { action: "cancel" } },
       ]);
@@ -220,9 +235,9 @@ describe("DC-O1: the pill, the island at the top", () => {
         "Copy",
         "Open draft",
       ]);
-      v.requests.length = 0;
+      await forget(v);
       for (const id of ["retry", "copy", "open-draft"]) await p.click(`#${id}`);
-      expect(v.requests.map((r) => r.params)).toEqual([
+      expect((await sent(v, 3)).map((r) => r.params)).toEqual([
         { action: "retry" },
         { action: "copy" },
         { action: "open-draft" },
@@ -710,14 +725,14 @@ describe("DC-L4: the learn chip", () => {
       expect(await text(p, "#word")).toBe("Vocabulary");
       // It asks with Learn and Not a word, nothing else.
       expect(await ids(p, "#chip button")).toEqual(["chip-learn", "chip-reject"]);
-      v.requests.length = 0;
+      await forget(v);
       await p.click("#chip-learn");
-      expect(v.requests).toEqual([
+      expect(await sent(v, 1)).toEqual([
         { name: "chip", params: { id: "d1", action: "learn", terms: ["Kubernetes"] } },
       ]);
       expect(await text(p, "#chip .chip-q")).toBe('Learned "Kubernetes"');
       await p.click("#chip-undo");
-      expect(v.requests[1]).toEqual({
+      expect((await sent(v, 2))[1]).toEqual({
         name: "chip",
         params: { id: "d1", action: "undo", terms: ["Kubernetes"] },
       });
@@ -730,7 +745,8 @@ describe("DC-L4: the learn chip", () => {
       await p.click("#chip-learn");
       await p.clock.runFor(CHIP_UNDO_MS + 100);
       expect(await visible(p, "#chip")).toBe(false);
-      expect(v.requests.filter((r) => (r.params as { id: string }).id === "d2").length).toBe(1);
+      const asked = await sent(v, 3);
+      expect(asked.filter((r) => (r.params as { id: string }).id === "d2").length).toBe(1);
     },
     UI_TIMEOUT,
   );
@@ -739,7 +755,7 @@ describe("DC-L4: the learn chip", () => {
     "Not a word rejects; ignored for 8 s answers ignore; a chip under a listening island keeps it",
     async () => {
       const p = v.page;
-      v.requests.length = 0;
+      await forget(v);
       await v.send("chip", one("d3"));
       await p.click("#chip-reject");
       expect(await visible(p, "#chip")).toBe(false);
@@ -748,7 +764,7 @@ describe("DC-L4: the learn chip", () => {
       expect(await visible(p, "#chip")).toBe(true);
       await p.clock.runFor(600);
       expect(await visible(p, "#chip")).toBe(false);
-      expect(v.requests.map((r) => r.params)).toEqual([
+      expect((await sent(v, 2)).map((r) => r.params)).toEqual([
         { id: "d3", action: "reject", terms: ["Kubernetes"] },
         { id: "d4", action: "ignore" },
       ]);
@@ -772,7 +788,7 @@ describe("DC-L4: the learn chip", () => {
     "several candidates get a checkbox each; a second chip while one is up is not shown; auto shows Undo only",
     async () => {
       const p = v.page;
-      v.requests.length = 0;
+      await forget(v);
       await v.send("chip", {
         id: "d6",
         mode: "ask",
@@ -793,14 +809,18 @@ describe("DC-L4: the learn chip", () => {
       expect(await p.isDisabled("#chip-learn")).toBe(false);
       expect(await p.isDisabled("#chip-reject")).toBe(false);
       await p.click("#chip-learn");
-      expect(v.requests[0]?.params).toEqual({ id: "d6", action: "learn", terms: ["Kubernetes"] });
+      expect((await sent(v, 1))[0]?.params).toEqual({
+        id: "d6",
+        action: "learn",
+        terms: ["Kubernetes"],
+      });
       await p.click("#chip-undo");
 
       await v.send("chip", { ...one("d8"), mode: "learned" });
       expect(await text(p, "#chip .chip-q")).toBe('Learned "Kubernetes"');
       expect(await p.$("#chip-learn")).toBeNull();
       await p.click("#chip-undo");
-      expect(v.requests.at(-1)?.params).toEqual({
+      expect((await sent(v, 3)).at(-1)?.params).toEqual({
         id: "d8",
         action: "undo",
         terms: ["Kubernetes"],
@@ -882,19 +902,6 @@ describe("DC-S1: the draft box", () => {
     platform: "linux",
     ...o,
   });
-  /**
-   * What the page has asked for, once `n` requests are here. A request comes to the test on its own
-   * time, maybe after the key that made it is done. They come in order, so a last one, which the
-   * rig keeps no record of, brings in all the page sent before it: one too many is seen as well.
-   */
-  const sent = async (from: ViewPage, n: number) => {
-    await until(() => from.requests.length >= n, 5000, `${n} requests from the page`);
-    await from.page.evaluate(() => window.__akouRequest("layout", {}));
-    return from.requests;
-  };
-  const forget = async (from: ViewPage) => {
-    (await sent(from, 0)).length = 0;
-  };
   const active = (p: Page) => p.evaluate(() => document.activeElement?.id ?? "");
   const value = (p: Page) => p.$eval("#draft-text", (t) => (t as HTMLTextAreaElement).value);
   const marks = (p: Page) => p.$$eval("#draft-marks mark", (m) => m.map((x) => x.textContent));
