@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS } from "../src/main/config/schema.ts";
 import type { Bridge } from "../src/main/window/bridge.ts";
@@ -72,6 +72,39 @@ describe("[DK-A1] A dark desktop and a light window", () => {
     await refresh();
     expect(f.themes.at(-1)).toBe("dark");
   });
+
+  for (const out of ["close", "exit"] as const)
+    test(`started with no window, akou stops watching the desktop on ${out}`, async () => {
+      const f = fakeUi();
+      let say: (s: "light" | "dark" | null) => void = () => {};
+      let watching = 0;
+      const app = {
+        status: async () => ({}),
+        config: () => ({ settings: {} }),
+        onAnnounce: () => () => {},
+      };
+      const bridge = {
+        watchLifecycle: () => () => {},
+        app: { watch: () => () => {}, onStatusChange: () => () => {} },
+      };
+      const shell = new Shell(app as unknown as ShellApp, bridge as unknown as Bridge, f.ui, {
+        platform: "linux",
+        setLoginItem: async () => {},
+        watchScheme: (fn) => {
+          say = fn;
+          watching++;
+          return () => void watching--;
+        },
+      });
+      // The login item: the shell starts and no window is ever shown.
+      await shell.start();
+      expect(watching).toBe(1);
+      await shell[out]();
+      expect(watching).toBe(0);
+      const told = f.themes.length;
+      say("dark");
+      expect(f.themes.length).toBe(told);
+    });
 });
 
 describe("the setting", () => {
@@ -147,5 +180,37 @@ echo "(<<uint32 1>>,)"
     stop();
     t.cleanup();
     expect(said).toEqual(["light"]);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "[DK-A1] once stopped, the watch says nothing more and leaves no program running",
+  async () => {
+    const t = tempDir("akou-portal-");
+    // Both programs answer after the stop, and note when they are still there to answer.
+    writeFileSync(
+      join(t.dir, "gdbus"),
+      `#!/bin/sh
+echo $$ >> "${t.dir}/pids"
+sleep 0.6
+echo "(<<uint32 1>>,)"
+echo "$1" >> "${t.dir}/answered"
+`,
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${t.dir}:${path}`;
+    const said: unknown[] = [];
+    const stop = watchPortal((s) => said.push(s));
+    process.env.PATH = path;
+    const pids = () =>
+      existsSync(join(t.dir, "pids")) ? readFileSync(join(t.dir, "pids"), "utf8").split("\n") : [];
+    for (let i = 0; i < 100 && pids().length < 3; i++) await Bun.sleep(10);
+    expect(pids().length).toBe(3);
+    stop();
+    await Bun.sleep(900);
+    expect(said).toEqual([]);
+    expect(existsSync(join(t.dir, "answered"))).toBe(false);
+    t.cleanup();
   },
 );

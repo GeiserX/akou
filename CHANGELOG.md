@@ -18,6 +18,9 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **Notes are easier to read.** The text of the right column is larger, and two buttons beside **Notes** make it smaller or larger. Answers, times, tags and the note input follow. A note's author is now on the line under its text, so the text has the full width.
 - **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
 
+### Appearance
+- **Choose System, Light or Dark in Settings,** under **Appearance**, on macOS, Windows and Linux. System is the default. On Linux akou now follows the desktop's own dark switch, at the start and when it changes. Before, its windows could stay light on a dark desktop.
+
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux
 
 akou no longer keeps every finished call in memory until you quit it. On Arch Linux you can now install it from the AUR. The package has been tested in containers, not yet on a real Arch desktop.

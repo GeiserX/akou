@@ -1030,10 +1030,16 @@ export class Shell implements WindowShell {
   async start(): Promise<void> {
     const s = this.app.config().settings;
     this.syncTheme();
-    this.unwatchScheme = this.o.watchScheme?.((scheme) => {
+    let stopped = false;
+    const unwatch = this.o.watchScheme?.((scheme) => {
+      if (stopped) return;
       this.desktopScheme = scheme;
       this.syncTheme();
     });
+    this.unwatchScheme = () => {
+      stopped = true;
+      unwatch?.();
+    };
     this.tray = this.ui.createTray({ title: "", ...trayImage(this.o.platform) });
     this.tray.onAction((a) => void this.onTray(a));
     const menu = appMenu(this.o.platform);
@@ -1387,6 +1393,11 @@ export class Shell implements WindowShell {
     this.minute.unref?.();
   }
 
+  private stopWatchingScheme(): void {
+    this.unwatchScheme?.();
+    this.unwatchScheme = undefined;
+  }
+
   /** Applies `app.theme`, or the desktop's own scheme under System, when either changed (W15.7). */
   private syncTheme(): void {
     const set = this.app.config().settings["app.theme"];
@@ -1456,6 +1467,8 @@ export class Shell implements WindowShell {
   /** Ends the process, once the app has quit through any door: `before-quit` is let through now. */
   exit(): void {
     this.exiting = true;
+    // Started with no window, nothing closes the shell: every way out ends here.
+    this.stopWatchingScheme();
     this.ui.quit();
   }
 
@@ -1827,7 +1840,7 @@ export class Shell implements WindowShell {
     this.rpc?.close();
     this.window?.close();
     this.window = null;
-    this.unwatchScheme?.();
+    this.stopWatchingScheme();
     if (this.hotkey) this.ui.unregisterShortcut(this.hotkey);
     if (this.minute) clearTimeout(this.minute);
     this.minute = null;

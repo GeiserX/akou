@@ -90,6 +90,8 @@ try {
     } catch {}
     ui.quit();
   } else {
+    // The shell may be up already, and watching the desktop.
+    await (shell as Shell | null)?.close();
     console.error(`akou: cannot start: ${(err as Error).message}`);
     // Nobody reads this process's stderr: the reason goes to app.log and a notification.
     reportStartFailure(err, {
