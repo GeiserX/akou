@@ -829,6 +829,7 @@ export class CallController {
     // A restart of a call that already has audio never writes call.failed.
     this.setStatus(before);
     this.closeWriter();
+    this.rested();
     return startFailure(r, this.id, this.capture.call);
   }
 
