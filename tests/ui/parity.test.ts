@@ -355,6 +355,29 @@ describe("DESIGN 7 parity with hark-viewer", () => {
           return found;
         };
         expect(await all()).toEqual({});
+        // The longest shortcut a person is likely to set, as the button draws it. The page draws
+        // the key again on every paint, so the answer that names it is what changes.
+        await page.evaluate(() => {
+          const key = document.getElementById("record-key") as HTMLElement;
+          const put = () => {
+            if (key.textContent !== "Control+Shift+PageDown")
+              key.textContent = "Control+Shift+PageDown";
+            key.hidden = false;
+          };
+          new MutationObserver(put).observe(key, {
+            attributes: true,
+            childList: true,
+            characterData: true,
+            subtree: true,
+          });
+          put();
+        });
+        expect(await all()).toEqual({});
+        // Shown whole where there is room.
+        await page.setViewportSize({ width: 1280, height: 480 });
+        expect(
+          await page.$eval("#record-key", (e) => e.scrollWidth <= e.clientWidth && e.clientWidth > 0),
+        ).toBe(true);
         await page.click("#record");
         await until(async () => (await text(page, "#state")) === "rec", 8000, "recording");
         expect(await all()).toEqual({});

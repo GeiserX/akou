@@ -955,7 +955,18 @@ button.rec.on .disc i::after {
   border-radius: 2px;
   background: #fff;
 }
+/* A long shortcut shortens before the button leaves a narrow row. */
+#record {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
 button.rec kbd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font:
     12px -apple-system,
     "SF Pro Text",
