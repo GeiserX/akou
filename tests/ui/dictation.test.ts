@@ -882,6 +882,19 @@ describe("DC-S1: the draft box", () => {
     platform: "linux",
     ...o,
   });
+  /**
+   * What the page has asked for, once `n` requests are here. A request comes to the test on its own
+   * time, maybe after the key that made it is done. They come in order, so a last one, which the
+   * rig keeps no record of, brings in all the page sent before it: one too many is seen as well.
+   */
+  const sent = async (from: ViewPage, n: number) => {
+    await until(() => from.requests.length >= n, 5000, `${n} requests from the page`);
+    await from.page.evaluate(() => window.__akouRequest("layout", {}));
+    return from.requests;
+  };
+  const forget = async (from: ViewPage) => {
+    (await sent(from, 0)).length = 0;
+  };
   const active = (p: Page) => p.evaluate(() => document.activeElement?.id ?? "");
   const value = (p: Page) => p.$eval("#draft-text", (t) => (t as HTMLTextAreaElement).value);
   const marks = (p: Page) => p.$$eval("#draft-marks mark", (m) => m.map((x) => x.textContent));
@@ -904,21 +917,21 @@ describe("DC-S1: the draft box", () => {
       expect(await text(p, "#draft-retry")).toBe("↻ Retry with best");
       expect(await active(p)).toBe("draft-text");
 
-      v.requests.length = 0;
+      await forget(v);
       await p.keyboard.press("Shift+Enter");
       await p.keyboard.type("ping me.");
-      expect(v.requests).toEqual([]);
+      expect(await sent(v, 0)).toEqual([]);
       await p.keyboard.press("Enter");
-      expect(v.requests).toEqual([
+      expect(await sent(v, 1)).toEqual([
         { name: "insert", params: { id: "d1", text: `${draft().text}\nping me.`, send: false } },
       ]);
       // Answered once: a second Enter before the next draft does nothing.
       await p.keyboard.press("Enter");
-      expect(v.requests.length).toBe(1);
+      expect(await sent(v, 1)).toHaveLength(1);
 
       await v.send("open", draft({ id: "d2" }));
       await p.keyboard.press("Control+Enter");
-      expect(v.requests[1]).toEqual({
+      expect((await sent(v, 2))[1]).toEqual({
         name: "insert",
         params: { id: "d2", text: draft().text, send: true },
       });
@@ -927,13 +940,13 @@ describe("DC-S1: the draft box", () => {
       expect(await text(p, "#draft-send-key")).toBe("⌘↵");
       expect(await text(p, "#draft-meta")).toContain("on this Mac");
       await p.keyboard.press("Control+Enter");
-      expect(v.requests.length).toBe(2);
+      expect(await sent(v, 2)).toHaveLength(2);
       await p.keyboard.press("Meta+Enter");
-      expect(v.requests[2]?.params).toEqual({ id: "d3", text: draft().text, send: true });
+      expect((await sent(v, 3))[2]?.params).toEqual({ id: "d3", text: draft().text, send: true });
 
       await v.send("open", draft({ id: "d4" }));
       await p.keyboard.press("Escape");
-      expect(v.requests[3]).toEqual({ name: "discard", params: { id: "d4" } });
+      expect((await sent(v, 4))[3]).toEqual({ name: "discard", params: { id: "d4" } });
 
       await v.send("open", draft({ id: "d5", engines: ["best", "remote"] }));
       await p.click("#draft-copy");
@@ -946,7 +959,7 @@ describe("DC-S1: the draft box", () => {
       await p.click("#draft-insert");
       await v.send("open", draft({ id: "d5c" }));
       await p.click("#draft-send");
-      expect(v.requests.slice(4)).toEqual([
+      expect((await sent(v, 9)).slice(4)).toEqual([
         { name: "copy", params: { id: "d5", text: draft().text } },
         { name: "retry", params: { id: "d5", engine: "remote" } },
         { name: "discard", params: { id: "d5" } },
@@ -981,13 +994,13 @@ describe("DC-S1: the draft box", () => {
     "akou-5v8: the language chip decodes the reading again in the next language, and is a plain label otherwise",
     async () => {
       const p = v.page;
-      v.requests.length = 0;
+      await forget(v);
       await v.send("open", draft({ id: "l1", languageSwitch: true }));
       expect(await p.$eval("#draft-lang", (e) => e.tagName)).toBe("BUTTON");
       expect(await p.getAttribute("#draft-lang", "aria-label")).toBe("Switch language, now ES");
       expect(await p.getAttribute("#draft-lang", "data-forced")).toBeNull();
       await p.click("#draft-lang");
-      expect(v.requests).toEqual([{ name: "language", params: { id: "l1" } }]);
+      expect(await sent(v, 1)).toEqual([{ name: "language", params: { id: "l1" } }]);
       // One decode at a time: the chip waits for the new reading.
       expect(await p.isDisabled("#draft-lang")).toBe(true);
       await v.send(
@@ -1010,20 +1023,20 @@ describe("DC-S1: the draft box", () => {
       await v.send("open", draft({ id: "l2" }));
       expect(await p.$eval("#draft-lang", (e) => e.tagName)).toBe("SPAN");
       await p.click("#draft-lang");
-      expect(v.requests).toHaveLength(1);
+      expect(await sent(v, 1)).toHaveLength(1);
 
       // A switch that brings no new reading (no audio kept, nothing heard) frees the chip again.
       const refused = await viewPage("draft", {
         answer: (name) => (name === "language" ? false : undefined),
       });
       try {
-        refused.requests.length = 0;
+        await forget(refused);
         await refused.send("open", draft({ id: "l3", languageSwitch: true }));
         await refused.page.click("#draft-lang");
         await refused.page.waitForFunction(
           () => !(document.getElementById("draft-lang") as HTMLButtonElement).disabled,
         );
-        expect(refused.requests).toEqual([{ name: "language", params: { id: "l3" } }]);
+        expect(await sent(refused, 1)).toEqual([{ name: "language", params: { id: "l3" } }]);
       } finally {
         await refused.close();
       }
@@ -1040,19 +1053,19 @@ describe("DC-S1: the draft box", () => {
       });
       try {
         const p = r.page;
-        r.requests.length = 0;
+        await forget(r);
         // An automatic open leaves the keyboard alone, so the field does not have it.
         await r.send("open", draft({ id: "t1", focus: false }));
         expect(await active(p)).not.toBe("draft-text");
         await p.keyboard.press("Escape");
-        expect(r.requests).toEqual([{ name: "discard", params: { id: "t1" } }]);
+        expect(await sent(r, 1)).toEqual([{ name: "discard", params: { id: "t1" } }]);
         // The box is cleared at once, before the main side hides the window.
         expect(await visible(p, "#draft")).toBe(false);
 
         // Escape closes the other readings first; a held key's repeat, an input method's Escape
         // and one the page already used discard nothing.
         await r.send("open", draft({ id: "t0", focus: false }));
-        r.requests.length = 0;
+        await forget(r);
         const at = draft().text.indexOf("cooper") + 2;
         await p.$eval(
           "#draft-text",
@@ -1080,24 +1093,24 @@ describe("DC-S1: the draft box", () => {
           document.body.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
           esc({});
         });
-        expect(r.requests).toEqual([]);
+        expect(await sent(r, 0)).toEqual([]);
         // Positive control: a plain Escape discards.
         await p.keyboard.press("Escape");
-        expect(r.requests).toEqual([{ name: "discard", params: { id: "t0" } }]);
+        expect(await sent(r, 1)).toEqual([{ name: "discard", params: { id: "t0" } }]);
 
         // An insert that was not done and brought no open: the box answers again.
         await r.send("open", draft({ id: "t2", focus: false }));
         expect(await visible(p, "#draft")).toBe(true);
-        r.requests.length = 0;
+        await forget(r);
         // The answer comes back over the page's RPC: click again until the second insert goes,
         // or give up; with the box left answered it never does.
-        for (let i = 0; i < 20 && r.requests.length < 2; i++) {
+        for (let i = 0; i < 20 && (await sent(r, 0)).length < 2; i++) {
           await p.click("#draft-insert");
           await p.evaluate(() => new Promise((ok) => setTimeout(ok, 25)));
         }
-        expect(r.requests.map((x) => x.name)).toEqual(["insert", "insert"]);
+        expect((await sent(r, 2)).map((x) => x.name)).toEqual(["insert", "insert"]);
         await p.click("#draft-close");
-        expect(r.requests.at(-1)).toEqual({ name: "discard", params: { id: "t2" } });
+        expect((await sent(r, 3)).at(-1)).toEqual({ name: "discard", params: { id: "t2" } });
         expect(await visible(p, "#draft")).toBe(false);
       } finally {
         await r.close();
@@ -1105,11 +1118,11 @@ describe("DC-S1: the draft box", () => {
       // An insert that went in leaves the box answered; Discard still closes it (a chip up).
       const p = v.page;
       await v.send("open", draft({ id: "t3" }));
-      v.requests.length = 0;
+      await forget(v);
       await p.click("#draft-insert");
       await p.click("#draft-insert");
       await p.click("#draft-close");
-      expect(v.requests).toEqual([
+      expect(await sent(v, 2)).toEqual([
         { name: "insert", params: { id: "t3", text: draft().text, send: false } },
         { name: "discard", params: { id: "t3" } },
       ]);
@@ -1150,7 +1163,7 @@ describe("DC-S1: the draft box", () => {
     "DC-U9: a box a draft-send rule opened sends on Enter, and Insert still inserts alone",
     async () => {
       const p = v.page;
-      v.requests.length = 0;
+      await forget(v);
       await v.send("open", draft({ id: "r1", enterSends: true }));
       expect(await text(p, "#draft-send-key")).toBe("↵");
       await p.keyboard.press("Enter");
@@ -1160,7 +1173,7 @@ describe("DC-S1: the draft box", () => {
       await v.send("open", draft({ id: "r3" }));
       expect(await text(p, "#draft-send-key")).toBe("Ctrl ↵");
       await p.keyboard.press("Enter");
-      expect(v.requests).toEqual([
+      expect(await sent(v, 3)).toEqual([
         { name: "insert", params: { id: "r1", text: draft().text, send: true } },
         { name: "insert", params: { id: "r2", text: draft().text, send: false } },
         { name: "insert", params: { id: "r3", text: draft().text, send: false } },
@@ -1266,10 +1279,10 @@ describe("DC-S1: the draft box", () => {
         candidates: [{ term: "Kubernetes", heard: "cooper netties" }],
       });
       expect(await visible(p, "#chip")).toBe(true);
-      v.requests.length = 0;
+      await forget(v);
       await v.send("open", draft({ id: "d12" }));
       expect(await visible(p, "#chip")).toBe(false);
-      expect(v.requests).toEqual([{ name: "chip", params: { id: "d11", action: "ignore" } }]);
+      expect(await sent(v, 1)).toEqual([{ name: "chip", params: { id: "d11", action: "ignore" } }]);
     },
     UI_TIMEOUT,
   );
