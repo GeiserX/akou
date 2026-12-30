@@ -261,7 +261,9 @@ export function composeNotes(
     const heading = /^\s*#{1,6}\s/.test(line);
     const bare = stripMarker(line);
     const same = bare === "" ? [] : o.notes.filter((n) => says(n, bare));
-    const n = same.find((x) => !placed.has(x.id) && !named.has(x.id));
+    const free = same.filter((x) => !placed.has(x.id) && !named.has(x.id));
+    // Between notes with the same words, akou's own line from an earlier compose says which it is.
+    const n = free.find((x) => userLine(x, o.tz) === line) ?? free[0];
     if (n) placed.add(n.id);
     if (n && !heading) lines.push(userLine(n, o.tz));
     else if (heading || same.length === 0) lines.push(line);
