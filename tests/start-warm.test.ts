@@ -15,6 +15,7 @@ import {
   WARM_MIN_FREE,
 } from "../src/main/asr/start-warm.ts";
 import { SETTINGS } from "../src/main/config/schema.ts";
+import { memoryGb } from "../src/main/machine-memory.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
 import { flush, until } from "./capture-helpers.ts";
 
@@ -37,7 +38,9 @@ describe("the memory asr.warmAtStart reads", () => {
       const want = fromStatusLevel(level.stdout.toString(), totalmem()) as number;
       expect(Math.abs(here - want)).toBeLessThan(0.02 * totalmem());
     } else if (process.platform === "linux") {
-      const want = fromMeminfo(readFileSync("/proc/meminfo", "utf8")) as number;
+      const free = fromMeminfo(readFileSync("/proc/meminfo", "utf8")) as number;
+      // In a container with a limit, no more than the limit.
+      const want = Math.min(free, memoryGb() * GB);
       expect(Math.abs(here - want)).toBeLessThan(0.02 * totalmem());
     } else {
       expect(Math.abs(here - freemem())).toBeLessThan(0.02 * totalmem());

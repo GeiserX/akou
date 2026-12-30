@@ -650,7 +650,7 @@ class App {
     document.body.classList.toggle("welcoming", on);
     // The readiness row (WINDOW section 13): what is missing, and the page that fixes it.
     const s = this.status;
-    const low = lowMemory(s?.models?.memoryGb);
+    const low = lowMemory(s?.models?.memoryGb, s?.models?.memoryLimited);
     byId("readiness").dataset.state = !s ? "none" : missing ? "missing" : low ? "low" : "ready";
     byId("readiness").title = (!missing && low) || "";
     byId("readiness-text").textContent = !s

@@ -105,7 +105,7 @@ export class CommandProvider implements Provider {
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
-        env,
+        env: { ...env },
         detached: process.platform !== "win32",
       });
     } catch (err) {

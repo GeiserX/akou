@@ -38,6 +38,8 @@ if [ "${1:-}" = --session ]; then
     for _ in $(seq 1 50); do xprop -root >/dev/null 2>&1 && break; sleep 0.1; done
     openbox --sm-disable >"$HOME/openbox.log" 2>&1 &
   else
+    # Weston adds to its log, so each session starts an empty one: an older line would name a display that is gone.
+    : >"$HOME/weston.log"
     weston --backend=headless --xwayland --socket=akou-wayland --width=1280 --height=800 \
       --idle-time=0 --log="$HOME/weston.log" >/dev/null 2>&1 &
     session=$!
@@ -50,6 +52,8 @@ if [ "${1:-}" = --session ]; then
   code=0
   "$prefix/bin/bun" "$here/check.ts" "$mode" "$out" || code=$?
   kill "$session" 2>/dev/null || true
+  # Gone before the next session, which uses the same socket and log.
+  wait "$session" 2>/dev/null || true
   exit "$code"
 fi
 

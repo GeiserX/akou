@@ -686,6 +686,15 @@ describe("the welcome's speech models step (WINDOW section 10)", () => {
         "This computer has 2 GB of memory, and akou needs about 6 GB. The system may close akou during a call.",
       );
     }
+    // A limit is exact: 5.5 GB is under 6, and 6 GB is enough. Below 1 GB it is said in MB.
+    const limit = (memoryGb: number) =>
+      modelsCardText({ ...base, state: "missing", memoryGb, memoryLimited: true })?.memory;
+    expect(limit(5.5)).toStartWith(
+      "This computer has 5.5 GB of memory, and akou needs about 6 GB.",
+    );
+    expect(limit(5.99)).toStartWith("This computer has 5.9 GB of memory,");
+    expect(limit(0.25)).toStartWith("This computer has 256 MB of memory,");
+    expect(limit(6)).toBeNull();
     // A 6 GB computer reports a little under 6.
     for (const memoryGb of [5.7, 8, 64, undefined]) {
       expect(modelsCardText({ ...base, state: "missing", memoryGb })?.memory).toBeNull();

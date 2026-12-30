@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { addPrelude, PRELUDE } from "../scripts/package-linux.ts";
 import { BAR, barLimits, gtkBackends, startDisplay } from "../src/main/window/linux-display.ts";
@@ -50,6 +51,53 @@ describe("[DK-W1] A window the compositor stretches", () => {
     expect(gtkBackends({ WAYLAND_DISPLAY: "wayland-1", GDK_BACKEND: "x11,wayland" })).toBe(
       "x11,wayland",
     );
+  });
+});
+
+describe("[DK-W1] a Wayland display that WAYLAND_DISPLAY does not name", () => {
+  const there =
+    (...sockets: (string | number)[]) =>
+    (at: string | number) =>
+      sockets.includes(at);
+  const bareSession = { XDG_SESSION_TYPE: "wayland", XDG_RUNTIME_DIR: "/run/user/1000" };
+
+  test("the compositor's default socket, wayland-0, is used when it is there", () => {
+    const listening = there("/run/user/1000/wayland-0");
+    for (const d of ["sway", "GNOME"])
+      expect(gtkBackends({ ...bareSession, XDG_CURRENT_DESKTOP: d }, listening)).toBe("wayland");
+    // Really headless: no socket, or a login over ssh beside someone's desktop.
+    expect(gtkBackends(bareSession, there())).toBeNull();
+    expect(gtkBackends({ ...bareSession, XDG_SESSION_TYPE: "tty" }, listening)).toBeNull();
+    expect(gtkBackends({ XDG_SESSION_TYPE: "wayland" }, listening)).toBeNull();
+    // An X server is there: taking WAYLAND_DISPLAY away is how people ask for X11.
+    expect(gtkBackends({ ...bareSession, DISPLAY: ":0" }, listening)).toBeNull();
+  });
+
+  test("a connection the compositor hands over in WAYLAND_SOCKET is used when it is open", () => {
+    expect(gtkBackends({ WAYLAND_SOCKET: "7" }, there(7))).toBe("wayland");
+    expect(gtkBackends({ WAYLAND_SOCKET: "7", DISPLAY: ":0" }, there(7))).toBe("wayland");
+    expect(gtkBackends(session("GNOME", { WAYLAND_SOCKET: "7" }), there(7))).toBeNull();
+    expect(gtkBackends({ WAYLAND_SOCKET: "7" }, there())).toBeNull();
+    expect(gtkBackends({ WAYLAND_SOCKET: "" }, there(0))).toBeNull();
+  });
+
+  test.skipIf(process.platform === "win32")("the socket is looked for on the disk", async () => {
+    // Short: a socket's path has a limit of about 100 characters.
+    const dir = mkdtempSync("/tmp/akou-wl-");
+    const env = { XDG_SESSION_TYPE: "wayland", XDG_RUNTIME_DIR: dir };
+    const at = join(dir, "wayland-0");
+    try {
+      expect(gtkBackends(env)).toBeNull();
+      writeFileSync(at, "");
+      expect(gtkBackends(env)).toBeNull();
+      rmSync(at);
+      const server = createServer();
+      await new Promise<void>((r) => server.listen(at, r));
+      expect(gtkBackends(env)).toBe("wayland");
+      await new Promise((r) => server.close(r));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -140,20 +188,39 @@ describe("[DK-W1] what akou starts gets the user's GDK_BACKEND, not the window's
       }
     });
 
-  /** The `Bun.spawn` calls in `code` that name no environment, or may name none. */
-  const bare = (code: string): string[] => {
-    const out: string[] = [];
-    for (const m of code.matchAll(/Bun\.spawn(?:Sync)?\(/g)) {
-      let end = m.index + m[0].length;
-      for (let depth = 1; depth > 0 && end < code.length; end++) {
-        if ("([{".includes(code[end] as string)) depth++;
-        else if (")]}".includes(code[end] as string)) depth--;
-      }
-      const call = code.slice(m.index, end);
-      if (!/\benv\b/.test(call) || /\benv:[^\n]*\bundefined\b/.test(call)) out.push(call);
+  /** `text` cut at its top-level commas: the arguments of a call, the properties of an object. */
+  const parts = (text: string): string[] => {
+    const out = [""];
+    let depth = 0;
+    // Comments go, and a string is one piece, so nothing inside either counts.
+    const pieces =
+      /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[\s\S]/g;
+    for (const [p] of text.matchAll(pieces)) {
+      if (p.startsWith("//") || p.startsWith("/*")) continue;
+      if ("([{".includes(p)) depth++;
+      else if (")]}".includes(p) && --depth < 0) break;
+      if (p === "," && depth === 0) out.push("");
+      else out[out.length - 1] += p;
     }
-    return out;
+    return out.map((x) => x.trim()).filter(Boolean);
   };
+
+  /** The environments that are always one: Bun gives its own default for `undefined`. */
+  const SURE = /^(?:process\.env|\{[\s\S]*\}|\(?[\w.]+ \?\? process\.env\)?)(?: as [\w<>, ]+)?$/;
+
+  /** The `Bun.spawn` calls in `code` whose options name no environment, or may name none. */
+  const bare = (code: string): string[] =>
+    [...code.matchAll(/Bun\.spawn(?:Sync)?\(/g)]
+      .map((m) => parts(code.slice(m.index + m[0].length)))
+      .filter((args) => {
+        const options = args.at(-1) ?? "";
+        const props = options.startsWith("{") ? parts(options.slice(1)) : [];
+        const at = props.findIndex((x) => /^env\s*:/.test(x));
+        const env = (props[at] ?? "").replace(/^env\s*:\s*/, "");
+        // A spread after it could replace it.
+        return !SURE.test(env) || props.slice(at + 1).some((x) => x.startsWith("..."));
+      })
+      .map((args) => args.join(", "));
 
   test("every Bun.spawn in src names the environment it gives", () => {
     const src = join(import.meta.dir, "..", "src");
@@ -161,10 +228,27 @@ describe("[DK-W1] what akou starts gets the user's GDK_BACKEND, not the window's
       .filter((f) => f.endsWith(".ts"))
       .flatMap((f) => bare(readFileSync(join(src, f), "utf8")).map((call) => `${f}: ${call}`));
     expect(found).toEqual([]);
-    // Positive control: the two shapes that leave it to Bun.
-    expect(bare('Bun.spawn(cmd, { stdin: "ignore" })').length).toBe(1);
-    expect(bare("Bun.spawn(cmd, { env: own ? { ...own } : undefined })").length).toBe(1);
-    expect(bare("Bun.spawn(cmd, { env: process.env })")).toEqual([]);
+  });
+
+  test("the check itself finds a spawn that leaves the environment to Bun, or may", () => {
+    for (const call of [
+      'Bun.spawn(cmd, { stdin: "ignore" })',
+      "Bun.spawn(cmd, { env: own ? { ...own } : undefined })",
+      'Bun.spawn([process.env.SHELL, "-c", script], { stdout: "pipe" })',
+      'Bun.spawn(["env"])',
+      "Bun.spawn(cmd, {env: opts.env})",
+      "Bun.spawn(cmd, { env })",
+      "Bun.spawn(cmd, { env: process.env, ...options })",
+      "Bun.spawn(cmd, { /* env: process.env, */ cwd })",
+      'Bun.spawn(["{"], { stdio: ["ignore", { env: process.env }] })',
+    ])
+      expect([call, bare(call).length]).toEqual([call, 1]);
+    for (const call of [
+      "Bun.spawn(cmd, { env: process.env })",
+      'Bun.spawn(["a", ")"], { ...options, env: { ...process.env, ...opts.env } })',
+      "Bun.spawnSync(cmd, { env: (o.env ?? process.env) as Record<string, string>, cwd })",
+    ])
+      expect([call, bare(call)]).toEqual([call, []]);
   });
 
   test("a link on Linux is opened by a program akou starts, not from inside ElectroBun", () => {
@@ -182,13 +266,19 @@ describe("[DK-W1] what akou starts gets the user's GDK_BACKEND, not the window's
     expect(open("linux", (cmd) => void started.push(cmd))).toBe(true);
     expect(started).toEqual([["xdg-open", "https://example.com/a?b=1&c=2"]]);
     expect(native).toEqual([]);
-    // Without xdg-open, and on macOS and Windows, ElectroBun opens it as before.
-    const missing = () => {
-      throw new Error("ENOENT");
+    // Without xdg-open, GLib's own opener, started the same way.
+    const only = (program: string) => (cmd: string[]) => {
+      if (cmd[0] !== program) throw new Error("ENOENT");
+      started.push(cmd);
     };
-    expect(open("linux", missing)).toBe(true);
-    expect(open("darwin", missing)).toBe(true);
-    expect(native.length).toBe(2);
+    expect(open("linux", only("gio"))).toBe(true);
+    expect(started.slice(1)).toEqual([["gio", "open", "https://example.com/a?b=1&c=2"]]);
+    // With neither, nothing opened, and akou says so.
+    expect(open("linux", only("nothing"))).toBe(false);
+    expect(native).toEqual([]);
+    // On macOS and Windows, ElectroBun opens it as before.
+    expect(open("darwin", only("nothing"))).toBe(true);
+    expect(native.length).toBe(1);
   });
 });
 
@@ -229,5 +319,17 @@ describe("[DK-W2] A recording bar tiled as a window", () => {
     expect(run(session("Hyprland"), true)).toEqual(["gtk wayland", "float"]);
     expect(run(session("Hyprland"), false)).toEqual(["gtk wayland", "say"]);
     expect(run(session("GNOME"), true)).toEqual([]);
+    // X11 asked for on a desktop that tiles: GTK starts on X11, and the bar floats there too.
+    const x11 = { GDK_BACKEND: "x11" };
+    for (const d of ["sway", "Hyprland"])
+      expect([d, run(session(d, x11), true)]).toEqual([d, ["gtk x11", "float"]]);
+    // GNOME, Plasma, plain X11 and no X server stay with ElectroBun's own start.
+    for (const env of [
+      session("GNOME", x11),
+      session("KDE", x11),
+      { DISPLAY: ":0", ...x11 },
+      { WAYLAND_DISPLAY: "wayland-1", ...x11 },
+    ])
+      expect(run(env, true)).toEqual([]);
   });
 });

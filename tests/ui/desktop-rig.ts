@@ -104,8 +104,12 @@ export interface DesktopRigOptions extends RigOptions {
    * a test refuses one to see the page ask again.
    */
   indicatorFit?: (width: number, shell: () => Promise<boolean>) => Promise<boolean>;
+  /** The one display's work area; 1440 by 875 by default. */
+  workArea?: Rect;
   /** The indicator's page runs on Playwright's clock, so a test can move its time forward. */
   indicatorClock?: boolean;
+  /** Nothing on this computer opens a link. */
+  noOpener?: boolean;
 }
 
 export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig> {
@@ -272,11 +276,12 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
       exits++;
     },
     openExternal: (url) => {
+      if (o.noOpener) return false;
       openedExternals.push(url);
       return true;
     },
     onReopen: () => {},
-    workAreas: () => [{ x: 0, y: 0, width: 1440, height: 875 }],
+    workAreas: () => [o.workArea ?? { x: 0, y: 0, width: 1440, height: 875 }],
     // As native.ts does: the open pages now, and each later one before its first paint.
     setTheme: (next) => {
       theme = next;

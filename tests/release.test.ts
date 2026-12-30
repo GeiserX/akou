@@ -663,6 +663,13 @@ describe("the compiled CLI starts the installed app, never itself", () => {
     };
     expect(defaultLaunch({ ...o, env: { DISPLAY: ":0" } })).toEqual([launcher]);
     expect(defaultLaunch({ ...o, env: { WAYLAND_DISPLAY: "wayland-0" } })).toEqual([launcher]);
+    // A Wayland session that names no display, with its compositor on the default socket.
+    const quiet = { XDG_SESSION_TYPE: "wayland", XDG_RUNTIME_DIR: "/run/user/1000" };
+    const socket = (at: string | number) => at === "/run/user/1000/wayland-0" || at === 7;
+    expect(defaultLaunch({ ...o, env: quiet, socket })).toEqual([launcher]);
+    expect(defaultLaunch({ ...o, env: quiet, socket: () => false })).toBeNull();
+    // A connection handed to the CLI is closed in the launcher it starts.
+    expect(defaultLaunch({ ...o, env: { WAYLAND_SOCKET: "7" }, socket })).toBeNull();
     // Over ssh there is no display to open a window or a tray on.
     expect(defaultLaunch({ ...o, env: {} })).toBeNull();
     expect(defaultLaunch({ ...o, env: { DISPLAY: ":0" }, exists: () => false })).toBeNull();

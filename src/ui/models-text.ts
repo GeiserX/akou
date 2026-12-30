@@ -31,7 +31,7 @@ export function modelsCardText(m: ModelsInfo | undefined): ModelsCardView | null
   const where = m.dir.includes("/Library/Application Support/")
     ? "Kept in Application Support on this Mac. Nothing leaves this computer."
     : `Kept in ${m.dir}. Nothing leaves this computer.`;
-  const base = { size, where, memory: lowMemory(m.memoryGb), failed: false };
+  const base = { size, where, memory: lowMemory(m.memoryGb, m.memoryLimited), failed: false };
   if (m.state === "downloading") {
     const pct = m.total > 0 ? Math.floor((100 * m.bytes) / m.total) : 0;
     return {

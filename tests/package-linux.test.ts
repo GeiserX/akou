@@ -30,6 +30,55 @@ import { tempDir } from "./helpers.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+describe("the check in a container", () => {
+  // Bash and the tools a Linux container has; the desktop's programs are stand-ins.
+  test.skipIf(process.platform === "win32")(
+    "each Wayland session reads its own Weston's display, once the one before it is gone",
+    () => {
+      const t = tempDir();
+      try {
+        const at = (...p: string[]) => join(t.dir, ...p);
+        const program = (path: string, text: string) => {
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, `#!/usr/bin/env bash\n${text}`);
+          chmodSync(path, 0o755);
+        };
+        const script = readFileSync(join(ROOT, "scripts", "linux", "check.sh"), "utf8");
+        const prefix = "prefix=/usr/lib/akou\n";
+        expect(script).toContain(prefix);
+        program(at("scripts", "check.sh"), script.replace(prefix, `prefix='${at("app")}'\n`));
+        // As Weston: it adds to its log, names its X display after a moment, and takes one to go.
+        program(
+          at("bin", "weston"),
+          `for a in "$@"; do case $a in --log=*) log=\${a#--log=};; esac; done
+n=$(cat "$HOME/runs" 2>/dev/null || echo 0); echo $((n + 1)) >"$HOME/runs"
+[ ! -e "$HOME/alive" ] || echo "the Weston before it still runs" >>"$HOME/said"
+touch "$HOME/alive"
+trap 'sleep 0.5; rm "$HOME/alive"; exit 0' TERM
+sleep 0.5; echo "xserver listening on display :$n" >>"$log"
+while :; do sleep 0.05; done
+`,
+        );
+        program(at("app", "bin", "bun"), 'printf "display %s\\n" "$DISPLAY" >>"$HOME/said"\n');
+        writeFileSync(at("rig.txt"), "DBUS_SESSION_BUS_ADDRESS=none\n");
+        for (const kind of ["wayland", "xwayland"]) {
+          const r = Bun.spawnSync(
+            ["bash", at("scripts", "check.sh"), "--session", kind, kind, t.dir],
+            {
+              env: { HOME: t.dir, PATH: `${at("bin")}:${process.env.PATH}` },
+            },
+          );
+          expect([kind, r.exitCode, r.stderr.toString()]).toEqual([kind, 0, ""]);
+        }
+        expect(readFileSync(at("said"), "utf8")).toBe("display :0\ndisplay :1\n");
+      } finally {
+        t.cleanup();
+      }
+    },
+    20_000,
+  );
+});
+
 describe("the Linux packages", () => {
   test("a prerelease sorts before its release in both package managers", () => {
     expect(packageVersion("1.9.0")).toBe("1.9.0");

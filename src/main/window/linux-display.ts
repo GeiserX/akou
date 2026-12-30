@@ -14,6 +14,8 @@
 
 import { dlopen, FFIType, JSCallback, type Pointer, ptr } from "bun:ffi";
 
+import { defaultWayland, waylandHandedOver } from "./wayland.ts";
+
 type Env = Readonly<Record<string, string | undefined>>;
 
 /** The desktops that draw an X11 window at the screen's real scale. */
@@ -23,13 +25,26 @@ const SHARP_X11 = new Set(["gnome", "kde"]);
  * The displays GTK tries, in order, or null to leave the start to ElectroBun, which is X11 alone. A
  * `GDK_BACKEND` the user set decides: GTK gets their list whole, and tries the next when one fails.
  */
-export function gtkBackends(env: Env): string | null {
+export function gtkBackends(env: Env, socket?: (at: string | number) => boolean): string | null {
   if (env.GDK_BACKEND) return env.GDK_BACKEND === "x11" ? null : env.GDK_BACKEND;
-  if (!env.WAYLAND_DISPLAY) return null;
+  if (!env.WAYLAND_DISPLAY && !waylandHandedOver(env, socket))
+    return defaultWayland(env, socket) ? "wayland" : null;
   if (!env.DISPLAY) return "wayland";
-  const desktops = (env.XDG_CURRENT_DESKTOP ?? "").toLowerCase().split(":");
-  return desktops.some((d) => SHARP_X11.has(d)) ? null : "wayland";
+  return sharpX11(env) ? null : "wayland";
 }
+
+const sharpX11 = (env: Env) =>
+  (env.XDG_CURRENT_DESKTOP ?? "")
+    .toLowerCase()
+    .split(":")
+    .some((d) => SHARP_X11.has(d));
+
+/**
+ * Whether the user asked for X11 where the compositor may tile it (sway, Hyprland). The bar needs
+ * its limits there too (`floatTheBar`), so the prelude starts GTK, on the X11 they asked for.
+ */
+const x11OnTiles = (env: Env) =>
+  env.GDK_BACKEND === "x11" && !!env.DISPLAY && !!env.WAYLAND_DISPLAY && !sharpX11(env);
 
 /**
  * Starts GTK on the first of `backends` that opens, under the name the desktop entry has (its icon).
@@ -56,10 +71,10 @@ export function startGtk(backends: string): boolean {
 
 /**
  * What the prelude runs: GTK on the user's display, and the recording bar kept out of the tiles
- * there. Any failure leaves the window to ElectroBun's own start, on X11.
+ * there, also on XWayland where `GDK_BACKEND` asks for it. Any failure leaves the window to ElectroBun's own start, on X11.
  */
 export function startDisplay(env: Env, o = { startGtk, floatTheBar, say: console.error }): void {
-  const backends = gtkBackends(env);
+  const backends = gtkBackends(env) ?? (x11OnTiles(env) ? "x11" : null);
   if (!backends) return;
   try {
     if (o.startGtk(backends)) o.floatTheBar();
@@ -90,7 +105,8 @@ const ASKED = Buffer.from("akou-bar-asked\0");
 const APPLIED = Buffer.from("akou-bar-applied\0");
 
 /**
- * Names the bar's next width, just before the window is resized to it. It may run on any thread:
+ * Names the bar's next width, just before the window is resized to it. Where the prelude did not
+ * fix the bar's width, nothing reads it. It may run on any thread:
  * GObject locks what it stores, and `floatTheBar` reads it on GTK's.
  */
 export function askBarWidth(window: Pointer, width: number): void {
