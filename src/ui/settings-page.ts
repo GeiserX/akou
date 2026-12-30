@@ -1712,9 +1712,10 @@ export class SettingsPage {
     }
   }
 
-  /** What a save says: the assistant's settings apply at once, so no note about a restart. */
+  /** What a save says: the theme and the assistant's settings apply at once: no restart note. */
   private savedNote(keys: string[], note: string | undefined): string {
-    return keys.every((k) => k.startsWith("provider.")) ? "Saved." : (note ?? "Saved.");
+    const atOnce = (k: string) => k === "app.theme" || k.startsWith("provider.");
+    return keys.every(atOnce) ? "Saved." : (note ?? "Saved.");
   }
 
   /** Saves several keys at once (the assistant's use), then reads and draws the page again. */
