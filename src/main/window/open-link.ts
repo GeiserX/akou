@@ -1,5 +1,5 @@
 /**
- * Opens a link in the user's browser.
+ * Opens a link in the user's browser, and on Linux the config file in the user's editor.
  *
  * On Linux ElectroBun opens it from inside its own process, whose `GDK_BACKEND` names the display
  * akou's window is on (docs/TRAPS.md DK-W1). A browser started that way would open on the same one.
