@@ -82,9 +82,24 @@ button:focus-visible {
   flex-direction: column;
   gap: 2px;
 }
+/* The composer's meters (theme.css), in the colours of the theme: the native ones are the system's. */
 #levels meter {
   width: 40px;
-  height: 5px;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--line2);
+}
+#levels meter::-webkit-meter-bar {
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--line2);
+}
+#levels meter::-webkit-meter-optimum-value {
+  border-radius: 2px;
+  background: var(--ok);
 }
 #mute[aria-pressed="true"] {
   border-color: var(--fg);
