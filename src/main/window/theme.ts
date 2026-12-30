@@ -37,9 +37,10 @@ export function portalScheme(line: string): Scheme | null | undefined {
 export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
   let rest = "";
   let changed = false;
+  let stopped = false;
   const take = (line: string): boolean => {
     const scheme = portalScheme(line.trim());
-    if (scheme !== undefined) fn(scheme);
+    if (scheme !== undefined && !stopped) fn(scheme);
     return scheme !== undefined;
   };
   // The signals first, so a change during the read is not missed.
@@ -53,7 +54,7 @@ export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
     for (const l of lines) changed = take(l) || changed;
   });
   const read = ["--method", "org.freedesktop.portal.Settings.Read"];
-  execFile(
+  const reading = execFile(
     "gdbus",
     ["call", ...PORTAL, ...read, "org.freedesktop.appearance", "color-scheme"],
     { timeout: 10_000 },
@@ -62,7 +63,11 @@ export function watchPortal(fn: (scheme: Scheme | null) => void): () => void {
       if (!err && !changed) take(out);
     },
   );
-  return () => void monitor.kill();
+  return () => {
+    stopped = true;
+    monitor.kill();
+    reading.kill();
+  };
 }
 
 /**
