@@ -101,8 +101,22 @@ button:focus-visible {
 }
 #bar[data-short~="icon"] #show span,
 #bar[data-short~="levels"] #levels,
-#bar[data-short~="show"] #show {
+#bar[data-short~="show"] #show,
+#bar[data-short~="time"] #elapsed {
   display: none;
+}
+#bar[data-short~="space"] {
+  gap: 3px;
+  padding: 0 4px;
+}
+#bar[data-short~="space"] #grip {
+  padding: 0;
+}
+#bar[data-short~="space"] :is(#mute, #stop) {
+  padding: 3px 5px;
+}
+#bar[data-short~="space"] #open {
+  padding: 3px 2px;
 }
 #bar[data-short~="word"] #open {
   flex-shrink: 0;

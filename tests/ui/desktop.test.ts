@@ -285,6 +285,8 @@ describe("[DK-F1] a pill wider than its screen", () => {
     ["360 px of room", 13, 360],
     ["280 px of room", 13, 280],
     ["240 px of room", 13, 240],
+    // On a Mac, letters as wide as 13 px ones are in DejaVu Sans on Linux.
+    ["15 px text and 240 px of room", 15, 240],
   ] as const)
     test(
       `${what}: the word shortens, and the grip, Mute and Stop stay inside`,
