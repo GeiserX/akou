@@ -7,7 +7,7 @@
  * state and mute; of a followed call only the part, pause, resume and health events cross, each
  * rebuilt from a list of fields, plus the levels. No title, workspace, line, partial, name or mic
  * device ever reaches the page. Its only controls are stop, mute and unmute of the live call, a
- * click that opens the main window, and the width its pill takes: no route of the API.
+ * click that opens the main window, and the width its pill takes, with its scale: no route of the API.
  */
 
 import type { LogEvent } from "../../core/log/events.ts";
@@ -66,7 +66,7 @@ export function indicatorEvent(e: LogEvent): IndicatorEvent | null {
 export function indicatorRpc(
   bridge: Bridge,
   send: () => IndicatorSend,
-  host: { openMain(): Promise<void>; fit(width: number): void },
+  host: { openMain(): Promise<void>; fit(width: number, scale: number): void },
 ): IndicatorRpcHandlers {
   const follows = new Map<string, Following>();
   const status = async () => indicatorStatus(await bridge.app.status());
@@ -139,9 +139,10 @@ export function indicatorRpc(
         return true;
       },
 
-      fit: async ({ width }) => {
+      fit: async ({ width, scale }) => {
         if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return false;
-        host.fit(width);
+        const known = typeof scale === "number" && Number.isFinite(scale) && scale > 0;
+        host.fit(width, known ? scale : 1);
         return true;
       },
     },

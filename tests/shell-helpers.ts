@@ -226,7 +226,9 @@ export function fakeUi(opts: { focusOnShow?: boolean; platform?: string } = {}):
       return {
         window: {
           setFrame: (r) => {
-            me.frame = r;
+            // GTK takes the size of a window it has not shown, and drops where it is moved to.
+            const lost = platform === "linux" && !me.visible;
+            me.frame = lost ? { ...r, x: me.frame.x, y: me.frame.y } : r;
           },
           showInactive: () => {
             me.visible = true;

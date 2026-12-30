@@ -249,14 +249,26 @@ describe("[DK-F1] a pill wider than its screen", () => {
     page.evaluate(() => {
       const at = (id: string) =>
         (document.getElementById(id) as HTMLElement).getBoundingClientRect();
+      // Open transcript in full, as its icon alone, or not there: never a part of its words.
+      const showWhole = () => {
+        const b = document.getElementById("show") as HTMLElement;
+        const words = b.innerText.trim();
+        return (
+          b.scrollWidth <= b.clientWidth &&
+          (at("show").width === 0 || at("show").left >= at("open").right) &&
+          (words === "Open transcript" || (words === "" && b.ariaLabel === "Open transcript"))
+        );
+      };
       return {
         room: innerWidth,
         inside: ["grip", "mute", "stop"].every(
           (id) => at(id).width > 0 && at(id).left >= 0 && at(id).right <= innerWidth,
         ),
-        // The word gave way, and the time beside it did not.
+        // The word gave way, or Open transcript made room for it, and the time beside it did not.
         shortened:
-          (document.getElementById("state") as HTMLElement).scrollWidth > at("state").width + 1,
+          (document.getElementById("state") as HTMLElement).scrollWidth > at("state").width + 1 ||
+          document.getElementById("show")?.innerText.trim() === "",
+        showWhole: showWhole(),
         time: at("elapsed").right <= at("open").right,
         apart: at("mute").right <= at("stop").left && at("open").right <= at("mute").left,
         stopWhole: (() => {
@@ -270,6 +282,9 @@ describe("[DK-F1] a pill wider than its screen", () => {
     ["440 px of room", 13, 440],
     ["30 px text, at the bar's limit of 800 px", 30, 1440],
     ["30 px text and 600 px of room", 30, 600],
+    ["360 px of room", 13, 360],
+    ["280 px of room", 13, 280],
+    ["240 px of room", 13, 240],
   ] as const)
     test(
       `${what}: the word shortens, and the grip, Mute and Stop stay inside`,
@@ -325,12 +340,65 @@ describe("[DK-F1] a pill wider than its screen", () => {
               room,
               inside: true,
               shortened: true,
+              showWhole: true,
               time: true,
               apart: true,
               stopWhole: true,
             });
           },
           { workArea: { x: 0, y: 0, width, height: 875 }, indicatorClock: true },
+        );
+      },
+      UI_TIMEOUT,
+    );
+});
+
+describe("[DK-W3] the indicator on a page the system zooms", () => {
+  /** What each part of the pill shows, and whether all of it is inside the page. */
+  const parts = (page: Page) =>
+    page.evaluate(() => {
+      const whole = (id: string) => {
+        const e = document.getElementById(id) as HTMLElement;
+        const r = e.getBoundingClientRect();
+        const inside =
+          r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
+        return inside && e.scrollWidth <= e.clientWidth + 1 ? e.innerText.trim() : `cut: ${id}`;
+      };
+      return ["show", "mute", "stop"].map(whole);
+    });
+
+  for (const z of [1, 1.5, 2, 3])
+    test(
+      `zoomed ${z * 100}%: the window grows with the page, so every control shows in full`,
+      async () => {
+        await withDesktop(
+          async (rig) => {
+            await rig.startCall({ title: "Sync" });
+            const page = await indicatorPage(rig);
+            const full = async (mute: string) => {
+              const want = ["Open transcript", mute, "Stop"];
+              // No wider than the pill either: a rounded pixel of the page is `z` of the window.
+              const off = async () =>
+                Math.abs((rig.indicatorFrame()?.width ?? 0) - (await pill(page)).width * z);
+              await until(
+                async () =>
+                  JSON.stringify(await parts(page)) === JSON.stringify(want) &&
+                  (await off()) <= 2 * z,
+                5000,
+                `the whole bar: ${want}`,
+              ).catch(async (err: Error) => {
+                const f = rig.indicatorFrame();
+                throw new Error(`${err.message}: ${await parts(page)} in ${f?.width}x${f?.height}`);
+              });
+              const f = rig.indicatorFrame();
+              expect(f?.height).toBe(40 * z);
+              expect((f?.x ?? 0) + (f?.width ?? 0)).toBe(1920 - 16);
+            };
+            await full("Mute");
+            await page.click("#mute");
+            await full("Unmute");
+          },
+          { pageZoom: z, workArea: { x: 0, y: 0, width: 1920, height: 1160 } },
         );
       },
       UI_TIMEOUT,

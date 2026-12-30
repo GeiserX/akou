@@ -66,6 +66,6 @@ mountIndicator(
   },
   {
     open: () => void rpc.request.openMain({}).catch(() => {}),
-    fit: (width) => rpc.request.fit({ width }).catch(() => false),
+    fit: (width, scale) => rpc.request.fit({ width, scale }).catch(() => false),
   },
 );

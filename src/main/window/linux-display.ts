@@ -98,32 +98,47 @@ export function startDisplay(
 const GEOMETRY_BYTES = 56;
 const MIN_AND_MAX_SIZE = 2 | 4;
 /**
- * The recording bar's height and the limits of its width, as the shell has them (`INDICATOR_SIZE`,
+ * The recording bar's height as it opens and the limits of its width, as the shell has them (`INDICATOR_SIZE`,
  * `INDICATOR_MIN_WIDTH`, `INDICATOR_MAX_WIDTH` in shell.ts, which is too much to load before
  * ElectroBun). No other window with no title bar is this low.
  */
 export const BAR = { height: 40, minWidth: 160, maxWidth: 800 } as const;
 
-/** The lowest and highest size of a bar `width` wide, as GdkGeometry has them: both the same. */
-export function barLimits(width: number): [number, number, number, number] {
-  const w = Math.min(BAR.maxWidth, Math.max(BAR.minWidth, Math.ceil(width)));
-  return [w, BAR.height, w, BAR.height];
+/**
+ * The lowest and highest size of a bar this large, as GdkGeometry has them: both the same. A bar
+ * made higher for a page the system zooms (DK-W3) may be as much wider.
+ */
+export function barLimits(
+  width: number,
+  height: number = BAR.height,
+): [number, number, number, number] {
+  const most = Math.ceil((BAR.maxWidth * height) / BAR.height);
+  const w = Math.min(most, Math.max(BAR.minWidth, Math.ceil(width)));
+  return [w, height, w, height];
 }
 
-/** Where `askBarWidth` leaves the next width on the window, and the last one the limits had. */
+/** A bar's size as the one number GObject keeps for a window, and back. */
+export const askedBar = (width: number, height: number): number => height * 0x10000 + width;
+export const askedSize = (asked: number): [number, number] => [
+  asked % 0x10000,
+  Math.floor(asked / 0x10000),
+];
+
+/** Where `askBarSize` leaves the next size on the window, and the last one the limits had. */
 const ASKED = Buffer.from("akou-bar-asked\0");
 const APPLIED = Buffer.from("akou-bar-applied\0");
 
 /**
- * Names the bar's next width, just before the window is resized to it. Where the prelude did not
- * fix the bar's width, nothing reads it. It may run on any thread:
+ * Names the bar's next size, just before the window is resized to it. Where the prelude did not
+ * fix the bar's size, nothing reads it. It may run on any thread:
  * GObject locks what it stores, and `floatTheBar` reads it on GTK's.
  */
-export function askBarWidth(window: Pointer, width: number): void {
+export function askBarSize(window: Pointer, width: number, height: number): void {
   const { symbols } = dlopen("libgobject-2.0.so.0", {
     g_object_set_data: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
   });
-  symbols.g_object_set_data(window, ptr(ASKED), barLimits(width)[0] as unknown as Pointer);
+  const [w, h] = barLimits(width, height);
+  symbols.g_object_set_data(window, ptr(ASKED), askedBar(w, h) as unknown as Pointer);
 }
 
 /** GTK calls these for as long as akou runs, so nothing may collect them. */
@@ -135,8 +150,8 @@ const hooks: JSCallback[] = [];
  * screen. ElectroBun has no call for it, so this sets it as GTK makes a window with no title bar.
  *
  * The width is fixed the same way, to what the page measured, or the bar would keep the width of
- * the tile Hyprland offers first. It changes with the bar's words: `askBarWidth` names it, and the
- * limits move just before GTK works out the new size.
+ * the tile Hyprland offers first. It changes with the bar's words, and both sizes with the page's
+ * zoom: `askBarSize` names them, and the limits move just before GTK works out the new size.
  *
  * It runs on GTK's own thread, where the prelude runs too.
  */
@@ -165,10 +180,10 @@ export function floatTheBar(): void {
     },
   }).symbols;
   const windowType = gtk.gtk_window_get_type();
-  const limit = (w: Pointer, width: number) => {
+  const limit = (w: Pointer, asked: number) => {
     const geometry = new Int32Array(GEOMETRY_BYTES / 4);
-    geometry.set(barLimits(width));
-    gobject.g_object_set_data(w, ptr(APPLIED), width as unknown as Pointer);
+    geometry.set(barLimits(...askedSize(asked)));
+    gobject.g_object_set_data(w, ptr(APPLIED), asked as unknown as Pointer);
     gtk.gtk_window_set_geometry_hints(w, null, ptr(geometry), MIN_AND_MAX_SIZE);
   };
   const on = (signal: string, fn: (window: Pointer) => void) => {
@@ -188,7 +203,7 @@ export function floatTheBar(): void {
     if (gtk.gtk_window_get_decorated(w)) return;
     const size = new Int32Array(2);
     gtk.gtk_window_get_default_size(w, ptr(size), ptr(size, 4));
-    if (size[1] === BAR.height) limit(w, size[0] as number);
+    if (size[1] === BAR.height) limit(w, askedBar(size[0] as number, BAR.height));
   });
   // Emitted for a resize, before GTK works out the size the limits allow.
   on("check-resize", (w) => {

@@ -8,7 +8,14 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { addPrelude, PRELUDE } from "../scripts/package-linux.ts";
-import { BAR, barLimits, gtkBackends, startDisplay } from "../src/main/window/linux-display.ts";
+import {
+  askedBar,
+  askedSize,
+  BAR,
+  barLimits,
+  gtkBackends,
+  startDisplay,
+} from "../src/main/window/linux-display.ts";
 import { openLink, startOpener } from "../src/main/window/open-link.ts";
 import {
   INDICATOR_MAX_WIDTH,
@@ -347,6 +354,19 @@ describe("[DK-W2] A recording bar tiled as a window", () => {
       [5000, 800],
     ] as const)
       expect(barLimits(asked)).toEqual([w, 40, w, 40]);
+  });
+
+  test("[DK-W3] a bar made larger for a zoomed page keeps one fixed height, and its limit grows with it", () => {
+    expect(barLimits(660, 60)).toEqual([660, 60, 660, 60]);
+    expect(barLimits(1100, 60)).toEqual([1100, 60, 1100, 60]);
+    expect(barLimits(5000, 80)).toEqual([1600, 80, 1600, 80]);
+    // What `askBar` leaves on the window is one number, and both sizes come back out of it.
+    for (const [w, h] of [
+      [441, 40],
+      [1600, 80],
+      [3200, 160],
+    ] as const)
+      expect(askedSize(askedBar(w, h))).toEqual([w, h]);
   });
 
   test("once GTK started on the user's display, the prelude keeps the bar out of the tiles", () => {

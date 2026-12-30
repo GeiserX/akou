@@ -486,6 +486,8 @@ const MIN_WINDOW = { width: 480, height: 360 } as const;
 export const INDICATOR_SIZE = { width: 480, height: 40 } as const;
 export const INDICATOR_MIN_WIDTH = 160;
 export const INDICATOR_MAX_WIDTH = 800;
+/** The most a page's zoom makes the indicator larger: a display at 300% with larger text. */
+const MAX_PAGE_SCALE = 5;
 /** Its distance from the work area's edge the first time it shows. */
 const INDICATOR_MARGIN = 16;
 /**
@@ -536,12 +538,13 @@ const indicatorWidth = (w: number) =>
 /**
  * Where the floating indicator shows (DK-F1): where it was dragged last, as wide as it was, pulled
  * onto a display the same way as the window; the first time, the top right of the primary work
- * area.
+ * area. A place saved wider than the bar opens at (a page the system zooms, DK-W3) keeps its right
+ * edge, as a fit does.
  */
 export function placeIndicator(saved: Rect | undefined, areas: readonly Rect[]): Rect {
   const primary = areas.find((a) => a.width > 0 && a.height > 0);
   const width = saved ? indicatorWidth(saved.width) : INDICATOR_SIZE.width;
-  const at = saved ?? {
+  const at = (saved && { x: saved.x + Math.max(0, saved.width - width), y: saved.y }) ?? {
     x: (primary ? primary.x + primary.width : width) - width - INDICATOR_MARGIN,
     y: (primary?.y ?? 0) + INDICATOR_MARGIN,
   };
@@ -552,12 +555,16 @@ export function placeIndicator(saved: Rect | undefined, areas: readonly Rect[]):
 /**
  * The indicator's frame once its pill is `width` wide: its right edge stays where it is, so from
  * the top right corner it keeps its margin, and Stop does not move under the pointer when the time
- * grows or Mute becomes Unmute. Pulled back onto its display if that pushed it off.
+ * grows or Mute becomes Unmute. Pulled back onto its display if that pushed it off. `scale`: how
+ * much the system zooms the page inside the window (DK-W3), which takes a window as much larger.
  */
-export function fitIndicator(frame: Rect, width: number, areas: readonly Rect[]): Rect {
-  const w = indicatorWidth(width);
-  const want = { x: frame.x + frame.width - w, y: frame.y, width: w, height: frame.height };
-  return areas.some(hasArea) ? fitInto(want, areas, { width: w, height: frame.height }) : want;
+export function fitIndicator(frame: Rect, width: number, areas: readonly Rect[], scale = 1): Rect {
+  const z = Math.min(MAX_PAGE_SCALE, scale);
+  // Rounded first: 1.1 times 40 is a little over 44.
+  const up = (n: number) => Math.ceil(Number((n * z).toFixed(3)));
+  const size = { width: up(indicatorWidth(width)), height: up(INDICATOR_SIZE.height) };
+  const want = { x: frame.x + frame.width - size.width, y: frame.y, ...size };
+  return areas.some(hasArea) ? fitInto(want, areas, size) : want;
 }
 
 /** The same rectangle. */
@@ -1541,11 +1548,17 @@ export class Shell implements WindowShell {
       openMain: async () => {
         await this.app.openWindow(await liveCall());
       },
-      fit: (width) => {
+      fit: (width, scale) => {
         // This window's pill, while it is the one open.
         const ind = this.indicator;
         if (ind?.rpc !== rpc) return;
-        const f = fitIndicator(ind.frame, width, this.ui.workAreas());
+        const f = fitIndicator(
+          ind.frame,
+          width,
+          this.ui.workAreas(),
+          // Elsewhere the page and its window count in the same units.
+          this.o.platform === "linux" ? scale : 1,
+        );
         if (sameRect(f, ind.frame)) return;
         ind.frame = f;
         ind.window.setFrame(f);
@@ -1586,8 +1599,15 @@ export class Shell implements WindowShell {
     const show = !win || this.minimized(win);
     if (ind.shown === show) return;
     ind.shown = show;
-    if (show) ind.window.showInactive();
-    else ind.window.hide();
+    if (!show) {
+      ind.window.hide();
+      return;
+    }
+    const at = ind.frame;
+    ind.window.showInactive();
+    // GTK drops where a hidden window was moved to: a bar the page made wider since it opened
+    // would start at its first place, and reach past the screen.
+    if (this.o.platform === "linux") ind.window.setFrame(at);
   }
 
   private minimized(win: NativeWindow): boolean {

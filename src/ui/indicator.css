@@ -3,8 +3,9 @@
  * theme (themes.ts). Only the pill is painted: the window is transparent and the shell makes it
  * exactly as wide as #bar, which takes the width of what it holds. The pill sits at the window's
  * right edge, which a fit keeps, so it does not move when the window first shrinks to it. Where the
- * window cannot be that wide, the state word shortens first and Open transcript next: the grip, Mute
- * and Stop stay inside.
+ * window cannot be that wide, the state word shortens first. Then the page takes whole things away
+ * (`data-short`, indicator.ts), so no button shows a part of its words. Were there still no room,
+ * the pill would lose its left end: Stop, at the right, is the last thing to go.
  */
 :root {
   --edge: color-mix(in srgb, var(--fg) 26%, var(--panel));
@@ -32,6 +33,7 @@ body {
   flex-shrink: 0;
   width: max-content;
   max-width: 100%;
+  justify-content: flex-end;
   background: var(--panel);
   align-items: center;
   gap: 6px;
@@ -46,7 +48,6 @@ body {
 #open > * {
   flex-shrink: 0;
 }
-#show,
 #state {
   flex-shrink: 1;
   min-width: 0;
@@ -81,10 +82,39 @@ button:focus-visible {
   gap: 4px;
   align-items: center;
   padding: 3px 4px;
-  flex-shrink: 1000;
+  flex-shrink: 1;
   /* Room for the mark and the time: only the word between them gives way. */
   min-width: 6.5em;
-  overflow: hidden;
+}
+#show svg {
+  display: none;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+#bar[data-short~="icon"] #show svg {
+  display: inline-block;
+}
+#bar[data-short~="icon"] #show span,
+#bar[data-short~="levels"] #levels,
+#bar[data-short~="show"] #show {
+  display: none;
+}
+#bar[data-short~="word"] #open {
+  flex-shrink: 0;
+  min-width: 0;
+}
+/* Not drawn, and still read out: the mark beside it says the same by its shape. */
+#bar[data-short~="word"] #state {
+  position: absolute;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  clip-path: inset(50%);
 }
 #dot[data-state="recording"] {
   color: var(--rec);

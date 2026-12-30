@@ -1226,6 +1226,47 @@ describe("[DK-F1] the floating indicator, in the shell", () => {
   });
 });
 
+describe("[DK-W3] the indicator on a page the system zooms", () => {
+  test("Linux takes the page's scale for the window; other systems and a scale that is none do not", async () => {
+    for (const [platform, scale, width, height] of [
+      ["linux", 2, 800, 80],
+      ["linux", undefined, 400, 40],
+      ["linux", Number.NaN, 400, 40],
+      ["linux", -1, 400, 40],
+      ["linux", 1000, 1440, 200],
+      ["darwin", 2, 400, 40],
+    ] as const) {
+      const f = fakeUi({ platform });
+      const { shell, feed } = await eventShell(f, { platform });
+      feed("call.created");
+      await until(() => f.indicator() !== null, 1000, "the indicator");
+      const fitTo = f.indicator()?.rpc.handlers.fit as (p: object) => Promise<boolean>;
+      expect(await fitTo({ width: 400, scale })).toBe(true);
+      const at = f.indicator()?.frame;
+      expect([platform, scale, at?.width, at?.height]).toEqual([platform, scale, width, height]);
+      await shell.close();
+    }
+  });
+});
+
+describe("[DK-W3] the indicator that was made wider before it shows", () => {
+  test("on Linux it takes its place once shown, so it does not reach past the screen", async () => {
+    const f = fakeUi({ platform: "linux" });
+    const { shell, feed } = await eventShell(f, { platform: "linux", minimizedPollMs: 5 });
+    shell.show();
+    feed("call.created");
+    await until(() => f.indicator() !== null, 1000, "the indicator");
+    const fitTo = f.indicator()?.rpc.handlers.fit as (p: object) => Promise<boolean>;
+    expect(await fitTo({ width: 440, scale: 2 })).toBe(true);
+    // Positive control: hidden behind the open window, its new place was lost.
+    expect([f.indicator()?.visible, f.indicator()?.frame.x]).toEqual([false, 1440 - 16 - 480]);
+    f.closeWindow();
+    await until(() => f.indicator()?.visible === true, 1000, "the indicator to show");
+    expect(f.indicator()?.frame).toEqual({ x: 1440 - 16 - 880, y: 16, width: 880, height: 80 });
+    await shell.close();
+  });
+});
+
 describe("[DK-F1] fitIndicator and placeIndicator", () => {
   const areas = [{ x: 0, y: 0, width: 1440, height: 875 }];
   test("a width is held between the bounds and rounded up; the window stays on its display", () => {
@@ -1237,6 +1278,28 @@ describe("[DK-F1] fitIndicator and placeIndicator", () => {
     expect(fitIndicator({ x: 0, y: 16, width: 300, height: 40 }, 400, areas).x).toBe(0);
     // With no display reported, the right edge alone decides.
     expect(fitIndicator(at, 300, [])).toEqual({ x: 1080, y: 16, width: 300, height: 40 });
+  });
+
+  test("a page the system zooms gets a window as much larger, in width and in height", () => {
+    const at = { x: 1424, y: 16, width: 480, height: 40 };
+    const wide = [{ x: 0, y: 0, width: 1920, height: 1200 }];
+    expect(fitIndicator(at, 440, wide, 2)).toEqual({ x: 1024, y: 16, width: 880, height: 80 });
+    expect(fitIndicator(at, 300.2, wide, 1.5)).toEqual({ x: 1452, y: 16, width: 452, height: 60 });
+    // The limit is on the pill, so it grows with the zoom.
+    expect(fitIndicator(at, 5000, wide, 2).width).toBe(2 * INDICATOR_MAX_WIDTH);
+    // Back at 100%, the height comes back too.
+    const zoomed = { x: 1024, y: 16, width: 880, height: 80 };
+    expect(fitIndicator(zoomed, 440, wide)).toEqual({ x: 1464, y: 16, width: 440, height: 40 });
+  });
+
+  test("a place saved wider than the bar opens at keeps its right edge", () => {
+    const wide = [{ x: 0, y: 0, width: 1920, height: 1200 }];
+    expect(placeIndicator({ x: 1024, y: 16, width: 880, height: 80 }, wide)).toEqual({
+      x: 1104,
+      y: 16,
+      width: 800,
+      height: 40,
+    });
   });
 
   test("a saved place opens as wide as it was; with none, 480 px at the top right", () => {
