@@ -425,6 +425,34 @@ describe("[5.2] enhanced notes", () => {
     const all = w.notes().filter((n) => n.author === "human");
     const h = composeNotes("# Actions\n- {n0009}", { ...opts, view: w, notes: all });
     expect(h.markdown).toStartWith("# Actions\n- [x] send the list");
+    expect(h.appended.join("\n")).not.toContain("Actions");
+  });
+
+  test("two actions with the same words in the same minute stay two, each with its own tick", () => {
+    const b = shortCall();
+    const action = { type: "note", rev: 1, w: T0 + 30 * S, afterSeq: 5, by: "user" } as const;
+    b.add({ ...action, id: "n0009", text: "[] send the list" });
+    b.add({ ...action, id: "n0010", text: "[] send the list" });
+    b.add({ type: "note.done", id: "n0010", done: true, by: "user" });
+    const v = fold(b.events);
+    const notes = v.notes().filter((n) => n.author === "human");
+    const [open, done] = ["- [] send the list", "- [x] send the list"].map(
+      (x) => `${x} _(your note, 15:36)_`,
+    );
+    const actions = (raw: string) =>
+      composeNotes(`## Actions\n- {n0007}\n${raw}`, { view: v, tz: TZ, maxSeq: v.lastSeq, notes })
+        .markdown.split("\n")
+        .filter((l) => l.includes("send the list"));
+    // Named by id, one named and one written out in either order, one alone, and written out thrice.
+    expect(actions("- {n0009}\n- {n0010}")).toEqual([open, done] as string[]);
+    expect(actions("- send the list\n- {n0009}")).toEqual([done, open] as string[]);
+    expect(actions("- {n0010}\n- send the list")).toEqual([done, open] as string[]);
+    for (const one of ["- {n0009}", "- send the list"])
+      expect(actions(one)).toEqual([open, done] as string[]);
+    expect(actions("- send the list\n- send the list\n- send the list")).toEqual([
+      open,
+      done,
+    ] as string[]);
   });
 
   test("a note with a newline stays one line of the notes and is kept whole", () => {
