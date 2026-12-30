@@ -448,6 +448,20 @@ describe("[#491] a start's folder stage waits on the disk without holding the ap
     expect(next.calls()).toEqual([]);
   });
 
+  test("[F0.17] a restart of an ended call that fails says that nothing works any more", async () => {
+    const working: boolean[] = [];
+    const s = setup({}, { onIdle: () => working.push(s.mgr.working()) });
+    const a = await started(s);
+    await s.mgr.stop("live");
+    working.length = 0;
+    s.engine.onStart = () => {
+      expect(s.mgr.working()).toBe(true);
+      throw new Error("no helper");
+    };
+    expect(await s.mgr.restart(a.call)).toMatchObject({ ok: false });
+    expect(working.at(-1)).toBe(false);
+  });
+
   test("[#491] a restart of an older call during another start's folder stage is 409, as a start is", async () => {
     let stall = 0;
     const s = setup({}, { folderStall: () => Bun.sleep(stall) });
