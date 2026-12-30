@@ -176,8 +176,11 @@ describe("[DK-W1] what akou starts gets the user's GDK_BACKEND, not the window's
           stderr: "inherit",
         });
         const said = JSON.parse(await new Response(p.stdout).text());
-        // The control: in the worker, Bun's own default is the changed environment.
-        expect(said.worker["Bun.spawnSync with no env"]).toBe("x11");
+        // The control: in the worker, Bun's own default is the changed environment. On Windows the C
+        // library's change does not reach a child, so it is the user's there.
+        expect(said.worker["Bun.spawnSync with no env"]).toBe(
+          process.platform === "win32" ? (set ?? "none") : "x11",
+        );
         for (const from of ["main", "worker"]) {
           delete said[from]["Bun.spawnSync with no env"];
           for (const [how, value] of Object.entries(said[from]))
