@@ -3285,6 +3285,56 @@ describe("the share viewer (DESIGN 8.3)", () => {
   );
 });
 
+describe("[W3.1] a call restarted while its events are slow to arrive", () => {
+  for (const [how, reason] of [
+    ["ended unexpectedly", "crashed"],
+    ["interrupted", "helper-exit"],
+    ["saved", "stop"],
+  ] as const)
+    test(
+      `${how}, then restarted: the window records and offers Stop at once, not when the events come`,
+      async () => {
+        let id = "";
+        const recent = Date.now() - 60_000;
+        const seed = (home: string) => {
+          id = seedCall(home, (b) => {
+            b.created({ title: "Weekly" }, recent);
+            b.partStarted(1, recent);
+            b.partEnded(1, reason, 5);
+            if (reason !== "crashed")
+              b.add({ type: "call.ended", reason: reason === "stop" ? "stop" : "interrupted" });
+          }).id;
+        };
+        await withRig({ seed }, async (rig) => {
+          const page = await rig.open(id);
+          await until(async () => (await text(page, "#state")) === how, 5000, how);
+          expect(await page.isVisible("#restart")).toBe(true);
+          // From here on the call's own stream is down; the status stream still answers.
+          const held = "**/api/v1/calls/*/stream";
+          await page.route(held, (r) => r.abort());
+          await page.evaluate(() => dispatchEvent(new Event("online")));
+          expect((await rig.api("POST", `/calls/${id}/restart`)).status).toBeLessThan(300);
+          await until(async () => (await text(page, "#state")) === "rec", 3000, "rec");
+          expect(await page.isVisible("#stop")).toBe(true);
+          expect(await text(page, "#stop")).toBe("Stop");
+          expect(await page.isVisible("#restart")).toBe(true);
+          expect(await text(page, "#meta")).not.toContain("akou stopped");
+          // Stop works from here, and the window says saved once the events are back.
+          await page.click("#stop");
+          await until(
+            async () => (await rig.api("GET", "/status")).body.live === null,
+            8000,
+            "the call stopped",
+          );
+          await page.unroute(held);
+          await until(async () => (await text(page, "#state")) === "saved", 10_000, "saved");
+          expect(await page.isVisible("#stop")).toBe(false);
+        });
+      },
+      UI_TIMEOUT,
+    );
+});
+
 describe("the welcome: readiness drives the shell (WINDOW section 10)", () => {
   test(
     "with the models missing the welcome replaces the workspace, Record waits, and the download's progress rides the status push",

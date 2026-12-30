@@ -12,6 +12,8 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ### Fixes
 - **Splitting off a speaker works after a chain of merges.** With c3 merged into c2 and c2 into c1, splitting off c3 did nothing.
+- **A call that "ended unexpectedly" says why it ended and what is safe.** akou stopped during the call, and it kept the audio it had saved. `app.log` has a line about it, and [troubleshooting](docs/troubleshooting.md) says what to do.
+- **After Restart, the window shows the recording and Stop at once,** also when the call's events arrive late.
 - **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
 
 ### Notes

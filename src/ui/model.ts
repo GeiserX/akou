@@ -102,6 +102,28 @@ export interface StateInput {
    * record, and the state word must not say ready.
    */
   setup?: boolean;
+  /** The app says this call records, and its events have not said so yet (`resumedCall`). */
+  resumed?: LiveStatus | null;
+}
+
+type LiveStatus = NonNullable<AppStatus["live"]>;
+const RECORDS = new Set(["starting", "recording", "paused", "restarting"]);
+
+/**
+ * The live status of the call on screen when its events lag behind it: a restarted call whose
+ * stream is slow still reads as crashed, interrupted or saved. The status wins, with one exception:
+ * right after a stop it is the older of the two, so an ended call needs a status newer than its
+ * last event (`statusNewer`).
+ */
+export function resumedCall(
+  v: CallView | null,
+  status: AppStatus | null,
+  statusNewer: boolean,
+): LiveStatus | null {
+  const live = status?.live;
+  if (!live || !v?.call || v.live || live.call !== v.call.id || !RECORDS.has(live.state))
+    return null;
+  return v.state === "crashed" || v.state === "interrupted" || statusNewer ? live : null;
 }
 
 /** Channel health states that mean nothing is being recorded on that side. */
@@ -186,6 +208,11 @@ export function stateLabel(i: StateInput): StateLabel {
   const lines = `${i.lines} ${i.lines === 1 ? "line" : "lines"}`;
   if (liveId && liveId !== v.call.id) {
     return { cls: "other", label: "another call is recording", meta: lines };
+  }
+  if (i.resumed) {
+    if (i.resumed.state === "paused") return { cls: "paused", label: "paused", meta: "" };
+    const label = i.resumed.state === "recording" ? "rec" : i.resumed.state;
+    return { cls: "recording", label, meta: "" };
   }
   switch (v.state) {
     case "failed":
