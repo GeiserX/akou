@@ -17,11 +17,16 @@
  *
  * The window is exactly as wide as the pill: the page measures the pill and asks for that width
  * each time it changes (the time gains a digit, Mute becomes Unmute, a warning replaces the word).
+ * Where the system zooms the page inside its window, it says by how much (`page-scale.ts`).
+ *
+ * A window that stays narrower than the pill cuts nothing but the state word: Open transcript
+ * becomes its icon, then the word, the level bars and Open transcript go, in that order.
  */
 
 import { elapsedText, recordedMs } from "./indicator-clock.ts";
 import type { IndicatorEvent, IndicatorStatus } from "./indicator-protocol.ts";
 import { PushedMeters } from "./meter.ts";
+import { pageScale } from "./page-scale.ts";
 import type { Levels } from "./protocol.ts";
 
 /** What a followed call feeds the page. */
@@ -40,11 +45,14 @@ export interface IndicatorTransport {
 /** What the main process does for the indicator: a click on it, and the pill's width. */
 export interface IndicatorHost {
   open(): void;
-  /** True once the window was made that wide. */
-  fit(width: number): Promise<boolean>;
+  /** True once the window was made that wide, `scale` times larger than the page counts. */
+  fit(width: number, scale: number): Promise<boolean>;
 }
 
 type Health = Record<"mic" | "call", string>;
+
+/** What a pill with too little room does without, first to last; indicator.css has each one. */
+const SHORTER = ["icon", "word", "levels", "show"] as const;
 
 const WARN_WORD: Record<"mic" | "call", string> = { call: "call side silent", mic: "mic silent" };
 
@@ -71,23 +79,45 @@ export function mountIndicator(
   // pill cut short would never ask for more room.
   const bar = el("bar");
   // The last width asked decides, also when an earlier answer comes after it.
-  let fitted = 0;
-  let asking = 0;
+  let fitted = "";
+  let asking = "";
   let asks = 0;
+  /**
+   * Whether the pill fits its window: what does not goes past its left edge. A state word cut to a
+   * letter or two does not count as one that fits.
+   */
+  const fits = () => {
+    const word = el("state");
+    const letters = 3 * Number.parseFloat(getComputedStyle(word).fontSize);
+    const known = Math.min(letters, word.scrollWidth) <= word.clientWidth;
+    const { left } = el("grip").getBoundingClientRect();
+    return left >= bar.getBoundingClientRect().left && (known || bar.matches("[data-short~=word]"));
+  };
+  /** The pill as whole as its window allows. */
+  const shorten = () => {
+    for (const less of SHORTER) {
+      if (fits()) return;
+      bar.dataset.short = `${bar.dataset.short} ${less}`;
+    }
+  };
   const fit = () => {
+    bar.dataset.short = "";
     bar.style.maxWidth = "none";
     const width = Math.ceil(bar.getBoundingClientRect().width);
     bar.style.maxWidth = "";
-    if (width <= 0 || width === (asking || fitted)) return;
-    asking = width;
+    shorten();
+    const scale = pageScale(outerWidth, innerWidth, devicePixelRatio);
+    const size = `${width} ${scale}`;
+    if (width <= 0 || size === (asking || fitted)) return;
+    asking = size;
     const ask = ++asks;
     const answered = (ok: boolean) => {
       if (ask !== asks) return;
-      asking = 0;
+      asking = "";
       // Refused, the window is as wide as an earlier ask left it: not known here.
-      fitted = ok ? width : 0;
+      fitted = ok ? size : "";
     };
-    void host.fit(width).then(answered, () => answered(false));
+    void host.fit(width, scale).then(answered, () => answered(false));
   };
 
   const draw = () => {
@@ -182,6 +212,8 @@ export function mountIndicator(
 
   const sized = new ResizeObserver(fit);
   sized.observe(bar);
+  // A window that grows gives back what the pill went without, also when the pill itself did not.
+  addEventListener("resize", fit);
 
   // clock: the indicator's elapsed time on screen.
   const timer = setInterval(() => {
@@ -192,6 +224,7 @@ export function mountIndicator(
   return {
     close: () => {
       sized.disconnect();
+      removeEventListener("resize", fit);
       clearInterval(timer);
       status.close();
       follow?.close();

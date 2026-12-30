@@ -20,7 +20,7 @@ import type { PillRpc } from "../../ui/pill-protocol.ts";
 import type { AkouRpc } from "../../ui/protocol.ts";
 import type { ThemeId } from "../../ui/themes.ts";
 import { dressedAtOpen, dressWindow, whenPainted } from "./chrome.ts";
-import { askBarWidth } from "./linux-display.ts";
+import { askBarSize } from "./linux-display.ts";
 import { openLink, startOpener } from "./open-link.ts";
 import {
   FLOATING_MASK,
@@ -209,8 +209,8 @@ export function electrobunUi(): NativeUi {
       return {
         window: {
           setFrame: (f) => {
-            // Where the prelude fixes the bar's width (DK-W2), it must know the next one first.
-            if (process.platform === "linux" && win.ptr) askBarWidth(win.ptr, f.width);
+            // Where the prelude fixes the bar's size (DK-W2), it must know the next one first.
+            if (process.platform === "linux" && win.ptr) askBarSize(win.ptr, f.width, f.height);
             win.setFrame(f.x, f.y, f.width, f.height);
           },
           showInactive: () => win.showInactive(),

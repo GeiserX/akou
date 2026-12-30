@@ -4,7 +4,7 @@
  * title, workspace, line, partial, name or device name can reach the page: the page gets the live
  * call's id, state and mute, the part, pause, resume and health events, and the levels. Its
  * requests are the live call's stop, mute and unmute, a click that opens the main window, and the
- * width its pill takes, which the window is sized to.
+ * width its pill takes with the page's scale, which the window is sized to.
  */
 
 import type { Levels } from "./protocol.ts";
@@ -43,8 +43,12 @@ export interface IndicatorRpc {
       control: { params: { action: "stop" | "mute" | "unmute" }; response: boolean };
       /** A click on the indicator: the main window on the live call. */
       openMain: { params: Record<string, never>; response: boolean };
-      /** The pill's width, CSS px: the window is made exactly that wide. */
-      fit: { params: { width: number }; response: boolean };
+      /**
+       * The pill's width, CSS px: the window is made exactly that wide. `scale` is how much the
+       * system zooms the page inside its window (`page-scale.ts`), which on Linux makes the window
+       * as much larger.
+       */
+      fit: { params: { width: number; scale: number }; response: boolean };
     };
     messages: Record<string, never>;
   };

@@ -104,6 +104,12 @@ export interface DesktopRigOptions extends RigOptions {
    * a test refuses one to see the page ask again.
    */
   indicatorFit?: (width: number, shell: () => Promise<boolean>) => Promise<boolean>;
+  /**
+   * How much the system zooms the pages inside their windows, as WebKitGTK does by the desktop's
+   * text size: the indicator's page gets its window's size divided by this. It also makes the shell
+   * a Linux one.
+   */
+  pageZoom?: number;
   /** The one display's work area; 1440 by 875 by default. */
   workArea?: Rect;
   /** The indicator's page runs on Playwright's clock, so a test can move its time forward. */
@@ -111,6 +117,16 @@ export interface DesktopRigOptions extends RigOptions {
   /** Nothing on this computer opens a link. */
   noOpener?: boolean;
 }
+
+/** What a page zoomed by the system reads: its window's own size, and the zoom in the pixel ratio. */
+const zoomed = ([width, height, z]: readonly [number, number, number]) => {
+  for (const [name, value] of [
+    ["outerWidth", width],
+    ["outerHeight", height],
+    ["devicePixelRatio", z],
+  ] as const)
+    Object.defineProperty(window, name, { configurable: true, value });
+};
 
 export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig> {
   // The rig starts its calls through the API, as an agent: off, so the main window stays closed
@@ -217,7 +233,10 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
       const shellFit = w.rpc.handlers.fit;
       const gate = o.indicatorFit;
       const handlers = gate
-        ? { ...w.rpc.handlers, fit: (p: { width: number }) => gate(p.width, () => shellFit(p)) }
+        ? {
+            ...w.rpc.handlers,
+            fit: (p: { width: number; scale: number }) => gate(p.width, () => shellFit(p)),
+          }
         : w.rpc.handlers;
       const p = open("indicator", handlers);
       // The page is as big as the window, as a webview fills its window. One resize at a time: sent
@@ -225,7 +244,14 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
       const size = (f: Rect) => {
         sizing = sizing
           .then(() => p.ready)
-          .then((page) => page.setViewportSize({ width: f.width, height: f.height }))
+          .then(async (page) => {
+            const z = o.pageZoom ?? 1;
+            if (z !== 1) await page.evaluate(zoomed, [f.width, f.height, z] as const);
+            await page.setViewportSize({
+              width: Math.floor(f.width / z),
+              height: Math.floor(f.height / z),
+            });
+          })
           .catch(() => {});
       };
       indicatorFrame = w.frame;
@@ -292,7 +318,7 @@ export async function desktopRig(o: DesktopRigOptions = {}): Promise<DesktopRig>
   };
 
   const shell = new Shell(appForShell(rig.app), new Bridge(rig.app), ui, {
-    platform: "darwin",
+    platform: o.pageZoom ? "linux" : "darwin",
     setLoginItem: async () => {},
   });
   rig.app.window = shell;
