@@ -444,7 +444,11 @@ export class NotepadPane {
         .request("PUT", `/calls/${call}/notes/${id}/done`, { done })
         .catch(() => null);
       if (r && r.status < 400) return;
-      box.checked = !done;
+      // The stored state, not the inverse: another click may have failed before this one.
+      box.checked = !!this.d
+        .view()
+        ?.notes()
+        .find((n) => n.id === id)?.done;
       toast(message(r?.body, done ? "the action was not ticked" : "the action was not unticked"));
     });
   }

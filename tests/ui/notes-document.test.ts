@@ -12,6 +12,7 @@ import { tempDir } from "../helpers.ts";
 import {
   launch,
   seedCall,
+  settle,
   standardCall,
   T0,
   textContrast,
@@ -530,6 +531,18 @@ describe("[W6.33] an action is ticked", () => {
         await until(async () => !(await box.isChecked()), 5000, "the box put back");
         expect(await page.textContent("#toast")).toContain("the disk is full");
         expect(await ticks(rig, id)).toHaveLength(3);
+        // Two quick clicks that both fail leave it as it is stored, not as the first click had it.
+        let refused = 0;
+        page.on("response", (r) => {
+          if (r.url().endsWith("/done")) refused++;
+        });
+        await box.evaluate((el: HTMLInputElement) => {
+          el.click();
+          el.click();
+        });
+        await until(async () => refused === 2, 5000, "both refused");
+        await settle(page);
+        expect(await box.isChecked()).toBe(false);
       });
     },
     UI_TIMEOUT,
