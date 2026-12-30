@@ -31,7 +31,7 @@ The Record row at the top holds everything a new call needs:
 - the **Mic** and **Call** meters, one for each side of the call;
 - **Record**, with its shortcut beside it. The default is `Option+Command+R`, and it works from any app; Settings changes it.
 
-![A call being recorded: the elapsed time, the microphone and call meters, Stop, the live transcript, a note already added and a second one being typed](images/screenshots/recording.png)
+![A call being recorded: the elapsed time, the microphone and call meters, Stop, the live transcript, the notes already added and another one being typed](images/screenshots/recording.png)
 
 While a call records, the row shows **REC**, the elapsed time, **Stop**, and buttons to mute your microphone and to pause. While the akou window is closed or minimized, a small floating bar shows the time, the levels, Mute, Ask and Stop. It carries no transcript text, so it can stay up during a screen share; Settings turns it off (**Floating bar while recording**).
 
@@ -114,6 +114,10 @@ The **Settings** page is plain rows grouped by topic, with a search box at the t
 
 **Appearance** shows each theme as a small picture of akou. Click one, or move with the arrow keys, and every open akou window changes at once. **System** follows your desktop's light or dark. The others stay as they are: akou Light, akou Dark, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord, Gruvbox Dark, Solarized Light, Tokyo Night, Rosé Pine, GitHub Light and High Contrast. From a terminal, use `akou config set app.theme nord`.
 
-![The Settings page: your name, open at login, the recordings folder, the workspaces, the call audio, the languages, the live transcript, the floating bar and the record shortcut](images/screenshots/settings.png)
+![The Appearance setting: a small picture of akou in each theme, with its name below, and Catppuccin Mocha picked and on the whole window](images/screenshots/themes.png)
+
+The rows below it set the rest: where recordings go, what a call records, the languages, the live model, the floating bar and the shortcut.
+
+![The Settings page: the recordings folder, the workspaces, the call audio, the microphone, the languages, the live model, the floating bar and the record shortcut](images/screenshots/settings.png)
 
 Every setting, including the ones the page does not show, is listed with its default in [Configuration](configuration.md).
