@@ -158,7 +158,7 @@ describe("the setting", () => {
 });
 
 test.skipIf(process.platform === "win32")(
-  "[DK-A1] a change that arrives before the first read's answer is kept",
+  "[DK-A1] a change that arrives before the first read's answer is kept (skipped on Windows: the stand-in gdbus is a shell script)",
   async () => {
     const t = tempDir("akou-portal-");
     // A `gdbus` whose monitor says light at once, and whose read answers the older dark after it.
@@ -187,7 +187,7 @@ echo "(<<uint32 1>>,)"
 );
 
 test.skipIf(process.platform === "win32")(
-  "[DK-A1] once stopped, the watch says nothing more and leaves no program running",
+  "[DK-A1] once stopped, the watch says nothing more and leaves no program running (skipped on Windows: the stand-in gdbus is a shell script)",
   async () => {
     const t = tempDir("akou-portal-");
     // Both programs answer after the stop, and note when they are still there to answer.
