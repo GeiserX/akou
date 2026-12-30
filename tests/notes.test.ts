@@ -398,6 +398,35 @@ describe("[5.2] enhanced notes", () => {
     expect(d.appended).toEqual([]);
   });
 
+  test("a user's action the model writes out keeps the tick it has: done stays done, open stays open", () => {
+    const b = shortCall();
+    const action = { type: "note", rev: 1, w: T0 + 30 * S, afterSeq: 5, by: "user" } as const;
+    b.add({ ...action, id: "n0009", text: "[] send the list" });
+    b.add({ ...action, id: "n0010", text: "[] book the room" });
+    b.add({ type: "note.done", id: "n0009", done: true, by: "user" });
+    const v = fold(b.events);
+    const notes = v.notes().filter((n) => n.author === "human");
+    const mine = (id: string) => userLine(notes.find((n) => n.id === id) as never, TZ);
+    expect(mine("n0009")).toStartWith("- [x] send the list _(");
+    expect(mine("n0010")).toStartWith("- [] book the room _(");
+    const opts = { view: v, tz: TZ, maxSeq: v.lastSeq, notes };
+    // Each with the other's box, bare and then with akou's own mark after it.
+    for (const mark of ["", " _(your note, 15:36)_"]) {
+      const r = composeNotes(
+        `## Actions\n- {n0007}\n- [ ] send the list${mark}\n* [x] book the room${mark}`,
+        opts,
+      );
+      expect(r.markdown.split("\n").slice(2)).toEqual([mine("n0009"), mine("n0010")]);
+      expect(r.appended).toEqual([]);
+    }
+    // A heading that has a note's words stays a heading.
+    b.add({ ...action, id: "n0011", text: "# Actions" });
+    const w = fold(b.events);
+    const all = w.notes().filter((n) => n.author === "human");
+    const h = composeNotes("# Actions\n- {n0009}", { ...opts, view: w, notes: all });
+    expect(h.markdown).toStartWith("# Actions\n- [x] send the list");
+  });
+
   test("a note with a newline stays one line of the notes and is kept whole", () => {
     const b = shortCall();
     b.add({

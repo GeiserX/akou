@@ -238,6 +238,9 @@ export function composeNotes(
 ): Composed {
   const byId = new Map(o.notes.map((n) => [n.id, n]));
   const placed = new Set<string>();
+  /** Whether a line, without its marker or box, is this note's. */
+  const says = (n: NoteView, bare: string) =>
+    bare === stripMarker(userLine(n, o.tz)) || bare === stripMarker(oneLine(n.text));
   const lines: string[] = [];
   for (const line of raw.replace(/\r\n/g, "\n").split("\n")) {
     const m = PLACEHOLDER.exec(line);
@@ -250,7 +253,12 @@ export function composeNotes(
       }
       continue;
     }
-    lines.push(line);
+    // The user's line written out: akou puts its own in, so the model's box never decides the tick.
+    const bare = /^\s*#{1,6}\s/.test(line) ? "" : stripMarker(line);
+    const same = bare === "" ? [] : o.notes.filter((n) => says(n, bare));
+    const n = same.find((x) => !placed.has(x.id)) ?? same[0];
+    if (n) placed.add(n.id);
+    lines.push(n ? userLine(n, o.tz) : line);
   }
   const body = lines.join("\n");
   const userLines = o.notes.flatMap((n) => [oneLine(n.text), userLine(n, o.tz)]);
@@ -258,8 +266,7 @@ export function composeNotes(
   // A note counts as placed only when a whole kept line is it (by its id, or written out verbatim
   // by an agent). A substring, or the user's words inside a longer bullet, is not their line.
   const kept = new Set(check.markdown.split("\n").map((l) => stripMarker(l)));
-  const isKept = (n: NoteView) =>
-    kept.has(stripMarker(userLine(n, o.tz))) || kept.has(stripMarker(oneLine(n.text)));
+  const isKept = (n: NoteView) => [...kept].some((bare) => says(n, bare));
   const missing = o.notes.filter((n) => !isKept(n));
   const appended = missing.map((n) => userLine(n, o.tz));
   const markdown =
