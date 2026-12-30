@@ -2,24 +2,38 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
-## Unreleased
+## 1.11.0 — themes, names from the chips, and notes as one document
+
+You can now choose how akou looks, with twelve themes besides the one that follows your desktop. You name a speaker from the chips under the call's title, and akou offers the people it knows. Your notes read as one document, and you can tick an action when it is done.
+
+On a Mac, the live transcript now keeps up while the screen is locked or off. On Linux tiling desktops such as Hyprland and sway, text is sharp and the recording bar stays small. We used the app on real Hyprland, sway, GNOME and Plasma sessions at 150%, in a virtual machine. We have not tested it yet on a computer with its own screen and graphics card.
+
+This release also records a new reading of the Anthropic and OpenAI terms, with no change since 1.10.0 ([docs/providers.md](docs/providers.md#the-reading-of-2026-12-30)).
 
 ### Appearance
 - **Choose how akou looks from thirteen choices.** Settings shows each one as a small picture of akou: System, akou Light, akou Dark, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord, Gruvbox Dark, Solarized Light, Tokyo Night, Rosé Pine, GitHub Light and High Contrast. A click changes every open akou window at once. System is the default and follows your desktop's light or dark, on macOS, Windows and Linux. You can also run `akou config set app.theme nord`.
 - **Text is easier to read in akou's own light and dark.** Times, hints and placeholders were too pale. They now reach the WCAG AA contrast of 4.5:1, as all text does in every theme.
 - **On Linux akou now follows the desktop's own dark switch,** at the start and when it changes. Before, its windows could stay light on a dark desktop.
 
-### Linux
-- **Sharp text on Hyprland, sway and similar desktops at 125% or 150%.** There akou's windows now open on Wayland itself, not through XWayland. On GNOME and KDE they stay on XWayland, where the text was sharp already. If you set `GDK_BACKEND`, akou follows your list in its order.
-- **The recording bar floats on Hyprland and sway.** It took half the screen as a window of its own and moved the meeting aside. This also holds with `GDK_BACKEND=x11`.
-- **akou opens in a Wayland session that does not set `WAYLAND_DISPLAY`,** when the desktop listens on the default `wayland-0`.
-- **Links open with `gio` where `xdg-open` is missing.** When neither opens it, akou says so and shows the address.
-
 ### Speakers
 - **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
 - **The name field offers people.** It lists the names already used in this call and the voices akou knows and, as you type, the words you gave this call. You can still type any name. Someone who already speaks in the call shows as `Ben (c1)`, and picking them merges the two speakers under that name.
 - **Clear a wrong name** with **Clear name** in the same menu, or with `akou name --clear c2`. akou also forgets the voice it learned from that speaker in this call. If that voice cannot be removed, akou says so and keeps the name, so you can try again. An older akou that reads the call still shows the old name.
 - **`c?` can no longer look like one person to name.** It holds the lines akou could not give to any voice, maybe from several people, and its menu now says so.
+
+### Notes
+- **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.
+- **Tick an action when it is done,** in the window, with `akou note --done n0003`, or from your agent. Exports, copied notes and shared calls show it as done. An older akou that reads the call shows the action as open.
+- **Show only the actions or only the questions.** Each keeps its heading, and akou says how many notes are hidden.
+- **Fold the last answer** with a click on its question, to give the notes more room.
+- **Notes are easier to read.** The text of the right column is larger, and two buttons above the notes make it smaller or larger. Answers, times and the note input follow, and the text of a note has the full width.
+- **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
+
+### Linux
+- **Sharp text on Hyprland, sway and similar desktops at 125% or 150%.** There akou's windows now open on Wayland itself, not through XWayland. On GNOME and KDE they stay on XWayland, where the text was sharp already. If you set `GDK_BACKEND`, akou follows your list in its order.
+- **The recording bar floats on Hyprland and sway.** It took half the screen as a window of its own and moved the meeting aside. This also holds with `GDK_BACKEND=x11`.
+- **akou opens in a Wayland session that does not set `WAYLAND_DISPLAY`,** when the desktop listens on the default `wayland-0`.
+- **Links open with `gio` where `xdg-open` is missing.** When neither opens it, akou says so and shows the address.
 
 ### Fixes
 - **The live transcript keeps up while a Mac's screen is locked or off.** macOS slowed akou down about a minute after the screen went dark, so on a busy Mac the lines stopped until you unlocked it. The audio was always whole. akou now asks macOS for full speed from the start of a call until its final transcript is done, and not while it is idle.
@@ -32,14 +46,6 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **In a container or a service with a memory limit, akou goes by that limit.** It decided by the memory of the whole computer when it picked a model by itself, made room for the final pass and set the memory budget of `fusion`. A model you chose stays as you set it.
 - **The recording bar keeps Mute, Stop and its grip on a narrow screen or with large text.** The word in it shortens.
 - **The notes stay at the newest one after a fast window resize.** Two quick sizes could leave the list higher up, and it then stopped following new notes.
-
-### Notes
-- **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.
-- **Tick an action when it is done,** in the window, with `akou note --done n0003`, or from your agent. Exports, copied notes and shared calls show it as done. An older akou that reads the call shows the action as open.
-- **Show only the actions or only the questions.** Each keeps its heading, and akou says how many notes are hidden.
-- **Fold the last answer** with a click on its question, to give the notes more room.
-- **Notes are easier to read.** The text of the right column is larger, and two buttons above the notes make it smaller or larger. Answers, times and the note input follow, and the text of a note has the full width.
-- **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
 
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux
 
