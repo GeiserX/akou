@@ -694,6 +694,8 @@ export interface ModelsStatus {
   error?: string;
   /** This machine's memory, GB: the window says when it is too little to record (`lowMemory`). */
   memoryGb: number;
+  /** `memoryGb` is a limit set on akou (a container, a service), not the memory fitted. */
+  memoryLimited: boolean;
 }
 
 export interface FileState {

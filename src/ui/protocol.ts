@@ -220,6 +220,8 @@ export interface ModelsInfo {
   error?: string;
   /** The machine's memory, GB. An older app does not say. */
   memoryGb?: number;
+  /** It is a limit set on akou, not the memory fitted. */
+  memoryLimited?: boolean;
 }
 
 export interface ShareInfo {

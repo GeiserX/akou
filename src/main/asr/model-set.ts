@@ -29,7 +29,7 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { totalmem } from "node:os";
+import { memoryGb } from "../machine-memory.ts";
 import { type AcceleratorSetting, detectAccelerator, hostProbe } from "./accelerator.ts";
 import { finalModelOf } from "./final-model.ts";
 import { chooseLiveEngine, engineForLanguages, isLiveEngine } from "./live-engines.ts";
@@ -196,6 +196,6 @@ export function chosenModelsHere(
     present,
     catalog: catalog.map((m) => m.id),
     runtime,
-    machine: { gpu: detected.gpu !== null, memoryGb: totalmem() / 1024 ** 3 },
+    machine: { gpu: detected.gpu !== null, memoryGb: memoryGb() },
   });
 }

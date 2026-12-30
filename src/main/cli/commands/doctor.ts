@@ -30,7 +30,7 @@
  */
 
 import { statSync } from "node:fs";
-import { lowMemory } from "../../../core/memory.ts";
+import { lowMemory, memoryText } from "../../../core/memory.ts";
 import { ensureToken, tokenFileAccess } from "../../api/guard.ts";
 import type { DiarizerKind } from "../../asr/engine.ts";
 import { chosenModelsHere } from "../../asr/model-set.ts";
@@ -39,7 +39,7 @@ import { DIARIZE_HELPER_NAME } from "../../asr/nemotron.ts";
 import { findHelper, type HelperFound } from "../../capture/helper.ts";
 import { loadConfig } from "../../config/schema.ts";
 import { findProgram } from "../../llm/harness.ts";
-import { memoryGb } from "../../machine-memory.ts";
+import { machineMemory } from "../../machine-memory.ts";
 import { bool, UsageError } from "../args.ts";
 import { EXIT, type RemoteTarget, remoteTarget, Unreachable } from "../client.ts";
 import type { Command, Ctx, Grant } from "../context.ts";
@@ -341,12 +341,12 @@ function grantCheck(g: GrantState): Check {
 }
 
 /** The machine's memory: too little is a warning, since a short call can still go through. */
-export function memoryCheck(memoryGb: number): Check {
-  const low = lowMemory(memoryGb);
+export function memoryCheck(memoryGb: number, limited = false): Check {
+  const low = lowMemory(memoryGb, limited);
   return {
     name: "memory",
     state: low ? "warn" : "ok",
-    detail: low ?? `${Math.round(memoryGb)} GB`,
+    detail: low ?? memoryText(memoryGb, limited),
   };
 }
 
@@ -416,7 +416,8 @@ export async function doctor(
         },
   );
 
-  checks.push(memoryCheck(memoryGb()));
+  const memory = machineMemory();
+  checks.push(memoryCheck(memory.memoryGb, memory.memoryLimited));
 
   checks.push(
     helperCheck(

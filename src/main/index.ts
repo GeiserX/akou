@@ -36,7 +36,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, networkInterfaces, totalmem } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import type { Activation } from "../core/dictation/activation.ts";
 import type { EventDraft, LogEvent } from "../core/log/events.ts";
@@ -251,7 +251,7 @@ import {
 import { NoneProvider } from "./llm/none.ts";
 import { OpenAiCompatibleProvider } from "./llm/openai-compatible.ts";
 import { type Provider, providerReady } from "./llm/provider.ts";
-import { memoryGb as machineMemoryGb } from "./machine-memory.ts";
+import { machineMemory, memoryGb as machineMemoryGb } from "./machine-memory.ts";
 import {
   enhance,
   enhancedDraft,
@@ -1245,7 +1245,7 @@ export class AkouApp implements ApiApp {
     return {
       machine: {
         gpu: plan.accelerator !== "cpu",
-        memoryGb: this.o.memoryGb ?? totalmem() / 1024 ** 3,
+        memoryGb: this.o.memoryGb ?? machineMemoryGb(),
       },
       setting: ask.live ?? s["asr.live"],
       engine: s["asr.live.engine"],
@@ -1427,8 +1427,11 @@ export class AkouApp implements ApiApp {
       const path = modelFile(dir, m, f.name);
       bytes += existsSync(path) ? f.size : (pull.done.get(`${m}/${f.name}`) ?? 0);
     }
-    const memoryGb = this.o.memoryGb ?? machineMemoryGb();
-    const base = { dir, bytes: Math.min(bytes, total), total, memoryGb };
+    const memory =
+      this.o.memoryGb === undefined
+        ? machineMemory()
+        : { memoryGb: this.o.memoryGb, memoryLimited: false };
+    const base = { dir, bytes: Math.min(bytes, total), total, ...memory };
     if (this.o.models !== undefined && !this.o.modelRegistry) return { state: "ready", ...base };
     if (pull.running) return { state: "downloading", ...base, file: pull.file };
     if (modelsPresent(dir, this.registry())) return { state: "ready", ...base, bytes: total };
@@ -3215,7 +3218,7 @@ export class AkouApp implements ApiApp {
    * each hold a copy of Parakeet (2.2 GB).
    */
   private needsRoom(models: ModelSpec): boolean {
-    if ((this.o.memoryGb ?? totalmem() / 1024 ** 3) <= FINAL_ROOM_GB) return true;
+    if ((this.o.memoryGb ?? machineMemoryGb()) <= FINAL_ROOM_GB) return true;
     const parakeet = models.fusion
       ? models.fusion.engines.some((e) => e.engine === RECOGNIZER)
       : !models.final;
@@ -3889,7 +3892,7 @@ export class AkouApp implements ApiApp {
       languages: s["asr.languages"],
       llama: (id) => this.llamaSpec(id),
       ...(given?.kind === "module" ? { module: { path: given.path, options: given.options } } : {}),
-      budgetMb: memoryBudgetMb(s["asr.memoryBudgetMb"], totalmem()),
+      budgetMb: memoryBudgetMb(s["asr.memoryBudgetMb"], machineMemoryGb() * 2 ** 30),
     });
   }
 

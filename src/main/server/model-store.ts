@@ -36,6 +36,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { memoryText } from "../../core/memory.ts";
 import { CLOUD_NOT_DEFAULT } from "../asr/cloud.ts";
 import {
   enginesRefusal,
@@ -198,7 +199,7 @@ export function autoChoice(c: AutoContext): AutoChoice {
       ? "Parakeet is downloaded here and Qwen3-ASR is not."
       : !m?.gpu
         ? `${none}, and this server has no GPU for Qwen3-ASR.`
-        : `${none}, and this server has ${Math.round(m.memoryGb)} GB of memory; Qwen3-ASR needs ${QWEN_MIN_MEMORY_GB}.`;
+        : `${none}, and this server has ${memoryText(m.memoryGb)} of memory; Qwen3-ASR needs ${QWEN_MIN_MEMORY_GB}.`;
   return { ...hardwareChoice(), preset: "fast", reason };
 }
 
