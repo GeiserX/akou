@@ -455,6 +455,28 @@ describe("[5.2] enhanced notes", () => {
     ] as string[]);
   });
 
+  test("two actions with the same words in the same minute keep their ticks in their sections when a composed document is composed again", () => {
+    const b = shortCall();
+    const action = { type: "note", rev: 1, w: T0 + 30 * S, afterSeq: 5, by: "user" } as const;
+    b.add({ ...action, id: "n0009", text: "[] send the list" });
+    b.add({ ...action, id: "n0010", text: "[] send the list" });
+    b.add({ type: "note.done", id: "n0010", done: true, by: "user" });
+    const v = fold(b.events);
+    const notes = v.notes().filter((n) => n.author === "human");
+    const opts = { view: v, tz: TZ, maxSeq: v.lastSeq, notes };
+    // The done one first, so the open one's place in the notes does not decide.
+    const first = composeNotes("# Finished\n- {n0010}\n# To do\n- {n0009}\n- {n0007}", opts);
+    expect(first.markdown.split("\n").slice(0, 4)).toEqual([
+      "# Finished",
+      "- [x] send the list _(your note, 15:36)_",
+      "# To do",
+      "- [] send the list _(your note, 15:36)_",
+    ]);
+    const again = composeNotes(first.markdown, opts);
+    expect(again.markdown).toBe(first.markdown);
+    expect(again.appended).toEqual([]);
+  });
+
   test("a note with a newline stays one line of the notes and is kept whole", () => {
     const b = shortCall();
     b.add({
