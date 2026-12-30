@@ -16,10 +16,11 @@ design/
 research/
 notes/
 requirements-docs.txt
-# akou: test records, design specs and mockups, and the API file are read on GitHub.
+# akou: test records, design specs and mockups, the API file and the user journeys are read on GitHub.
 gates/
 ux/
 api/
+user-journeys.md
 """
 nav = [
   { Home = "index.md" },
