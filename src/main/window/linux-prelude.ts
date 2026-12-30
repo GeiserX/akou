@@ -3,12 +3,13 @@
  * (`addPrelude` in scripts/package-linux.ts). See `linux-display.ts`.
  */
 
-import { opensOnWayland, startGtkOnWayland } from "./linux-display.ts";
+import { gtkBackends, startGtk } from "./linux-display.ts";
 
-if (opensOnWayland(process.env)) {
+const backends = gtkBackends(process.env);
+if (backends) {
   try {
-    if (!startGtkOnWayland()) console.error("akou: GTK did not start on Wayland; using X11");
+    if (!startGtk(backends)) console.error(`akou: GTK did not start on ${backends}; using X11`);
   } catch (err) {
-    console.error(`akou: GTK did not start on Wayland; using X11 (${err})`);
+    console.error(`akou: GTK did not start on ${backends}; using X11 (${err})`);
   }
 }

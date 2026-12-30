@@ -186,6 +186,7 @@ export const nodeOps: InstallOps = {
   // Asynchronous: the password dialog must not stall the main process, which carries the capture.
   linkAsAdmin: async (src, dst, replacing) => {
     const p = Bun.spawn(["/usr/bin/osascript", "-e", adminScript(src, dst, replacing)], {
+      env: process.env,
       stdout: "ignore",
       stderr: "pipe",
     });

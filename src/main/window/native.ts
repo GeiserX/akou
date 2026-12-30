@@ -18,6 +18,7 @@ import type { DraftRpc } from "../../ui/dictation-protocol.ts";
 import type { IndicatorRpc } from "../../ui/indicator-protocol.ts";
 import type { PillRpc } from "../../ui/pill-protocol.ts";
 import type { AkouRpc } from "../../ui/protocol.ts";
+import { openLink } from "./open-link.ts";
 import {
   FLOATING_MASK,
   type NativeTray,
@@ -332,7 +333,18 @@ export function electrobunUi(): NativeUi {
     },
 
     quit: () => Utils.quit(0),
-    openExternal: (url) => Utils.openExternal(url),
+    openExternal: (url) =>
+      openLink(url, {
+        platform: process.platform,
+        start: (cmd) =>
+          Bun.spawn(cmd, {
+            env: process.env,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          }).unref(),
+        native: (u) => Utils.openExternal(u),
+      }),
 
     onReopen: (fn) => Electrobun.events.on("reopen", () => fn()),
 

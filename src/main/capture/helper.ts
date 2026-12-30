@@ -89,7 +89,7 @@ export class ChildCaptureSession implements CaptureSession, ChildControl {
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
-        env: opts.env ? { ...process.env, ...opts.env } : undefined,
+        env: { ...process.env, ...opts.env },
       });
     } catch (err) {
       throw new SpawnError(`cannot start ${opts.argv[0]}: ${(err as Error).message}`);

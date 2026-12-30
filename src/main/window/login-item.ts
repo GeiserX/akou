@@ -90,7 +90,7 @@ export function autostartDesktop(program: string): string {
 }
 
 async function defaultRun(cmd: readonly string[]): Promise<{ code: number; stdout: string }> {
-  const p = Bun.spawn([...cmd], { stdout: "pipe", stderr: "ignore" });
+  const p = Bun.spawn([...cmd], { env: process.env, stdout: "pipe", stderr: "ignore" });
   const stdout = await new Response(p.stdout).text();
   return { code: await p.exited, stdout };
 }

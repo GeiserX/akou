@@ -38,7 +38,9 @@ const gb = (bytes: number) => (bytes / GB).toFixed(1);
 export function availableMemory(platform: NodeJS.Platform = process.platform): number {
   try {
     if (platform === "darwin") {
-      const r = Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level"]);
+      const r = Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level"], {
+        env: process.env,
+      });
       const n = r.exitCode === 0 ? fromStatusLevel(r.stdout.toString(), totalmem()) : null;
       if (n !== null) return n;
     } else if (platform === "linux") {
