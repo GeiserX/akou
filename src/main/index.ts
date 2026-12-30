@@ -2243,7 +2243,7 @@ export class AkouApp implements ApiApp {
     if (this.o.openExternal) return this.o.openExternal(url);
     const cmd = platform === "darwin" ? ["open", url] : ["cmd", "/c", "start", "", url];
     try {
-      const p = Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+      const p = Bun.spawn(cmd, { env: process.env, stdout: "ignore", stderr: "ignore" });
       return (await p.exited) === 0;
     } catch {
       return false;
@@ -2265,7 +2265,7 @@ export class AkouApp implements ApiApp {
           ? ["notepad.exe", file]
           : ["xdg-open", file];
     try {
-      const p = Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+      const p = Bun.spawn(cmd, { env: process.env, stdout: "ignore", stderr: "ignore" });
       // Notepad stays open until it is closed: its start is the answer.
       if (platform === "win32") return true;
       return (await p.exited) === 0;

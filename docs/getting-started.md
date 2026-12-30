@@ -73,7 +73,9 @@ The package manager installs what the app needs, WebKitGTK and GTK among it. The
 sh -c 'unset AKOU_URL; akou stop || { [ $? = 3 ] && akou start; }'
 ```
 
-It starts a recording, or stops the one that is running. The akou window runs through XWayland, which these desktops install by default.
+It starts a recording, or stops the one that is running.
+
+**The window on Wayland.** On GNOME and KDE the akou window runs through XWayland, which both install by default. On other Wayland desktops, such as Hyprland and sway, it runs on Wayland itself, because those stretch an XWayland window at 125% or 150% and its text comes out ragged. To choose yourself, start akou with `GDK_BACKEND=x11` or `GDK_BACKEND=wayland` in its environment.
 
 **Updates.** The Linux app does not update itself. **New versions** at the bottom of Settings opens the latest release. Quit akou, then install the new package over the old one. On Arch, update `akou-bin` with your AUR helper, or with `git pull` and `makepkg -si`: the files **New versions** shows are for the other systems. The AUR gets a new version a few minutes after the release.
 

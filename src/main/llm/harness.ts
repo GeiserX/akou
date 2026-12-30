@@ -510,6 +510,7 @@ async function sendKill(
       }
       if (!running(proc)) return;
       const kill = Bun.spawn(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
+        env: process.env,
         stdio: ["ignore", "ignore", "ignore"],
         // One that no other call ends is ended here, once the wait of a second one would be over.
         timeout: KILL_GRACE_MS + TASKKILL_MS,

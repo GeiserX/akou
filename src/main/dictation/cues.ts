@@ -146,7 +146,12 @@ export class SystemCuePlayer implements CuePlayer {
 }
 
 function spawnDetached(argv: string[]): Promise<number> {
-  const p = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  const p = Bun.spawn(argv, {
+    env: process.env,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
   p.unref();
   return p.exited;
 }

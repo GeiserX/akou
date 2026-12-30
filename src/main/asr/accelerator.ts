@@ -368,6 +368,7 @@ export async function listDevices(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const proc = Bun.spawn([...cmd, "--list-devices"], {
+      env: process.env,
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",

@@ -3,7 +3,7 @@
  * runs it with the app's own Bun, inside a desktop session with virtual sound devices
  * (`scripts/capture-rig.sh pipewire`):
  *
- *   bun scripts/linux/check.ts starts|full|wayland <results folder>
+ *   bun scripts/linux/check.ts starts|full|wayland|xwayland <results folder>
  *
  * - `starts`: the launcher starts, `akou status` answers and the window shows, or exit 1 with what
  *   the launcher printed. check.sh also runs it with a library hidden, where it must fail.
@@ -11,7 +11,8 @@
  *   the real helper: the mic tone on the left, the call tone on the right, a spoken clip read live
  *   and again by the final pass. Then a clean quit, and the command a desktop shortcut runs, from
  *   a closed app: it records, then stops.
- * - `wayland`: `starts` under a Wayland compositor, where the app must hold no hotkey and say why,
+ * - `wayland` and `xwayland`: `starts` under a Wayland compositor, the window on Wayland itself or,
+ *   as on GNOME and KDE, through XWayland (DK-W1), where the app must hold no hotkey and say why,
  *   and the same command must record and stop.
  *
  * Everything asserted is written to `<results folder>/<mode>.json`, with the times.
@@ -104,11 +105,20 @@ let app: ChildProcess | null = null;
 async function starts(label: string): Promise<{ id: string; ms: number; t0: number } | null> {
   const log = openSync(LOG, "w");
   const t0 = performance.now();
-  app = spawn(LAUNCHER, [], { stdio: ["ignore", log, log] });
+  // xdotool sees X11 windows only. For a Wayland one, the app's own protocol log names it (DK-W1).
+  const onWayland = mode === "wayland";
+  const env = onWayland ? { ...process.env, WAYLAND_DEBUG: "client" } : process.env;
+  app = spawn(LAUNCHER, [], { stdio: ["ignore", log, log], env });
   closeSync(log);
   const ended = () => app?.exitCode !== null || app?.signalCode !== null;
   const id = await until(() => {
     if (ended()) return "ended";
+    if (onWayland) {
+      const said = readFileSync(LOG, "utf8");
+      const named = (what: string) =>
+        new RegExp(`xdg_toplevel[@#]\\d+\\.${what}\\("akou"\\)`).test(said);
+      return named("set_title") && named("set_app_id") ? "wayland" : "";
+    }
     const r = run("xdotool", ["search", "--onlyvisible", "--name", "^akou"]);
     return String(r.stdout).trim().split("\n")[0] ?? "";
   }, 60_000);
@@ -282,9 +292,10 @@ if (mode === "starts") {
     await toggles("X11");
     await quits("after the shortcut");
   }
-} else if (mode === "wayland") {
+} else if (mode === "wayland" || mode === "xwayland") {
+  const label = mode === "wayland" ? "Wayland" : "XWayland";
   check(!!process.env.WAYLAND_DISPLAY, "the session is Wayland", process.env.WAYLAND_DISPLAY);
-  const s = await starts("Wayland");
+  const s = await starts(label);
   if (s) {
     result.startMs = s.ms;
     const st = status();
@@ -293,8 +304,8 @@ if (mode === "starts") {
       "akou holds no hotkey and says why",
       { hotkey: st.app.hotkey, hotkeyBlocked: st.app.hotkeyBlocked },
     );
-    await toggles("Wayland");
-    await quits("Wayland");
+    await toggles(label);
+    await quits(label);
   }
 } else throw new Error(`unknown mode ${mode}`);
 

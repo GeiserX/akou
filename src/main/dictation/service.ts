@@ -913,7 +913,12 @@ export class DictationService {
     this.recorder = null;
     let proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
     try {
-      proc = Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+      proc = Bun.spawn([...argv], {
+        env: process.env,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
     } catch (err) {
       this.o.onLog?.("error", `dictation helper did not start: ${(err as Error).message}`);
       return;
@@ -1111,7 +1116,12 @@ export class DictationService {
     const grants = (async (): Promise<Grants | null> => {
       let proc: Bun.Subprocess<"ignore", "ignore", "pipe">;
       try {
-        proc = Bun.spawn([...argv], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+        proc = Bun.spawn([...argv], {
+          env: process.env,
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "pipe",
+        });
       } catch (err) {
         this.o.onLog?.("warn", `dictation probe did not start: ${(err as Error).message}`);
         return null;

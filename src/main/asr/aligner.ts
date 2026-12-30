@@ -156,6 +156,7 @@ export class Aligner {
       let proc: ReturnType<typeof Bun.spawn>;
       try {
         proc = Bun.spawn(alignerArgs(command, this.o.model, wav), {
+          env: process.env,
           stdin: "pipe",
           stdout: "pipe",
           stderr: "pipe",

@@ -20,6 +20,8 @@ import type { PillRpc } from "../../ui/pill-protocol.ts";
 import type { AkouRpc } from "../../ui/protocol.ts";
 import type { ThemeId } from "../../ui/themes.ts";
 import { dressWindow, whenPainted } from "./chrome.ts";
+import { askBarWidth, gtkBackends } from "./linux-display.ts";
+import { openLink } from "./open-link.ts";
 import {
   FLOATING_MASK,
   type NativeTray,
@@ -207,7 +209,12 @@ export function electrobunUi(): NativeUi {
       win.setVisibleOnAllWorkspaces(true);
       return {
         window: {
-          setFrame: (f) => win.setFrame(f.x, f.y, f.width, f.height),
+          setFrame: (f) => {
+            // Where the prelude fixes the bar's width (DK-W2), it must know the next one first.
+            if (process.platform === "linux" && win.ptr && gtkBackends(process.env))
+              askBarWidth(win.ptr, f.width);
+            win.setFrame(f.x, f.y, f.width, f.height);
+          },
           showInactive: () => win.showInactive(),
           hide: () => win.hide(),
           close: () => win.close(),
@@ -380,7 +387,18 @@ export function electrobunUi(): NativeUi {
     },
 
     quit: () => Utils.quit(0),
-    openExternal: (url) => Utils.openExternal(url),
+    openExternal: (url) =>
+      openLink(url, {
+        platform: process.platform,
+        start: (cmd) =>
+          Bun.spawn(cmd, {
+            env: process.env,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          }).unref(),
+        native: (u) => Utils.openExternal(u),
+      }),
 
     onReopen: (fn) => Electrobun.events.on("reopen", () => fn()),
 
