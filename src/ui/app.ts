@@ -12,6 +12,7 @@
 
 import { formatZone } from "../core/log/clock.ts";
 import type { CallView, LearnedTerm } from "../core/log/fold.ts";
+import { lowMemory } from "../core/memory.ts";
 import { tokenize } from "../core/vocab/correct.ts";
 import { AskPane } from "./ask.ts";
 import { CallPicker } from "./call-picker.ts";
@@ -649,11 +650,15 @@ class App {
     document.body.classList.toggle("welcoming", on);
     // The readiness row (WINDOW section 13): what is missing, and the page that fixes it.
     const s = this.status;
-    byId("readiness").dataset.state = !s ? "none" : missing ? "missing" : "ready";
+    const low = lowMemory(s?.models?.memoryGb);
+    byId("readiness").dataset.state = !s ? "none" : missing ? "missing" : low ? "low" : "ready";
+    byId("readiness").title = (!missing && low) || "";
     byId("readiness-text").textContent = !s
       ? ""
       : !missing
-        ? "Ready"
+        ? low
+          ? "Low memory"
+          : "Ready"
         : s.models?.state === "downloading"
           ? "Downloading models"
           : s.models?.state === "failed"

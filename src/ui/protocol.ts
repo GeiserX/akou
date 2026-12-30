@@ -218,6 +218,8 @@ export interface ModelsInfo {
   total: number;
   file?: string;
   error?: string;
+  /** The machine's memory, GB. An older app does not say. */
+  memoryGb?: number;
 }
 
 export interface ShareInfo {

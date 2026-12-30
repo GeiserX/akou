@@ -679,6 +679,19 @@ describe("the welcome's speech models step (WINDOW section 10)", () => {
     expect(failed?.text).toContain("the one that failed is fetched again");
   });
 
+  test("too little memory is said before the download, while it runs and on a retry; enough says nothing", () => {
+    const base = { dir: "/m", bytes: 0, total: 700_000_000 };
+    for (const state of ["missing", "downloading", "failed"] as const) {
+      expect(modelsCardText({ ...base, state, memoryGb: 2 })?.memory).toBe(
+        "This computer has 2 GB of memory, and akou needs about 6 GB. The system may close akou during a call.",
+      );
+    }
+    // A 6 GB computer reports a little under 6.
+    for (const memoryGb of [5.7, 8, 64, undefined]) {
+      expect(modelsCardText({ ...base, state: "missing", memoryGb })?.memory).toBeNull();
+    }
+  });
+
   test("where the models live is one sentence, and names Application Support only on a Mac", () => {
     const at = (dir: string) =>
       modelsCardText({ state: "missing", dir, bytes: 0, total: 1 })?.where;

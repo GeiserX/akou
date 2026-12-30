@@ -251,6 +251,7 @@ import {
 import { NoneProvider } from "./llm/none.ts";
 import { OpenAiCompatibleProvider } from "./llm/openai-compatible.ts";
 import { type Provider, providerReady } from "./llm/provider.ts";
+import { memoryGb as machineMemoryGb } from "./machine-memory.ts";
 import {
   enhance,
   enhancedDraft,
@@ -1426,7 +1427,8 @@ export class AkouApp implements ApiApp {
       const path = modelFile(dir, m, f.name);
       bytes += existsSync(path) ? f.size : (pull.done.get(`${m}/${f.name}`) ?? 0);
     }
-    const base = { dir, bytes: Math.min(bytes, total), total };
+    const memoryGb = this.o.memoryGb ?? machineMemoryGb();
+    const base = { dir, bytes: Math.min(bytes, total), total, memoryGb };
     if (this.o.models !== undefined && !this.o.modelRegistry) return { state: "ready", ...base };
     if (pull.running) return { state: "downloading", ...base, file: pull.file };
     if (modelsPresent(dir, this.registry())) return { state: "ready", ...base, bytes: total };

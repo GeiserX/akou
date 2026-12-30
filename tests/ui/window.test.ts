@@ -3483,6 +3483,55 @@ describe("the welcome: readiness drives the shell (WINDOW section 10)", () => {
   );
 
   test(
+    "with too little memory the models step says so before the download, and the readiness row never says Ready",
+    async () => {
+      const reg = modelRegistry(64 * 1024);
+      const home = tempDir("akou-ui-memory-");
+      try {
+        await withRig(
+          {
+            memoryGb: 2,
+            modelRegistry: [reg.entry(RECOGNIZER, ["a.onnx"])],
+            settings: { "asr.modelsDir": join(home.dir, "models") },
+          },
+          async (rig) => {
+            const page = await rig.open(undefined, { before: setupDone });
+            await page.waitForSelector("#models-pull:not([hidden])");
+            expect(await text(page, "#models-memory")).toContain(
+              "This computer has 2 GB of memory, and akou needs about 6 GB.",
+            );
+            await page.click("#models-pull");
+            await until(
+              async () => (await text(page, "#readiness-text")) === "Low memory",
+              10_000,
+              "the readiness row",
+            );
+            expect(await page.getAttribute("#readiness", "data-state")).toBe("low");
+            expect(await page.getAttribute("#readiness", "title")).toContain("may close akou");
+            // A warning, not a block: a short call can still go through.
+            expect(await page.isDisabled("#record")).toBe(false);
+          },
+        );
+        // Positive control: with enough memory neither shows.
+        await withRig({ memoryGb: 16 }, async (rig) => {
+          const page = await rig.open();
+          await until(
+            async () => (await text(page, "#readiness-text")) === "Ready",
+            10_000,
+            "ready",
+          );
+          expect(await page.isVisible("#models-memory")).toBe(false);
+          expect(await page.getAttribute("#readiness", "title")).toBe("");
+        });
+      } finally {
+        reg.stop();
+        home.cleanup();
+      }
+    },
+    UI_TIMEOUT,
+  );
+
+  test(
     "a call picked from the sidebar lifts the first-run setup; the readiness row brings it back on the models step",
     async () => {
       // One model file that is not on disk, so the welcome shows; nothing is downloaded.

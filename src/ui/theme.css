@@ -1499,6 +1499,13 @@ body.inset #ask-row {
   height: 14px;
   color: var(--info);
 }
+#welcome .step-card p.infoline.warn {
+  color: var(--fg);
+}
+#welcome .infoline.warn .ico {
+  flex: none;
+  color: var(--warn);
+}
 #welcome .actions {
   margin-top: 16px;
   display: flex;
@@ -1886,7 +1893,8 @@ body.inset #ask-row {
 #sidebar .spacer {
   flex: 1;
 }
-/* The readiness row: green when the app can record, amber while the models are missing. */
+/* The readiness row: green when the app can record, amber while the models are missing or
+   the computer has too little memory. */
 #readiness {
   flex: none;
   display: flex;
@@ -1908,7 +1916,8 @@ body.inset #ask-row {
   background: var(--ok);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
 }
-#readiness[data-state="missing"] .dot {
+#readiness[data-state="missing"] .dot,
+#readiness[data-state="low"] .dot {
   background: var(--warn);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent);
 }

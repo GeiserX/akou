@@ -25,6 +25,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **A call that "ended unexpectedly" says why it ended and what is safe.** akou stopped during the call, and it kept the audio it had saved. `app.log` has a line about it, and [troubleshooting](docs/troubleshooting.md) says what to do.
 - **After Restart, the window shows the recording and Stop at once,** also when the call's events arrive late.
 - **`akou watch` shows a new, cleared or merged name at once** on the line being spoken, not only from that speaker's next line.
+- **akou warns when the computer has too little memory.** Under 6 GB, the setup says so before it downloads the speech models, the window says **Low memory** in place of **Ready**, and `akou doctor` gives a warning. You can still record.
 
 ### Notes
 - **Your notes read as one document.** A `#` note is now a heading with its time, bullets look like bullets and questions have a question mark. Who wrote a note, its time, Edit and Delete show when you point at the note or reach it with the keyboard. Your own notes are in full strength. Each agent's notes have their own line at the left, and the names and counts are above the list.

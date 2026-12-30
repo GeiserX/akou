@@ -63,6 +63,8 @@ The package manager installs what the app needs, WebKitGTK and GTK among it. The
 
 **Where it runs.** Ubuntu 24.04 or newer, Debian 13 and Fedora, on x64 and arm64, and Arch Linux on x64, with PipeWire or PulseAudio. Older systems, such as Debian 12 and Ubuntu 22.04, have an older C library, and their package manager refuses the package.
 
+**Memory.** Use a computer with 6 GB or more. With less, akou may freeze during a call, or Linux may close it. The window then says **Low memory** at the bottom of the sidebar, and the step that downloads the speech models says so before you download them.
+
 **What has been tested.** Every release is installed in clean containers: the `.deb` in Ubuntu 24.04, Ubuntu 26.04 and Debian 13, the `.rpm` in Fedora. The arm64 files are tried in Ubuntu 24.04 and Fedora. In each one the window opens, a call records the microphone and the call audio on their own sides, the live and the final transcript are right, and akou quits. The containers use a virtual display and virtual sound devices. The Arch package is built from the same `.deb` and goes through the same test in an Arch container. A release does not wait for that test. When it fails, the AUR keeps the version before until it is fixed. akou has not been tested on a real Linux desktop, Arch included, sound card or graphics card, or on a GNOME or KDE session. If something is wrong on yours, please [open an issue](https://github.com/GeiserX/akou/issues).
 
 **No icon in the top bar.** GNOME shows no tray icons by default. You can do everything from the window, and **Settings** has **Quit akou** at the bottom. To see the tray icon, install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Ubuntu includes it.

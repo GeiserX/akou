@@ -13,7 +13,7 @@ import { type ModelSpecEntry, RETIRED_MODELS } from "../src/main/asr/models.ts";
 import type { HelperFound } from "../src/main/capture/helper.ts";
 import { parseArgs } from "../src/main/cli/args.ts";
 import { ApiClient, EXIT, exitFor, type RequestOptions } from "../src/main/cli/client.ts";
-import { diarizeHelperCheck, helperCheck } from "../src/main/cli/commands/doctor.ts";
+import { diarizeHelperCheck, helperCheck, memoryCheck } from "../src/main/cli/commands/doctor.ts";
 import { followCommands } from "../src/main/cli/commands/follow.ts";
 import type { Command } from "../src/main/cli/context.ts";
 import { type AppRig, appRig } from "./api-helpers.ts";
@@ -438,6 +438,16 @@ describe("settings and the token", () => {
 });
 
 describe("doctor and models", () => {
+  test("doctor: too little memory is a warning that says how much is needed", () => {
+    expect(memoryCheck(1.9)).toEqual({
+      name: "memory",
+      state: "warn",
+      detail:
+        "This computer has 2 GB of memory, and akou needs about 6 GB. The system may close akou during a call.",
+    });
+    expect(memoryCheck(15.6)).toEqual({ name: "memory", state: "ok", detail: "16 GB" });
+  });
+
   const tiny = new TextEncoder().encode("not a real model\n");
   const tinyModel: ModelSpecEntry = {
     id: "tiny",

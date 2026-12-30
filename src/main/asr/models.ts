@@ -692,6 +692,8 @@ export interface ModelsStatus {
   /** The file being fetched, while downloading. */
   file?: string;
   error?: string;
+  /** This machine's memory, GB: the window says when it is too little to record (`lowMemory`). */
+  memoryGb: number;
 }
 
 export interface FileState {
