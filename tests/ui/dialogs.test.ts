@@ -8,9 +8,18 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { tempDir } from "../helpers.ts";
-import { dictationFixture, seedCall, standardCall, UI_TIMEOUT, uiRig, windowPage } from "./rig.ts";
+import {
+  dictationFixture,
+  launch,
+  seedCall,
+  standardCall,
+  UI_TIMEOUT,
+  uiRig,
+  windowPage,
+} from "./rig.ts";
 
 /** The element that has the focus, by id, or its tag when it has none. */
 const focused = (page: Page) =>
@@ -161,6 +170,70 @@ describe("W15.8: every dialog closes like a window", () => {
       } finally {
         await rig.close();
         t.cleanup();
+      }
+    },
+    UI_TIMEOUT,
+  );
+});
+
+describe("a message over open dialogs", () => {
+  test(
+    "a toast moves to the topmost dialog still open when its own closes, and to the page after the last",
+    async () => {
+      const built = await Bun.build({
+        entrypoints: [join(import.meta.dir, "../../src/ui/dom.ts")],
+        format: "esm",
+        target: "browser",
+      });
+      const code = await (built.outputs[0] as Blob).text();
+      const page = await (await launch()).newPage();
+      try {
+        await page.setContent(
+          '<div id="toast" hidden></div><dialog id="low"></dialog><dialog id="mid"></dialog><dialog id="top"></dialog>',
+        );
+        const seen = await page.evaluate(async (src) => {
+          const dom = (await import(
+            URL.createObjectURL(new Blob([src], { type: "text/javascript" }))
+          )) as typeof import("../../src/ui/dom.ts");
+          const dialog = (id: string) => document.getElementById(id) as HTMLDialogElement;
+          const where = () => dom.byId("toast").parentElement?.id || "page";
+          // The different functions each dialog runs on `close`: the same one twice runs once.
+          const moves = new Map<string, Set<unknown>>();
+          const add = HTMLDialogElement.prototype.addEventListener;
+          HTMLDialogElement.prototype.addEventListener = function (
+            this: HTMLDialogElement,
+            type: string,
+            fn: never,
+            o?: never,
+          ) {
+            if (type === "close") moves.set(this.id, (moves.get(this.id) ?? new Set()).add(fn));
+            add.call(this, type, fn, o);
+          } as never;
+          const close = (id: string) =>
+            new Promise<string>((r) => {
+              add.call(dialog(id), "close", () => setTimeout(() => r(where()), 0), { once: true });
+              dialog(id).close();
+            });
+          const out: string[] = [];
+          // As the dialogs built in code: gone from the page once closed, before the message moves.
+          add.call(dialog("low"), "close", (e: Event) => (e.target as Element).remove());
+          for (const id of ["low", "mid", "top"]) dom.openModal(dialog(id));
+          dom.toast("one");
+          out.push(where(), await close("top"));
+          // Over the same dialog again, and back: still one move for each dialog.
+          dom.openModal(dialog("top"));
+          dom.toast("two");
+          out.push(where(), await close("top"));
+          // A dialog closed under the one with the message leaves it there.
+          dom.openModal(dialog("top"));
+          dom.toast("three");
+          out.push(await close("mid"), await close("top"), await close("low"));
+          return { out, most: Math.max(...[...moves.values()].map((s) => s.size)) };
+        }, code);
+        expect(seen.out).toEqual(["top", "mid", "top", "mid", "top", "low", "page"]);
+        expect(seen.most).toBe(1);
+      } finally {
+        await page.close();
       }
     },
     UI_TIMEOUT,
