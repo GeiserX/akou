@@ -116,6 +116,7 @@ describe("[W15.7] the gallery of themes", () => {
           const c = THEMES[id].colours;
           await until(async () => (await ground(page, "body")) === css(c.bg), 2000, id);
           await until(async () => (await ground(indicator, "#bar")) === css(c.panel), 2000, id);
+          expect(await ground(indicator, "#lvl-mic")).toBe(css(c.line2));
           expect(
             await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),
           ).toBe(THEMES[id].scheme);
