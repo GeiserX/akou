@@ -7,6 +7,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 ### Appearance
 - **Choose how akou looks from thirteen choices.** Settings shows each one as a small picture of akou: System, akou Light, akou Dark, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord, Gruvbox Dark, Solarized Light, Tokyo Night, Rosé Pine, GitHub Light and High Contrast. A click changes every open akou window at once. System is the default and follows your desktop. You can also run `akou config set app.theme nord`.
 - **Text is easier to read in akou's own light and dark.** Times, hints and placeholders were too pale. They now reach the WCAG AA contrast of 4.5:1, as all text does in every theme.
+- **On Linux akou now follows the desktop's own dark switch,** at the start and when it changes. Before, its windows could stay light on a dark desktop.
 
 ### Speakers
 - **Name a speaker from the chips under the call's title.** Click a chip, or reach it with the keyboard, for the same menu that the chips on the lines open, during the call and after it. The menu stays open, and keeps what you typed, while new lines arrive.
@@ -28,9 +29,6 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **Fold the last answer** with a click on its question, to give the notes more room.
 - **Notes are easier to read.** The text of the right column is larger, and two buttons above the notes make it smaller or larger. Answers, times and the note input follow, and the text of a note has the full width.
 - **Drag the left edge of the right column to change its width.** The arrow keys work on it too, and a double click brings the default back. akou remembers the text size and the width.
-
-### Appearance
-- **Choose System, Light or Dark in Settings,** under **Appearance**, on macOS, Windows and Linux. System is the default. On Linux akou now follows the desktop's own dark switch, at the start and when it changes. Before, its windows could stay light on a dark desktop.
 
 ## 1.10.0 — finished calls leave memory, and akou on Arch Linux
 
