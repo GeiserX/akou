@@ -71,6 +71,7 @@ import { editFile, targetPath } from "./api/routes/vocab.ts";
 import { type ApiApp, type ApiServer, type Levels, startApiServer } from "./api/server.ts";
 import { APP_LOCK, APP_VERSION, RUNTIME_FILE } from "./app-info.ts";
 import { APP_LOG, AppLog, HANGS_DIR } from "./app-log.ts";
+import { Activity, type BeginActivity } from "./app-nap.ts";
 import {
   type AcceleratorSetting,
   type AcceleratorState,
@@ -432,6 +433,8 @@ export interface AppOptions {
   platform?: string;
   /** Force headless on or off; by default `AKOU_HEADLESS` decides. */
   headless?: boolean;
+  /** Keeps the system from napping akou while it works on a call: the desktop entry's alone. */
+  activity?: BeginActivity;
   /** The capture engine; by default the helper `capture.helper` names. */
   engine?: CaptureEngine;
   /**
@@ -749,6 +752,8 @@ export class AkouApp implements ApiApp {
   /** The word lists that tell a real word from a mishearing (DESIGN 5.4), read on first use. */
   private readonly dictionaries: Dictionaries;
   private readonly finals = new Map<string, Promise<unknown>>();
+  /** Held while a call works (`keepAwake`). */
+  private readonly activity: Activity;
   /**
    * How far each running final pass is, and its recognizer: seconds of the call covered and the
    * call's length (0 until the pass has read it). In memory only; `GET /status` and
@@ -927,6 +932,7 @@ export class AkouApp implements ApiApp {
       new AkouCaptureEngine({
         command: locateHelper(s["capture.helper"]).command,
       });
+    this.activity = new Activity(o.activity, (msg) => this.log("warn", msg));
     this.manager = new CallManager({
       root: s["recordings.root"],
       writer: { serverMode: this.runMode === "server" },
@@ -956,6 +962,7 @@ export class AkouApp implements ApiApp {
         this.levelsByCall.set(id, lv);
       },
       beforeEnd: (id) => this.asr?.flush(id) ?? Promise.resolve(),
+      onIdle: () => this.keepAwake(),
       onOpen: (c) => void this.readyRead(c),
       onPurged: (id) => {
         this.voicePurge.purged(id);
@@ -1639,10 +1646,21 @@ export class AkouApp implements ApiApp {
   // -------------------------------------------------------------------------
   // Events
 
+  /**
+   * Holds the activity from a call's start until its last line and its final pass are written, read
+   * from what works now and not counted, so no way a call ends can leave it held.
+   */
+  private keepAwake(): void {
+    this.activity.set(this.starting > 0 || this.finals.size > 0 || this.manager.working());
+  }
+
   private onEvent(id: string, e: LogEvent): void {
     this.asr?.onEvent(id, e);
     // The watchdog learns at once that a call went live or ended, not at the next beat (DK-M8).
-    if (LIVE_CHANGES.has(e.type)) this.watchdog?.touch();
+    if (LIVE_CHANGES.has(e.type)) {
+      this.watchdog?.touch();
+      this.keepAwake();
+    }
     // `app.log` (DK-M8): what happened to which call, by id only.
     const happened = LOGGED_EVENTS[e.type];
     if (happened && this.appLog) this.appLog.line("info", `call ${id}: ${happened}`);
@@ -2715,11 +2733,13 @@ export class AkouApp implements ApiApp {
     // The watchdog counts the start as a recording before the helper is spawned (DK-M8).
     this.starting++;
     this.watchdog?.touch();
+    this.keepAwake();
     try {
       return await this.manager.start(req);
     } finally {
       this.starting--;
       this.watchdog?.touch();
+      this.keepAwake();
     }
   }
 
@@ -3206,10 +3226,12 @@ export class AkouApp implements ApiApp {
         this.finalRuns.delete(id);
         if (this.qwenLine?.call === id) this.qwenLine = null;
         this.roomDone(id);
+        this.keepAwake();
         for (const fn of this.statusWatchers) fn();
       });
     if (qwen) this.qwenLine = { call: id, done: p };
     this.finals.set(id, p);
+    this.keepAwake();
     for (const fn of this.statusWatchers) fn();
     return null;
   }
@@ -5253,6 +5275,8 @@ export class AkouApp implements ApiApp {
         if (rt.pid === process.pid) unlinkSync(this.runtimeFile);
       } catch {}
       await this.quitStep("the app lock", () => releaseLock(this.lockPath));
+      // Last: what a step left behind still holds it.
+      this.activity.set(false);
       await this.quitStep("the watchdog", () => this.watchdog?.stop());
       this.appLog?.line("info", `akou ${this.version} quit (pid ${process.pid})`);
       this.resolveClosed();

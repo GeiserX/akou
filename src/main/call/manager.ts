@@ -76,6 +76,8 @@ export interface CallManagerOptions {
   onPacket?(callId: string, part: number, p: Packet, ingest: PartIngest): void;
   /** See `ControllerDeps.beforeEnd`: the live recognizer's flush before `call.ended`. */
   beforeEnd?(callId: string): Promise<void>;
+  /** A call's last work ended: `working` may have changed. */
+  onIdle?(): void;
   /**
    * Every controller once it exists, created or read from disk, before anyone reads its view: the
    * app sets the view's read-time vocabulary here.
@@ -264,6 +266,7 @@ export class CallManager {
       // Work that ends lets go of the calls past `IDLE_KEPT`, not only the next open.
       onIdle: (c: CallController) => {
         if (this.controller(c.id) === c) this.keep(c);
+        this.o.onIdle?.();
       },
     };
   }
@@ -303,6 +306,11 @@ export class CallManager {
   live(): CallController | null {
     for (const c of this.controllers.values()) if (c.live) return c;
     return null;
+  }
+
+  /** Whether a call is live, still ending, or has its log held open (a final pass). */
+  working(): boolean {
+    return [...this.controllers.values()].some((c) => c.busy() || c.status === "stopping");
   }
 
   /** From the moment a quit is accepted, no start and no restart opens a part. */

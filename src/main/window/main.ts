@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { TOKEN_FILE } from "../api/guard.ts";
 import { BUNDLE_ID } from "../app-info.ts";
+import { systemActivity } from "../app-nap.ts";
 import { loadConfig } from "../config/schema.ts";
 import { systemSecrets } from "../config/secrets.ts";
 import { type AkouApp, AlreadyRunningError, startApp } from "../index.ts";
@@ -59,6 +60,8 @@ try {
     secrets: systemSecrets(),
     // `app.log` and the watchdog (DK-M8): LaunchServices reads nothing this process prints.
     supervise: true,
+    // macOS naps apps, not commands: the plain entry, a server and a test ask for nothing.
+    activity: systemActivity(),
     excludeResponsible:
       process.platform === "darwin"
         ? BUNDLE_ID

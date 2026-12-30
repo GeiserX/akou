@@ -22,6 +22,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 - **`c?` can no longer look like one person to name.** It holds the lines akou could not give to any voice, maybe from several people, and its menu now says so.
 
 ### Fixes
+- **The live transcript keeps up while a Mac's screen is locked or off.** macOS slowed akou down about a minute after the screen went dark, so on a busy Mac the lines stopped until you unlocked it. The audio was always whole. akou now asks macOS for full speed from the start of a call until its final transcript is done, and not while it is idle.
 - **The recording controls no longer cover each other in a small window.** They take more lines when one is too short, and a long shortcut on the Record button shortens.
 - **Splitting off a speaker works after a chain of merges.** With c3 merged into c2 and c2 into c1, splitting off c3 did nothing.
 - **A call that "ended unexpectedly" says why it ended and what is safe.** akou stopped during the call, and it kept the audio it had saved. `app.log` has a line about it, and [troubleshooting](docs/troubleshooting.md) says what to do.

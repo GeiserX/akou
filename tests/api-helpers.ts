@@ -115,6 +115,8 @@ export interface RigOptions {
   realModels?: boolean;
   /** The single-file CLI's server: no speech engine, with this reason (#436). */
   noEngine?: string;
+  /** What keeps the system from napping the app while a call works (app-nap.ts). */
+  activity?: AppOptions["activity"];
   /** The voice thresholds, instead of the measured ones in `docs/gates/voices.json`. */
   voiceThresholds?: AppOptions["voiceThresholds"];
 }
@@ -194,6 +196,7 @@ export async function appRig(o: RigOptions = {}): Promise<AppRig> {
     ...(o.bundle !== undefined ? { bundle: o.bundle } : {}),
     ...(o.interfaces ? { interfaces: o.interfaces } : {}),
     ...(o.noEngine ? { noEngine: o.noEngine } : {}),
+    ...(o.activity ? { activity: o.activity } : {}),
     ...(o.voiceThresholds ? { voiceThresholds: o.voiceThresholds } : {}),
     onLog: (level, msg) => logs.push({ level, msg }),
   });
