@@ -4,7 +4,7 @@ All notable changes to akou. Versions follow [semantic versioning](https://semve
 
 ## Unreleased
 
-- **Move a finished call to another workspace from the command line** with `akou calls move CALL -w WS` (also `-c CALL`, `last`, and `--json`). A call that is still recording cannot move until it ends and its final transcript is done.
+- **Move a finished call to another workspace from the command line** with `akou calls move CALL -w WS` (also `-c CALL`, `last`, and `--json`). A call that is still recording cannot move until it ends and akou has finished its final work on it.
 - **A move that akou could not finish, because it stopped in the middle, can be finished** by moving the call to that workspace again. Before, akou said the call was already there and kept exporting it to the old one.
 
 ## 1.11.0 — themes, names from the chips, and notes as one document

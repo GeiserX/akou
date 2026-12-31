@@ -325,7 +325,7 @@ const calls: Command = {
     },
   },
   notes: [
-    "calls move moves a finished call to another workspace; a call that is recording cannot move until it ends and its final transcript is done.",
+    "calls move moves a finished call to another workspace; a call that is recording cannot move until it ends and akou has finished its final work on it.",
     "calls empty-trash deletes every call in the trash for good, now, instead of 30 days after it was trashed; it cannot be undone. On a terminal it asks first; elsewhere it needs --yes.",
   ],
   examples: [
