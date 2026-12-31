@@ -166,11 +166,11 @@ example: akou open last
 ## calls
 
 ```text
-akou calls: List calls by date, title and duration (no content search), rename one, or empty the trash
+akou calls: List calls by date, title and duration (no content search), rename one, move one to another workspace, or empty the trash
 
-usage: akou calls [-w WORKSPACE] [--limit N] [--failed] [--json] | akou calls rename CALL TITLE… [--json] | akou calls empty-trash [--yes] [--json]
+usage: akou calls [-w WORKSPACE] [--limit N] [--failed] [--json] | akou calls rename CALL TITLE… [--json] | akou calls move CALL -w WORKSPACE [--json] | akou calls empty-trash [--yes] [--json]
 
-  -w, --workspace WS  only calls in this workspace
+  -w, --workspace WS  only calls in this workspace; with move, the workspace to move the call into
       --limit N       at most N calls, newest first
       --failed        only calls whose start failed (nothing was recorded), instead of the others
   -c, --call CALL     live, last or a call id (default: none; name one)
@@ -179,10 +179,12 @@ usage: akou calls [-w WORKSPACE] [--limit N] [--failed] [--json] | akou calls re
   -h, --help          show this help
       --restart       if akou takes the connection and never answers, restart it first, even for a command that only reads
 
+calls move moves a finished call to another workspace; a call that is recording cannot move until it ends.
 calls empty-trash deletes every call in the trash for good, now, instead of 30 days after it was trashed; it cannot be undone. On a terminal it asks first; elsewhere it needs --yes.
 
 example: akou calls -w work --limit 5
 example: akou calls rename last Weekly sync
+example: akou calls move last -w personal
 example: akou calls empty-trash --yes
 ```
 

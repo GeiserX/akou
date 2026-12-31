@@ -671,6 +671,7 @@ The table below is the design sketch and may lag behind the code. For what the b
 | `akou wait [CALL] --for final.done\|enhanced\|exported [--timeout 30m]` | Blocks until the call reaches the stage: exit 0, 69 when the final pass cannot run (`final.failed {step: unavailable}`), 70 when it failed, 124 at the timeout. A stage reached before a new part, or notes and an export made before a new final layer, do not count |
 | `akou calls [-w WS] [--limit N] [--failed]` | Lists calls by date, title, duration, participants. No content search |
 | `akou calls rename CALL TITLE…` | Renames a call, live or saved (`last` works); every list and search shows the new title |
+| `akou calls move CALL -w WS` | Moves a finished call into another workspace (`last` and `-c` work); a call that is recording cannot move until it ends |
 | `akou show CALL [--layer best\|live\|final] [--format md\|json\|txt]` | One call's transcript or notes |
 | `akou export [CALL] [--to DIR]` · `akou hooks run CALL [--stage S]` | Hand-off, re-run |
 | `akou share on\|off\|status [--bind tailnet\|lan\|IP] [--notes] [--expires 3h]` | Read-only live link |

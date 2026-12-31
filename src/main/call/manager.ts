@@ -780,7 +780,14 @@ export class CallManager {
     if (!s) return fail(404, "not_found", `no call ${id}`);
     const c = this.controller(id);
     if (c?.live || this.live()?.id === id) {
-      return fail(409, "live_call", "the call is recording; stop it first", { call: id });
+      return fail(
+        409,
+        "live_call",
+        to
+          ? "the call is recording; move it after it ends"
+          : "the call is recording; stop it first",
+        { call: id },
+      );
     }
     if (c?.busy() || this.loading.has(id) || this.moving.has(id)) {
       return fail(409, "busy", "the call is still being written; try again in a moment", {

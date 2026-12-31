@@ -392,7 +392,7 @@ export function callRoutes(r: Router<ApiApp>): void {
     "/calls/:id",
     {
       id: "calls.rename",
-      doc: "Rename a call, live or saved, or move a finished one to another workspace. `title` becomes the name every list, search, header and share shows from now on: a new `call.renamed` event, and an export already written takes the new name. `workspace` moves the call's folder into that workspace's folder and writes `call.moved`; a call that is recording answers 409 `live_call`. Also takes `last`. An empty title answers 422 and the old name stays.",
+      doc: "Rename a call, live or saved, or move a finished one to another workspace. `title` becomes the name every list, search, header and share shows from now on: a new `call.renamed` event, and an export already written takes the new name. `workspace` moves the call's folder into that workspace's folder and writes `call.moved`; a call that is recording answers 409 `live_call` (move it after it ends). Also takes `last`. An empty title answers 422 and the old name stays.",
       access: "admin",
       modes: ["app"],
       params: { id: CALL_ID },

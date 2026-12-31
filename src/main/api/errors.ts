@@ -69,7 +69,7 @@ export const ERROR_CODES = {
     "keys.json does not read as a keys file, so an edit would drop its keys; fix or remove it first.",
   last_refused: "`last` is not accepted here; name the call or use `live`.",
   line_changed: "The line changed while it was being fixed.",
-  live_call: "The call is recording; stop it first.",
+  live_call: "The call is recording; wait for it to end or stop it first.",
   local_only:
     "Voices are reached only from this computer: the window or the akou CLI, never a key.",
   locked: "Another writer holds the call's log.",
