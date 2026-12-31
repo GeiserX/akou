@@ -2,6 +2,10 @@
 
 All notable changes to akou. Versions follow [semantic versioning](https://semver.org); the 0.x releases were prereleases, and from 1.0.0 on a release is a full release unless its version has a prerelease part, such as 1.1.0-rc.1.
 
+## Unreleased
+
+- **Move a finished call to another workspace from the command line** with `akou calls move CALL -w WS` (also `-c CALL`, `last`, and `--json`). Moving a call that is still recording is refused and says to move it after it ends.
+
 ## 1.11.0 — themes, names from the chips, and notes as one document
 
 You can now choose how akou looks, with twelve themes besides the one that follows your desktop. You name a speaker from the chips under the call's title, and akou offers the people it knows. Your notes read as one document, and you can tick an action when it is done.

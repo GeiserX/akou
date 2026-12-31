@@ -415,7 +415,7 @@ export const PARITY: readonly Row[] = [
       app('"DELETE", `/calls/#{encodeURIComponent(id)}`'),
       app('"POST", `/calls/#{encodeURIComponent(id)}/restore`'),
     ],
-    note: "Moving a call to another workspace is `PATCH /calls/:id {workspace}`, the rename row's route.",
+    note: "Moving a call to another workspace is `PATCH /calls/:id {workspace}`, the rename row's route (`akou calls move CALL -w WS` on the CLI).",
   },
   {
     action: "Empty the trash: delete trashed calls for good, now",

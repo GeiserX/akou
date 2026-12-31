@@ -167,7 +167,11 @@ describe("[PG-A4] rename, move, trash and restore", () => {
       const live = await rig.startCall();
       try {
         const refused = await rig.api("PATCH", `/calls/${live}`, { workspace: "clients" });
-        expect([refused.status, refused.body.error]).toEqual([409, "live_call"]);
+        expect([refused.status, refused.body.error, refused.body.message]).toEqual([
+          409,
+          "live_call",
+          "the call is recording; move it after it ends",
+        ]);
         const del = await rig.api("DELETE", `/calls/${live}`);
         expect([del.status, del.body.error]).toEqual([409, "live_call"]);
       } finally {

@@ -59,7 +59,7 @@ Every command takes `--json` and then prints one JSON answer, errors included. `
 | `akou name SPK NAME` | Name a speaker; `--clear` takes the name off, `--merge` and `--unmerge` join or split two |
 | `akou note "TEXT"` | Add a line to the call's notepad, stamped with the time |
 | `akou note --done ID` | Tick an action of the notepad; `--undone ID` unticks it |
-| `akou calls` | List calls by date, title and length; `akou calls rename` renames one |
+| `akou calls` | List calls by date, title and length; `akou calls rename` renames one, `akou calls move` moves one to another workspace |
 | `akou show CALL --format md` | One call's transcript |
 | `akou export` | Hand a finished call to the export folder |
 | `akou transcribe FILE` | Transcribe an audio file on this machine and print the text; `--preset best`, `--language es`, `--diarize` |

@@ -290,11 +290,14 @@ describe("[CLI-03] One way to name a call in every command", () => {
       ["finalize", ["01JB7X"], ["-c", "01JB7X"]],
       ["export", ["01JB7X"], ["-c", "01JB7X"]],
       ["hooks", ["run", "01JB7X"], ["run", "-c", "01JB7X"]],
+      ["calls", ["move", "01JB7X", "-w", "personal"], ["move", "-c", "01JB7X", "-w", "personal"]],
       ["open", ["01JB7X"], ["-c", "01JB7X"]],
     ];
     for (const [name, word, flag] of pairs) {
       const c = COMMANDS.find((x) => x.name === name) as Command;
-      expect([name, await requestsOf(c, flag)]).toEqual([name, await requestsOf(c, word)]);
+      const fromWord = await requestsOf(c, word);
+      expect(fromWord.length).toBeGreaterThan(0);
+      expect([name, await requestsOf(c, flag)]).toEqual([name, fromWord]);
     }
     // Controls take -c too, and act on the live call when none is named.
     const mute = COMMANDS.find((x) => x.name === "mute") as Command;

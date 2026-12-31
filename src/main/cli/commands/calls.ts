@@ -1,7 +1,7 @@
 /**
  * Starting, controlling and listing calls, and the app itself (docs/DESIGN.md sections 1.5 and 6.1):
- * `start`, `stop`, `pause`, `resume`, `mute`, `unmute`, `restart`, `status`, `open`, `calls` and
- * `calls rename`, `workspaces` and `workspace add`, `show`, `finalize`, `enhance`, `templates`, `quit`. The hand-off commands are in `handoff.ts`.
+ * `start`, `stop`, `pause`, `resume`, `mute`, `unmute`, `restart`, `status`, `open`, `calls`,
+ * `calls rename`, `calls move` and `calls empty-trash`, `workspaces` and `workspace add`, `show`, `finalize`, `enhance`, `templates`, `quit`. The hand-off commands are in `handoff.ts`.
  */
 
 import { processAlive } from "../../../core/log/writer.ts";
@@ -303,11 +303,16 @@ async function emptyTrash(ctx: Ctx, p: Parsed): Promise<number> {
 const calls: Command = {
   name: "calls",
   summary:
-    "List calls by date, title and duration (no content search), rename one, or empty the trash",
+    "List calls by date, title and duration (no content search), rename one, move one to another workspace, or empty the trash",
   usage:
-    "akou calls [-w WORKSPACE] [--limit N] [--failed] [--json] | akou calls rename CALL TITLE… [--json] | akou calls empty-trash [--yes] [--json]",
+    "akou calls [-w WORKSPACE] [--limit N] [--failed] [--json] | akou calls rename CALL TITLE… [--json] | akou calls move CALL -w WORKSPACE [--json] | akou calls empty-trash [--yes] [--json]",
   flags: {
-    workspace: { type: "string", short: "w", value: "WS", desc: "only calls in this workspace" },
+    workspace: {
+      type: "string",
+      short: "w",
+      value: "WS",
+      desc: "only calls in this workspace; with move, the workspace to move the call into",
+    },
     limit: { type: "string", value: "N", desc: "at most N calls, newest first" },
     failed: {
       type: "boolean",
@@ -320,11 +325,13 @@ const calls: Command = {
     },
   },
   notes: [
+    "calls move moves a finished call to another workspace; a call that is recording cannot move until it ends.",
     "calls empty-trash deletes every call in the trash for good, now, instead of 30 days after it was trashed; it cannot be undone. On a terminal it asks first; elsewhere it needs --yes.",
   ],
   examples: [
     "akou calls -w work --limit 5",
     "akou calls rename last Weekly sync",
+    "akou calls move last -w personal",
     "akou calls empty-trash --yes",
   ],
   run: async (ctx, p) => {
@@ -339,15 +346,40 @@ const calls: Command = {
         return usage(ctx, "calls rename needs a call and a title: calls rename last Weekly sync");
       }
       if (str(p, "workspace") !== undefined) {
-        return usage(ctx, "calls rename changes the title only; -w does not move a call");
+        return usage(
+          ctx,
+          "calls rename changes the title only; use calls move CALL -w WS to move a call",
+        );
       }
       const r = await api(ctx, "PATCH", `/calls/${enc(call)}`, { body: { title } });
       return finish(ctx, r, (b) => `${b.call} is now "${b.title}"`);
     }
+    if (sub === "move") {
+      const call = objectCall(p, rest[0]);
+      const workspace = str(p, "workspace");
+      if (rest.length > 1) {
+        return usage(
+          ctx,
+          "calls move takes one call and -w WORKSPACE: calls move last -w personal",
+        );
+      }
+      if (!call || workspace === undefined) {
+        return usage(ctx, "calls move needs a call and -w WORKSPACE: calls move last -w personal");
+      }
+      const r = await api(ctx, "PATCH", `/calls/${enc(call)}`, { body: { workspace } });
+      return finish(ctx, r, (b) =>
+        b.seq === null
+          ? `${b.call} is already in ${b.workspace}`
+          : `${b.call} is now in ${b.workspace}`,
+      );
+    }
     if (sub !== undefined)
-      return usage(ctx, `calls has no ${sub}; try: calls rename CALL TITLE, or calls empty-trash`);
+      return usage(
+        ctx,
+        `calls has no ${sub}; try: calls rename CALL TITLE, calls move CALL -w WS, or calls empty-trash`,
+      );
     if (str(p, "call") !== undefined) {
-      return usage(ctx, "-c names the call to rename: calls rename -c CALL TITLE");
+      return usage(ctx, "-c names a call for calls rename or calls move");
     }
     const r = await api(ctx, "GET", "/calls", {
       query: {
