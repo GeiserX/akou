@@ -413,6 +413,8 @@ export function callRoutes(r: Router<ApiApp>): void {
       const title = b.title === undefined ? undefined : checkTitle(b.title);
       let moved: { workspace: string; seq: number | null } | null = null;
       if (b.workspace !== undefined) {
+        // Queued behind the call's hand-off hooks, which may run longer than the idle limit.
+        c.timeout?.(0);
         const r = await c.app.moveCall(id, b.workspace, c.by);
         if (!r.ok) return outcome(r);
         moved = { workspace: r.workspace, seq: r.seq };

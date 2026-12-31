@@ -424,6 +424,34 @@ describe("an export queued behind the call's hand-off work", () => {
   });
 });
 
+describe("a move queued behind the call's hand-off work", () => {
+  test("the route lifts the server's idle timeout before it waits", async () => {
+    const seen: string[] = [];
+    const app = {
+      manager: { resolve: (ref: string) => ({ ok: true, id: ref }) },
+      call: async () => ({ view: { call: { title: "Sync", workspace: "personal" } } }),
+      moveCall: async () => {
+        seen.push("move");
+        return { ok: true, workspace: "personal", seq: 1 };
+      },
+    } as unknown as ApiApp;
+    const url = new URL("http://127.0.0.1/v1/calls/c1");
+    const m = buildRouter().match("PATCH", "/calls/c1");
+    if ("status" in m) throw new Error("no call route");
+    const body = JSON.stringify({ workspace: "personal" });
+    const res = await m.handler({
+      req: new Request(url.href, { method: "PATCH", body }),
+      url,
+      params: m.params,
+      app,
+      by: "agent:test",
+      timeout: (seconds) => seen.push(`timeout ${seconds}`),
+    });
+    expect(res.status).toBe(200);
+    expect(seen).toEqual(["timeout 0", "move"]);
+  });
+});
+
 describe("the vocabulary pass from the CLI", () => {
   test("`akou vocab pass` waits as long as `akou enhance`, and Ctrl-C still stops it", async () => {
     let asked: RequestOptions | undefined;

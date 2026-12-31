@@ -385,7 +385,9 @@ describe("[DK-W3] the indicator on a page the system zooms", () => {
               await until(
                 async () =>
                   JSON.stringify(await parts(page)) === JSON.stringify(want) &&
-                  (await off()) <= 2 * z,
+                  (await off()) <= 2 * z &&
+                  // A resize reaches the page in two steps, and a fit between them is a passing one.
+                  rig.indicatorFrame()?.height === 40 * z,
                 5000,
                 `the whole bar: ${want}`,
               ).catch(async (err: Error) => {
@@ -393,7 +395,6 @@ describe("[DK-W3] the indicator on a page the system zooms", () => {
                 throw new Error(`${err.message}: ${await parts(page)} in ${f?.width}x${f?.height}`);
               });
               const f = rig.indicatorFrame();
-              expect(f?.height).toBe(40 * z);
               expect((f?.x ?? 0) + (f?.width ?? 0)).toBe(1920 - 16);
             };
             await full("Mute");
