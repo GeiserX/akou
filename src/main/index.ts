@@ -1905,7 +1905,11 @@ export class AkouApp implements ApiApp {
       const r = await this.manager.move(id, workspace);
       if (!r.ok) return r;
       const to = this.manager.summary(id)?.workspace ?? workspace;
-      if (r.dir === r.from) return { ok: true, workspace: to, seq: null };
+      // The folder may be there already while the log names another workspace: akou stopped in the
+      // middle of an earlier move. The event is then still to be written.
+      if (r.dir === r.from && (await this.call(id)).view.call?.workspace === to) {
+        return { ok: true, workspace: to, seq: null };
+      }
       const e = await this.write(id, (c) => ({
         type: "call.moved",
         rev: c.view.workspaceRev + 1,
