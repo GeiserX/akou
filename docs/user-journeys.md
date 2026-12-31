@@ -47,22 +47,22 @@ Both walked journeys ran on 2026-12-29 against 1.10.0. The new user's first walk
 
 ## Findings with a fix
 
-The fixes are not in 1.10.0. No journey has been walked again on a build with them.
+All of these fixes are in 1.11.0 ([changelog](../CHANGELOG.md)). No journey has been walked again on 1.11.0.
 
-| Severity | Finding | Fix |
+| Severity | Finding in 1.10.0 | In 1.11.0 |
 | --- | --- | --- |
-| Blocker | With 2 GB of memory, akou downloaded 3 GB of models and said "Ready". Linux then closed it during the first call. Nothing warned about it | [#632](https://github.com/GeiserX/akou/pull/632) |
-| Major | akou stayed light on a dark desktop, on Hyprland, Plasma and GNOME, and had no setting for it | [#627](https://github.com/GeiserX/akou/pull/627) |
-| Major | On Hyprland at 125% or 150%, the text was ragged. Plasma and GNOME drew it sharp | [#628](https://github.com/GeiserX/akou/pull/628) |
-| Major | On Hyprland, the recording bar took half of the screen when the window was closed during a call | [#629](https://github.com/GeiserX/akou/pull/629) |
-| Major | In a small window, the recording controls lay over each other | [#630](https://github.com/GeiserX/akou/pull/630) |
-| Major | After akou stopped during a call, the call said "ended unexpectedly" with no reason, and nothing said whether the audio was safe | [#631](https://github.com/GeiserX/akou/pull/631) |
+| Blocker | With 2 GB of memory, akou downloaded 3 GB of models and said "Ready". Linux then closed it during the first call. Nothing warned about it | Under 6 GB, akou warns in the setup, in the window and in `akou doctor` |
+| Major | akou stayed light on a dark desktop, on Hyprland, Plasma and GNOME, and had no setting for it | akou follows the desktop's light or dark, and has a theme setting |
+| Major | On Hyprland at 125% or 150%, the text was ragged. Plasma and GNOME drew it sharp | On such desktops akou's windows open on Wayland itself |
+| Major | On Hyprland, the recording bar took half of the screen when the window was closed during a call | The recording bar floats |
+| Major | In a small window, the recording controls lay over each other | The controls take more lines when one is too short |
+| Major | After akou stopped during a call, the call said "ended unexpectedly" with no reason, and nothing said whether the audio was safe | The call says why it ended and that akou kept the audio it had saved |
 
 The dark mode, text and recording bar findings come from checks of each desktop, outside the walks.
 
 ## Open findings
 
-All of these are minor. Each was seen once, in the first walk or while its findings were checked.
+All of these are minor. Each was seen once in 1.10.0, in the first walk or while its findings were checked. None has been checked again in 1.11.0.
 
 | Finding | What would close it |
 | --- | --- |
@@ -94,9 +94,9 @@ These go to the maintainer.
 | Not covered | What would cover it |
 | --- | --- |
 | The twelve journeys marked "Not reached" | The same walks on a computer with 6 GB of memory |
-| Every fix in the table above, as a user meets it | A fresh walk on a build that has them |
-| The recording bar with its longest text on Hyprland | That build in a Hyprland session. A headless sway session passed |
-| akou in a session with no X server | That build in Hyprland with XWayland off |
+| Every fix in the table above, as a user meets it | A fresh walk on 1.11.0 |
+| The recording bar with its longest text on Hyprland | 1.11.0 in a Hyprland session. A headless sway session passed |
+| akou in a session with no X server | 1.11.0 in Hyprland with XWayland off |
 | Keyboard only, missing fonts, and every scale on every desktop | The sweeps after the walks |
 | The speech models that need more than 6 GB | A computer with 16 GB |
 | Bringing in audio from elsewhere, export, webhooks, questions about a call | The next run |
