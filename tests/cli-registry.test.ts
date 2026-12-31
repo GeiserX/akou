@@ -48,7 +48,7 @@ function exampleProblem(cmd: Command, example: string): string | null {
 }
 
 /** A client that answers every request with a 404 and records what was asked. */
-function recordingClient(seen: string[]): ApiClient {
+function recordingClient(seen: string[], waits: number[] = []): ApiClient {
   const answer = (): ApiResponse => ({
     status: 404,
     body: { error: "not_found", message: "recorded" },
@@ -58,8 +58,9 @@ function recordingClient(seen: string[]): ApiClient {
   return {
     configDir: "/nonexistent",
     runtime: () => null,
-    request: async (method: string, path: string, _o?: RequestOptions) => {
+    request: async (method: string, path: string, o?: RequestOptions) => {
       seen.push(`${method} ${path}`);
+      waits.push(o?.timeoutMs ?? 60_000);
       return answer();
     },
     stream: async (method: string, path: string) => {
@@ -70,7 +71,7 @@ function recordingClient(seen: string[]): ApiClient {
 }
 
 /** The requests a command sends for one argument list. */
-async function requestsOf(cmd: Command, argv: string[]): Promise<string[]> {
+async function requestsOf(cmd: Command, argv: string[], waits?: number[]): Promise<string[]> {
   const seen: string[] = [];
   const ctx: Ctx = {
     // A terminal whose keyboard closes at once, so `watch` runs as far as its first requests.
@@ -83,7 +84,7 @@ async function requestsOf(cmd: Command, argv: string[]): Promise<string[]> {
       keys: { read: async function* () {}, close: () => {}, columns: () => 80 },
     },
     json: false,
-    client: recordingClient(seen),
+    client: recordingClient(seen, waits),
     version: "0",
   };
   try {
@@ -228,6 +229,18 @@ describe("[CLI-05] Help lists every flag with an example, and help CMD works", (
     const v = await run(["-v"]);
     expect([v.code, v.out]).toEqual([0, (await run(["--version"])).out]);
   });
+});
+
+test("a command that queues behind a call's hand-off hooks waits longer than they may run", async () => {
+  for (const [name, argv] of [
+    ["export", ["last"]],
+    ["hooks", ["run", "last"]],
+    ["calls", ["move", "last", "-w", "personal"]],
+  ] as const) {
+    const waits: number[] = [];
+    await requestsOf(COMMANDS.find((x) => x.name === name) as Command, [...argv], waits);
+    expect([name, waits]).toEqual([name, [60 * 60_000]]);
+  }
 });
 
 describe("[CLI-03] One way to name a call in every command", () => {

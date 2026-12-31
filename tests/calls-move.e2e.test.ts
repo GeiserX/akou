@@ -14,18 +14,19 @@ import { LogBuilder, T0, tempDir } from "./helpers.ts";
 
 const LONG = 30_000;
 const SAVED = "01J8Z6Q4M2VX0K7B3D4E5MOVE0";
+const SPLIT = "01J8Z6Q4M2VX0K7B3D4E5SPL1T";
 const UNKNOWN = "01J8Z6Q4M2VX0K7B3D4E5NOPE0";
 const FOLDER = "2026-09-23_153612_move";
 
-/** A saved call in workspace `work`, written before the app starts. */
-function seedSaved(home: string): string {
+/** A saved call whose log says workspace `work`, written before the app starts. */
+function seedSaved(home: string, id = SAVED, workspace = "work", folder = FOLDER): string {
   const b = new LogBuilder();
-  b.created({ id: SAVED, workspace: "work", title: "Weekly sync" });
+  b.created({ id, workspace: "work", title: "Weekly sync" });
   b.partStarted(1, T0);
   b.seg({ id: "l000001", ch: "call", w0: T0 + 1000, text: "hello there" });
   b.partEnded(1, "stop", 2);
   b.add({ type: "call.ended", reason: "stop" });
-  const dir = join(home, "Recordings", "akou", "work", FOLDER);
+  const dir = join(home, "Recordings", "akou", workspace, folder);
   mkdirSync(join(dir, "audio"), { recursive: true });
   writeFileSync(
     join(dir, "events.jsonl"),
@@ -148,9 +149,9 @@ describe("[CLI-26] akou calls move", () => {
     const bare = await run(["calls", "move"]);
     expect(bare.code).toBe(EXIT.usage);
 
-    const extra = await run(["calls", "move", SAVED, "work"]);
+    const extra = await run(["calls", "move", SAVED, "last", "-w", "personal"]);
     expect(extra.code).toBe(EXIT.usage);
-    expect(extra.err).toContain("-w");
+    expect(extra.err).toContain("takes one call");
 
     const twice = await run(["calls", "move", SAVED, "-c", "last", "-w", "work"]);
     expect(twice.code).toBe(EXIT.usage);
@@ -159,6 +160,28 @@ describe("[CLI-26] akou calls move", () => {
     const renameWithWs = await run(["calls", "rename", SAVED, "New title", "-w", "work"]);
     expect(renameWithWs.code).toBe(EXIT.usage);
     expect(renameWithWs.err).toContain("calls move");
+  });
+
+  test("finishes a move that stopped between the folder and the log", async () => {
+    // akou stopped after the folder moved to `clients` and before `call.moved` was written.
+    const split = tempDir("akou-move-split-");
+    seedSaved(split.dir, SPLIT, "clients", "2026-09-22_101500_split");
+    const other = await appRig({ home: split.dir });
+    try {
+      const move = () => other.api("PATCH", `/calls/${SPLIT}`, { workspace: "clients" });
+      expect((await other.api("GET", `/calls/${SPLIT}`)).body.workspace).toBe("work");
+      const first = await move();
+      expect([first.status, first.body.workspace, typeof first.body.seq]).toEqual([
+        200,
+        "clients",
+        "number",
+      ]);
+      expect((await other.api("GET", `/calls/${SPLIT}`)).body.workspace).toBe("clients");
+      expect((await move()).body).toMatchObject({ workspace: "clients", seq: null });
+    } finally {
+      await other.close();
+      split.cleanup();
+    }
   });
 
   test("unknown call exits 3, with and without --json", async () => {

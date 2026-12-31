@@ -325,7 +325,7 @@ const calls: Command = {
     },
   },
   notes: [
-    "calls move moves a finished call to another workspace; a call that is recording cannot move until it ends.",
+    "calls move moves a finished call to another workspace; a call that is recording cannot move until it ends and its final transcript is done.",
     "calls empty-trash deletes every call in the trash for good, now, instead of 30 days after it was trashed; it cannot be undone. On a terminal it asks first; elsewhere it needs --yes.",
   ],
   examples: [
@@ -366,7 +366,12 @@ const calls: Command = {
       if (!call || workspace === undefined) {
         return usage(ctx, "calls move needs a call and -w WORKSPACE: calls move last -w personal");
       }
-      const r = await api(ctx, "PATCH", `/calls/${enc(call)}`, { body: { workspace } });
+      const r = await api(ctx, "PATCH", `/calls/${enc(call)}`, {
+        body: { workspace },
+        // Queued behind the call's hand-off hooks, so it may wait as long as `akou hooks run`.
+        timeoutMs: 60 * 60_000,
+        signal: ctx.io.signal,
+      });
       return finish(ctx, r, (b) =>
         b.seq === null
           ? `${b.call} is already in ${b.workspace}`
