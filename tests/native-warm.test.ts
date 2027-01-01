@@ -39,7 +39,7 @@ describe("[G2] a Worker's first native load leaves the main thread running", () 
   // The first load of a freshly written DLL is the slow one, so every run gets its own copy of the
   // addon's files, as after an install. On a Windows runner a cold load took 0.1 to 1.7 s, and the
   // main thread waited that long in 111 of 120 runs; with the child first, 0 of 120 (worst 15 ms).
-  test("on fresh copies of the addon, the main thread never waits 50 ms; without the child it does", () => {
+  test("on fresh copies of the addon, the main thread never waits 50 ms; without the child it waits far longer", () => {
     if (process.platform !== "win32") {
       expect(warmNativeLoad("x")).toBe(false);
       return;
@@ -68,10 +68,13 @@ describe("[G2] a Worker's first native load leaves the main thread running", () 
         loadMs: number;
       };
     };
-    for (let i = 0; i < 3; i++) expect(run(true).maxGapMs).toBeLessThan(50);
+    const worst = (n: number, warm: boolean) =>
+      Math.max(...Array.from({ length: n }, () => run(warm).maxGapMs));
+    const warm = worst(3, true);
+    expect(warm).toBeLessThan(50);
     // Positive control: the same first load with no child stops the main thread at least once in
-    // five fresh copies (each did 9 times in 10 on a runner).
-    const cold = Array.from({ length: 5 }, () => run(false));
-    expect(Math.max(...cold.map((r) => r.maxGapMs))).toBeGreaterThanOrEqual(50);
+    // five fresh copies (each did 9 times in 10 on a runner). It is held against the warm loads of
+    // this same run, as a fast runner stalls for less than 50 ms.
+    expect(worst(5, false)).toBeGreaterThan(2 * warm);
   }, 180_000);
 });
