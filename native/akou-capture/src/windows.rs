@@ -36,6 +36,7 @@ use wasapi::{
     Handle, Role, SampleType, StreamMode, WasapiError, WaveFormat,
 };
 use windows::Win32::Foundation::{CloseHandle, E_ACCESSDENIED, HANDLE, STILL_ACTIVE};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -90,7 +91,8 @@ struct Com {
 impl Com {
     fn init() -> Com {
         Com {
-            initialized: wasapi::initialize_mta().is_ok(),
+            // SAFETY: No pointer is passed; `Drop` balances each success on this same thread.
+            initialized: unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok(),
             _thread_bound: PhantomData,
         }
     }
@@ -100,7 +102,7 @@ impl Drop for Com {
     fn drop(&mut self) {
         if self.initialized {
             // SAFETY: The guard stays on the initializing thread and outlives its WASAPI objects.
-            unsafe { wasapi::deinitialize() };
+            unsafe { CoUninitialize() };
         }
     }
 }
@@ -523,6 +525,7 @@ fn open_call(
     let (stream, rate, recorded) = match loopback {
         Some((pid, include)) => {
             let started = AudioClient::new_application_loopback_client(pid, include)
+                .join()
                 .and_then(|c| Stream::start(c, LOOPBACK_RATE, LOOPBACK_CHANNELS));
             match started {
                 Ok(s) => (s, LOOPBACK_RATE, None),
