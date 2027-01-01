@@ -1836,6 +1836,8 @@ body.inset #ask-row {
 }
 #calls li button {
   display: grid;
+  /* As wide as the sidebar and no wider, or a long date pushes the title past its edge. */
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   margin: 0;
   padding: 6px 8px 6px 24px;
@@ -1865,6 +1867,8 @@ body.inset #ask-row {
 }
 #calls .when {
   color: var(--faint);
+  /* The date of a call from another year has the year, too long for a narrow sidebar. */
+  white-space: normal;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
