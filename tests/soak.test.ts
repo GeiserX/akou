@@ -4,8 +4,11 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { continuity, judge, SOAK_BOUNDS, type SoakResult, soak } from "../scripts/soak.ts";
-import { CAPTURE_RATE, type Packet } from "../src/main/capture/protocol.ts";
+import { CAPTURE_RATE, type Packet, PacketDecoder } from "../src/main/capture/protocol.ts";
 
 function clean(): SoakResult {
   return {
@@ -122,6 +125,40 @@ describe("the soak's hole counter", () => {
     expect(c.holes).toBe(2);
   });
 });
+
+// The shell holds the pipe unread: a pipe Bun itself reads is read ahead, so it never fills.
+test.skipIf(process.platform === "win32")(
+  "the fake helper delivers all the audio it counts to a reader that fell behind",
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "akou-slow-reader-"));
+    const fake = join(import.meta.dir, "..", "scripts", "fake-helper.ts");
+    const args = ["run", "--out", join(dir, "a.opus"), "--mic", "default", "--call", "system"];
+    const helper = [process.execPath, fake, ...args, "--speed", "20"];
+    const p = Bun.spawn(["sh", "-c", '"$@" | (sleep 2; cat)', "sh", ...helper], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    try {
+      const err = new Response(p.stderr).text();
+      // The stop comes while the pipe is full and nobody reads.
+      await Bun.sleep(1200);
+      p.stdin.write("stop\n");
+      p.stdin.end();
+      const c = continuity();
+      const dec = new PacketDecoder();
+      for await (const chunk of p.stdout) for (const k of dec.push(chunk)) c.add(k);
+      const counted = Number(/"file_seconds":([\d.]+)/.exec(await err)?.[1]);
+      expect(counted).toBeGreaterThan(2);
+      expect(c.audioSeconds).toBeCloseTo(counted, 3);
+    } finally {
+      p.kill();
+      await p.exited;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  20_000,
+);
 
 describe("a short soak through the call manager and the fake helper", () => {
   // What this proves is that audio flows through the call manager faster than real time with no

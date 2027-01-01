@@ -256,10 +256,11 @@ let paused = false;
 let callHealed = false;
 let frame = 0; // file timeline, in frames
 
-function finish(reason: string): never {
+async function finish(reason: string): Promise<never> {
   if (dialect === "akou-capture/1")
     say({ type: "stopped", file_seconds: frame / CAPTURE_RATE, reason });
-  stdout.flush();
+  // A full pipe takes the rest only once the reader is back; leaving before that loses it.
+  await stdout.flush();
   process.exit(EXIT.ok);
 }
 
@@ -317,7 +318,7 @@ async function runHark(): Promise<void> {
     frame += n;
     if (speed > 0) await sleep(t0 + ((frame / CAPTURE_RATE) * 1000) / speed - performance.now());
   }
-  stdout.flush();
+  await stdout.flush();
   process.exit(EXIT.ok);
 }
 
@@ -349,7 +350,7 @@ async function runAkou(): Promise<void> {
       process.exit(EXIT.noDevice);
     }
   }
-  if (stopRequested && !flag("--hang-on-stop")) finish("stop");
+  if (stopRequested && !flag("--hang-on-stop")) await finish("stop");
   if (out) writeFileSync(out, "");
   const anchor = hostNs();
   const input =
@@ -387,7 +388,7 @@ async function runAkou(): Promise<void> {
         await sleep(1000);
         continue;
       }
-      finish("stop");
+      await finish("stop");
     }
     const t = frame / CAPTURE_RATE;
     const step = frames / CAPTURE_RATE;
@@ -871,7 +872,7 @@ async function runDictate(): Promise<void> {
   // Closing stdin means stop. Inserts still waiting for their receipt are let go.
   clearInterval(meter);
   clearInterval(lostWatch);
-  stdout.flush();
+  await stdout.flush();
   say({ type: "stopped", reason: "stop" });
   process.exit(EXIT.ok);
 }
