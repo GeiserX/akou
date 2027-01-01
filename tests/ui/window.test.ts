@@ -2171,7 +2171,7 @@ describe("the sidebar at 1024 px wide", () => {
       await withRig(
         {
           seed: (home) => {
-            id = seedCall(home, (b) => b.created({ title }, T0)).id;
+            id = seedCall(home, (b) => b.created({ title }, Date.UTC(2024, 8, 23, 20, 36))).id;
           },
         },
         async (rig) => {
@@ -2189,6 +2189,17 @@ describe("the sidebar at 1024 px wide", () => {
                 ellipsis: getComputedStyle(el).textOverflow,
               };
             });
+          // The seeded call is from an earlier year, so its date has the year: the longest line under
+          // a title. It wraps where the sidebar is narrow.
+          const whenInside = () =>
+            page.$eval("#calls li .when", (el) => {
+              const row = (el.closest("button") as HTMLElement).getBoundingClientRect();
+              const words = document.createRange();
+              words.selectNodeContents(el);
+              return words.getBoundingClientRect().right <= row.right;
+            });
+          expect(await text(page, "#calls li .when")).toContain("2024");
+          expect(await whenInside()).toBe(true);
           // On a call the side pane is there and the sidebar is narrow: the title is cut with an
           // ellipsis at the row's edge, never drawn past it.
           expect(await titleFit()).toEqual({ inside: true, clipped: true, ellipsis: "ellipsis" });
