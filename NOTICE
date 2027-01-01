@@ -101,6 +101,7 @@ its source package at the repository given.
   pin-project-lite            Apache-2.0 OR MIT                  https://github.com/taiki-e/pin-project-lite
   piper                       MIT OR Apache-2.0                  https://github.com/smol-rs/piper
   polling                     Apache-2.0 OR MIT                  https://github.com/smol-rs/polling
+  pollster                    Apache-2.0/MIT                     https://github.com/zesterer/pollster
   proc-macro2                 MIT OR Apache-2.0                  https://github.com/dtolnay/proc-macro2
   pulseaudio                  MIT                                https://github.com/colinmarc/pulseaudio-rs
   quote                       MIT OR Apache-2.0                  https://github.com/dtolnay/quote
