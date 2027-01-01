@@ -1447,7 +1447,7 @@ jobs:
           fi
       - name: a virtual audio cable
         id: cable
-        uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a # v1.0.4
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.4
       - name: the Windows audio service
         continue-on-error: true
         shell: pwsh
