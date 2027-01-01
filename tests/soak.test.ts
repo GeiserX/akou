@@ -128,7 +128,7 @@ describe("the soak's hole counter", () => {
 
 // The shell holds the pipe unread: a pipe Bun itself reads is read ahead, so it never fills.
 test.skipIf(process.platform === "win32")(
-  "the fake helper delivers all the audio it counts to a reader that fell behind",
+  "the fake helper delivers all the audio it counts to a reader that fell behind (needs sh, skipped on Windows)",
   async () => {
     const dir = mkdtempSync(join(tmpdir(), "akou-slow-reader-"));
     const fake = join(import.meta.dir, "..", "scripts", "fake-helper.ts");
@@ -145,12 +145,14 @@ test.skipIf(process.platform === "win32")(
       await Bun.sleep(1200);
       p.stdin.write("stop\n");
       p.stdin.end();
-      const c = continuity();
+      const got = { mic: 0, call: 0 };
       const dec = new PacketDecoder();
-      for await (const chunk of p.stdout) for (const k of dec.push(chunk)) c.add(k);
+      for await (const chunk of p.stdout)
+        for (const k of dec.push(chunk)) got[k.ch] += k.samples.length;
       const counted = Number(/"file_seconds":([\d.]+)/.exec(await err)?.[1]);
       expect(counted).toBeGreaterThan(2);
-      expect(c.audioSeconds).toBeCloseTo(counted, 3);
+      const all = Math.round(counted * CAPTURE_RATE);
+      expect({ ...got, pending: dec.pending }).toEqual({ mic: all, call: all, pending: 0 });
     } finally {
       p.kill();
       await p.exited;
