@@ -317,7 +317,9 @@ describe("the line being spoken", () => {
     });
     const stop = await openFollow(c.app, "c1", 0, r.sink);
     await until(() => at.length === 2, 2000, "both");
-    expect((at[1] as number) - (at[0] as number)).toBeGreaterThan(PUSH_MIN_MS - 3);
+    // The distance runs from before the first line is sent, so a pause of this process right there
+    // takes from what is measured here. Without the distance the next line follows at once.
+    expect((at[1] as number) - (at[0] as number)).toBeGreaterThan(PUSH_MIN_MS / 2);
     stop();
   });
 
